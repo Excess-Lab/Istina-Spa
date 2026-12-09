@@ -1,0 +1,42 @@
+/*
+  Unit-тесты чистых правил приветствия и онбординга (src/core/greeting.js).
+*/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_HEIGHT_CM,
+  DEFAULT_WEIGHT_KG,
+  clampHeight,
+  clampWeight,
+  formatPersonalGreeting,
+  getTimeOfDayGreeting,
+} from '../src/core/greeting.js';
+
+test('приветствие определяется по времени суток (утро, день, вечер, ночь)', () => {
+  assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 8, 0)), { phase: 'morning', text: 'доброе утро' });
+  assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 14, 0)), { phase: 'day', text: 'добрый день' });
+  assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 19, 30)), { phase: 'evening', text: 'добрый вечер' });
+  assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 23, 15)), { phase: 'night', text: 'доброй ночи' });
+  assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 2, 0)), { phase: 'night', text: 'доброй ночи' });
+});
+
+test('рост и вес имеют правильные стартовые значения и границы', () => {
+  assert.equal(DEFAULT_HEIGHT_CM, 150);
+  assert.equal(DEFAULT_WEIGHT_KG, 50);
+
+  assert.equal(clampHeight(165), 165);
+  assert.equal(clampHeight(50), 100);
+  assert.equal(clampHeight(300), 230);
+  assert.equal(clampHeight('bad'), 150);
+
+  assert.equal(clampWeight(62), 62);
+  assert.equal(clampWeight(10), 30);
+  assert.equal(clampWeight(280), 200);
+  assert.equal(clampWeight(NaN), 50);
+});
+
+test('персональное приветствие форматирует имя и обрабатывает пустой ввод', () => {
+  assert.deepEqual(formatPersonalGreeting('Кристина'), ['привет,', 'кристина!']);
+  assert.deepEqual(formatPersonalGreeting('  Макар  '), ['привет,', 'макар!']);
+  assert.deepEqual(formatPersonalGreeting('   '), ['добро', 'пожаловать!']);
+});
