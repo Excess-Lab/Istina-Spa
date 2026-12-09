@@ -90,13 +90,14 @@ istina-app {
   }
 }
 
-/* Верхний слой с двумя синхронными видео: всегда height: 100%, чтобы никогда не было видимой границы снизу */
+/* Одно видео на GPU (убрали второе видео, чтобы не было лагов) + масочное размытие нижней зоны + слои Figma */
 .hero-media {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  contain: strict;
 }
 
 .hero-video {
@@ -106,46 +107,13 @@ istina-app {
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
-  transform: scale(1.03);
-  transition: transform 1600ms var(--ease-spring);
+  transform: translate3d(0, 0, 0) scale(1.03);
+  transition: transform 1500ms var(--ease-spring);
+  will-change: transform;
 }
 
 .istina-viewport[data-stage='loading'] .hero-video {
-  transform: scale(1.09);
-}
-
-/* Второй слой видео: реально размыт filter:blur и плавно открывается вертикальной маской снизу */
-.hero-video-blur-wrap {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 36%,
-    rgba(0, 0, 0, 0.5) 56%,
-    #000000 72%,
-    #000000 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 36%,
-    rgba(0, 0, 0, 0.5) 56%,
-    #000000 72%,
-    #000000 100%
-  );
-  opacity: 1;
-  transition: opacity 950ms var(--ease-soft);
-}
-
-.hero-video-blur-wrap .hero-video {
-  filter: blur(22px);
-  transform: scale(1.12);
-}
-
-.istina-viewport[data-stage='loading'] .hero-video-blur-wrap {
-  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(1.08);
 }
 
 /* Цветовой слой поверх видео точно по Figma (27:31: #51332e mix-blend-overlay) */
@@ -157,6 +125,33 @@ istina-app {
   pointer-events: none;
 }
 
+/* Мягкое размытие только нижней части цветка (48% -> 76%), без захода на лепестки сверху и без швов */
+.hero-blur {
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 48%,
+    rgba(0, 0, 0, 0.5) 64%,
+    #000000 78%,
+    #000000 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 48%,
+    rgba(0, 0, 0, 0.5) 64%,
+    #000000 78%,
+    #000000 100%
+  );
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 900ms var(--ease-soft);
+  will-change: opacity;
+}
+
 /* Плавное растворение нижней части видео в белый фон (27:25) — без видимой границы в любой момент перехода */
 .hero-fade {
   position: absolute;
@@ -164,22 +159,24 @@ istina-app {
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 38%,
-    rgba(249, 249, 249, 0.55) 58%,
-    rgba(255, 255, 255, 0.96) 72%,
-    var(--bg-page) 80%,
+    rgba(255, 255, 255, 0) 44%,
+    rgba(249, 249, 249, 0.52) 62%,
+    rgba(255, 255, 255, 0.96) 75%,
+    var(--bg-page) 82%,
     var(--bg-page) 100%
   );
   pointer-events: none;
   opacity: 1;
-  transition: opacity 950ms var(--ease-soft);
+  transition: opacity 900ms var(--ease-soft);
+  will-change: opacity;
 }
 
+.istina-viewport[data-stage='loading'] .hero-blur,
 .istina-viewport[data-stage='loading'] .hero-fade {
   opacity: 0;
 }
 
-/* Логотип «ИСтИНа» (33:470): медленно вырисовывается по контуру, затем волной слева направо заполняется белым и плавно улетает вверх */
+/* Логотип «ИСтИНа» (33:470): только GPU transform (0 reflow), сначала полностью рисуется, потом волна заливки */
 .brand-logo-wrap {
   position: absolute;
   left: 50%;
@@ -187,23 +184,22 @@ istina-app {
   z-index: 20;
   width: 106.7px;
   height: 21px;
-  transform: translate(-50%, 0) scale(1);
+  transform: translate3d(-50%, 0, 0) scale(1);
   transition:
-    top 1450ms var(--ease-spring),
-    transform 1450ms var(--ease-spring),
-    opacity 760ms var(--ease-soft);
+    transform 1350ms var(--ease-spring),
+    opacity 700ms var(--ease-soft);
   pointer-events: none;
+  will-change: transform, opacity;
 }
 
 .istina-viewport[data-stage='loading'] .brand-logo-wrap {
-  top: 47%;
-  transform: translate(-50%, -50%) scale(1.75);
+  transform: translate3d(-50%, 36vh, 0) scale(1.72);
 }
 
 .istina-viewport[data-stage='farewell'] .brand-logo-wrap,
 .istina-viewport[data-stage='done'] .brand-logo-wrap {
   opacity: 0;
-  transform: translate(-50%, -18px) scale(0.92);
+  transform: translate3d(-50%, -18px, 0) scale(0.92);
 }
 
 .brand-logo-svg {
@@ -213,7 +209,7 @@ istina-app {
   overflow: visible;
 }
 
-/* Контурный слой для каллиграфической прорисовки */
+/* Фаза 1 (0 -> 1.89s): спокойная каллиграфическая прорисовка всех 5 букв */
 .logo-stroke-glyph {
   fill: none;
   stroke: #ffffff;
@@ -229,31 +225,19 @@ istina-app {
   stroke-opacity: 0.95;
   stroke-dashoffset: 1.02;
   animation:
-    logo-draw-slow 1.6s cubic-bezier(0.22, 1, 0.36, 1) var(--draw-delay, 0ms) forwards,
-    logo-stroke-fade 900ms var(--ease-soft) 2.2s forwards;
+    logo-draw-slow 1.25s cubic-bezier(0.22, 1, 0.36, 1) var(--draw-delay, 0ms) forwards,
+    logo-stroke-fade 750ms var(--ease-soft) 2.55s forwards;
 }
 
-/* Заливка логотипа, открывающаяся плавной волной слева направо */
-.logo-fill-group {
-  opacity: 1;
-}
-
+/* Фаза 2 (1.95s -> 3.15s): только ПОСЛЕ полной прорисовки контура волна заполняет буквы слева направо */
 .logo-wave-mask-shape {
-  transform: translateX(0px);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
 }
 
 .istina-viewport[data-stage='loading'] .logo-wave-mask-shape {
-  transform: translateX(-260px);
-  animation: logo-wave-sweep 1.45s cubic-bezier(0.32, 0.72, 0, 1) 1.55s forwards;
-}
-
-/* Световой гребень волны, пробегающий по контуру букв */
-.logo-wave-crest {
-  opacity: 0;
-}
-
-.istina-viewport[data-stage='loading'] .logo-wave-crest {
-  animation: logo-crest-sweep 1.5s cubic-bezier(0.32, 0.72, 0, 1) 1.55s forwards;
+  transform: translate3d(-260px, 0, 0);
+  animation: logo-wave-sweep 1.25s cubic-bezier(0.32, 0.72, 0, 1) 1.95s forwards;
 }
 
 @keyframes logo-draw-slow {
@@ -278,117 +262,112 @@ istina-app {
 
 @keyframes logo-wave-sweep {
   0% {
-    transform: translateX(-260px);
+    transform: translate3d(-260px, 0, 0);
   }
   100% {
-    transform: translateX(0px);
+    transform: translate3d(0, 0, 0);
   }
 }
 
-@keyframes logo-crest-sweep {
-  0% {
-    opacity: 0;
-    transform: translateX(-70px);
-  }
-  20% {
-    opacity: 0.9;
-  }
-  80% {
-    opacity: 0.75;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(235px);
-  }
-}
-
-/* Главная светлая шторка #f9f9f9 со смягчением углов */
+/* Главная светлая шторка #f9f9f9: постоянная height:100%, двигается ТОЛЬКО через GPU transform: translate3d */
 .onboarding-sheet {
   position: absolute;
   left: 50%;
-  top: 61.92%;
-  bottom: 0;
+  top: 0;
   z-index: 10;
   width: calc(100% - 30px);
   max-width: 410px;
+  height: 100%;
   background: var(--sheet-bg);
   border-top-left-radius: 50px;
   border-top-right-radius: 50px;
   corner-shape: squircle;
-  transform: translateX(-50%) translateY(0);
+  transform: translate3d(-50%, 61.92%, 0);
   transition:
-    top 1350ms var(--ease-spring),
-    width 1150ms var(--ease-spring),
-    max-width 1150ms var(--ease-spring),
-    border-radius 1150ms var(--ease-spring),
-    transform 1350ms var(--ease-spring),
-    opacity 850ms var(--ease-soft);
+    transform 1200ms var(--ease-spring),
+    width 900ms var(--ease-spring),
+    max-width 900ms var(--ease-spring),
+    border-radius 900ms var(--ease-spring),
+    opacity 700ms var(--ease-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 24px max(34px, env(safe-area-inset-bottom));
-  will-change: top, transform;
+  padding: 0 24px;
+  will-change: transform, opacity;
 }
 
 .istina-viewport[data-stage='loading'] .onboarding-sheet {
-  transform: translateX(-50%) translateY(108%);
+  transform: translate3d(-50%, 104%, 0);
   opacity: 0;
+}
+
+.istina-viewport[data-stage='login'] .onboarding-sheet {
+  transform: translate3d(-50%, 61.92%, 0);
 }
 
 .istina-viewport[data-stage='intro'] .onboarding-sheet,
 .istina-viewport[data-stage='height'] .onboarding-sheet,
 .istina-viewport[data-stage='weight'] .onboarding-sheet,
 .istina-viewport[data-stage='name'] .onboarding-sheet {
-  top: 13.91%;
+  transform: translate3d(-50%, 13.91%, 0);
 }
 
 .istina-viewport[data-stage='farewell'] .onboarding-sheet,
 .istina-viewport[data-stage='done'] .onboarding-sheet {
-  top: 0;
   width: 100%;
   max-width: 100%;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+  transform: translate3d(-50%, 0%, 0);
 }
 
-/* Внутренний слой экрана с плавным blur-переходом */
+/* Внутренний слой экрана: занимает ровно видимую высоту шторки на текущем этапе */
 .stage-panel {
   position: relative;
   width: 100%;
   height: 100%;
+  padding-bottom: max(34px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: center;
-  animation: stage-enter 780ms var(--ease-spring) both;
+  animation: stage-enter 720ms var(--ease-spring) both;
+  will-change: transform, opacity;
+}
+
+.istina-viewport[data-stage='login'] .stage-panel {
+  height: 38.08%;
+}
+
+.istina-viewport[data-stage='intro'] .stage-panel,
+.istina-viewport[data-stage='height'] .stage-panel,
+.istina-viewport[data-stage='weight'] .stage-panel,
+.istina-viewport[data-stage='name'] .stage-panel {
+  height: 86.09%;
 }
 
 .stage-panel.is-leaving {
-  animation: stage-leave 460ms var(--ease-organic) forwards;
+  animation: stage-leave 420ms var(--ease-organic) forwards;
 }
 
 @keyframes stage-enter {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
-    filter: blur(10px);
+    transform: translate3d(0, 14px, 0) scale(0.988);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes stage-leave {
   from {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translateY(-12px) scale(0.99);
-    filter: blur(10px);
+    transform: translate3d(0, -10px, 0) scale(0.992);
   }
 }
 
