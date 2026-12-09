@@ -30,14 +30,22 @@
   контекстом `ISTINA` и Figma (`gvjsIjDGC1p43PxlMiMYVB`), а также сторож
   `tests/docs.test.mjs` (`npm run test:unit` 7/7).
 
-- [в работе] **Полноценная система криптографии (`backend/crypto/`) и базовый backend + PostgreSQL + Docker + Nginx**
-  (09.12.2026). По решению Макара делаем бэкенд, чистую PostgreSQL-БД,
-  криптографию (HKDF-SHA256, AES-256-GCM с AAD и ротацией `kid`, blind index,
-  scrypt, TOTP с anti-replay, подписанные токены) и переносим механизмы входа и
-  API админки из `ISTINA`. Покрываем unit-тестами (`npm run test:unit`).
+- [готово] **Полноценная система криптографии (`backend/crypto/`) и базовый backend + PostgreSQL + Docker + Nginx**
+  (09.12.2026, `3a3a439`). Реализованы `backend/crypto/` (HKDF-SHA256 + ротация
+  `kid`, AES-256-GCM с AAD, слепые индексы, scrypt, TOTP с anti-replay, токены),
+  перенесены механизмы входа и API админки из `ISTINA` (`backend/auth/`,
+  `backend/server.mjs`), чистая схема PostgreSQL с ИИ-разделом
+  (`backend/db/schema.sql`), Яндекс ID OAuth (`istina.nevarliki.ru`), Docker +
+  Nginx и 16/16 зелёных unit-тестов (`tests/crypto.test.mjs`,
+  `tests/backend.test.mjs`, `tests/docs.test.mjs`).
+
+- [следующая] **Подключить PostgreSQL-адаптер (`pg`) и прогнать Docker + Nginx + Postgres вживую**
+  (09.12.2026). Реализовать PostgreSQL-хранилище по контракту
+  `backend/store/memory-store.mjs`, добавить полный callback Яндекс ID с обменом
+  токена и проверить сборку в `docker compose`.
 
 - [следующая] **Перенести интерфейс админки и сверстать экраны клиентского SPA на Lit + JS**
-  (09.12.2026). После готовности базового бэкенда и криптографии.
+  (09.12.2026). После подключения PostgreSQL-адаптера или по команде Макара.
 
 - [потом] **Клиентский вход через Яндекс ID и разделы супер-аппа (Главная, Wellness, Программы)**
   (09.12.2026). После базового бэкенда, админки и первых экранов вёрстки.

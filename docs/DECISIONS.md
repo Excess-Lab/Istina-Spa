@@ -63,3 +63,13 @@
   - слепые индексы (HMAC-SHA256) для точного поиска по зашифрованным полям
     (телефон, email) без хранения открытого текста;
   - ключевое хеширование IP, User-Agent, Session ID и телефона в аудит-логах.
+
+## Прод-домен и ИИ-раздел (09.12.2026)
+
+- **Production-домен приложения:** `istina.nevarliki.ru`.
+- **Яндекс ID OAuth:** Redirect URI — `https://istina.nevarliki.ru/api/auth/yandex/callback`
+  (локально `http://localhost:8080/api/auth/yandex/callback`), Suggest Hostname —
+  `istina.nevarliki.ru` и `localhost`.
+- **ИИ-раздел закладываем в архитектуру и БД сразу** (таблицы `ai_conversations`,
+  `ai_messages` с шифрованием `content_enc` + AAD, `ai_recommendations` с
+  раздельными профилями `wellness` / `spa`, точка `/api/ai/status`).

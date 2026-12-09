@@ -7,15 +7,41 @@
 ## Конфигурация и инфраструктура
 
 - `package.json` — манифест проекта (ESM) и скрипты запуска тестов.
+- `Dockerfile` — контейнер сборки и запуска backend Node.js.
+- `docker-compose.yml` — единый контур PostgreSQL 16 + backend + Nginx (`127.0.0.1:8080`).
+- `nginx/default.conf` — конфиг Nginx: проксирование `/api/*` на backend и заголовки безопасности.
+- `.env.example` — шаблон переменных окружения без секретов.
+
+## Криптография (`backend/crypto/`)
+
+- `backend/crypto/keys.mjs` — иерархия ключей HKDF-SHA256, ротация `kid` (`ISTINA_MASTER_KEY`, `ISTINA_MASTER_KEY_PREVIOUS`), `safeEqual`.
+- `backend/crypto/cipher.mjs` — аутентифицированное шифрование ПДн AES-256-GCM с AAD и перешифровкой при ротации.
+- `backend/crypto/blind-index.mjs` — нормализация телефонов/email, слепые индексы HMAC-SHA256 и ключевое хеширование аудит-логов.
+- `backend/crypto/passwords.mjs` — memory-hard хеширование паролей `scrypt` (v1) и dummy-проверка от timing-атак.
+- `backend/crypto/totp.mjs` — TOTP (RFC 6238, HMAC-SHA1, Base32) с `otpauth://` и защитой от повторного использования кода.
+- `backend/crypto/tokens.mjs` — версионированные подписанные токены HMAC-SHA256 с проверкой `purpose` и TTL.
+- `backend/crypto/index.mjs` — точка входа криптографической подсистемы.
+
+## Аутентификация и безопасность (`backend/auth/`)
+
+- `backend/auth/cookies.mjs` — разбор и сериализация HTTP cookies.
+- `backend/auth/rate-limit.mjs` — ограничитель частоты запросов (sliding window) для входа.
+- `backend/auth/admin-auth.mjs` — вход админки (scrypt + TOTP), httpOnly-сессии, double-submit CSRF и RBAC (`admin`, `operator`, `viewer`).
+- `backend/auth/passkeys.mjs` — одноразовые WebAuthn/Passkey challenge и определение Relying Party.
+- `backend/auth/yandex-oauth.mjs` — OAuth 2.0 авторизация клиентов через Яндекс ID с подписанным `state`.
+
+## База данных, хранилище и сервер (`backend/`)
+
+- `backend/db/schema.sql` — чистая схема PostgreSQL (админы, passkeys, аудит, клиенты, записи, мастера, услуги, формы/райдер, ИИ-раздел) с шифрованными колонками `*_enc` и слепыми индексами `*_bidx`.
+- `backend/store/memory-store.mjs` — зашифрованное хранилище в памяти (контракт для PostgreSQL-адаптера и unit-тестов).
+- `backend/server.mjs` — HTTP-сервер API (`/api/health`, `/api/auth/*`, `/api/istina/*`, `/api/ai/status`).
 
 ## Тесты и сторожа (`tests/`)
 
 - `tests/docs.test.mjs` — сторож документации: проверяет полноту карты, живые пути и ссылки, маршруты в `AGENTS.md` / `CLAUDE.md` и статусы в `docs/TASKS.md`.
+- `tests/crypto.test.mjs` — unit-тесты криптографии: HKDF, ротация `kid`, AES-256-GCM + AAD, слепые индексы, scrypt, TOTP anti-replay, подписанные токены.
+- `tests/backend.test.mjs` — unit-тесты backend API: вход с TOTP, CSRF, RBAC, шифрованный CRUD клиентов, privacy export/delete, аудит-логи, Яндекс ID OAuth и ИИ-статус.
 
 ## Фронт (`src/`)
 
-Раздел пока пуст — будет заполняться по мере добавления модулей Lit + JS.
-
-## Бэкенд (`backend/`)
-
-Раздел пока пуст — будет заполняться по мере добавления API и миграций PostgreSQL.
+Раздел пока пуст — будет заполняться при переносе админки и вёрстке Lit + JS.

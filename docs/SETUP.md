@@ -18,14 +18,17 @@
   в локальном `.env` (в `.gitignore`).
 - В репозитории хранится только `.env.example` с безопасными шаблонами.
 
-## Текущие команды (этап фиксации документации)
+## Текущие команды
 
 - `npm run test:docs` — прогон сторожа документации (`tests/docs.test.mjs`).
 - `npm run test:unit` — прогон всех unit-тестов (`node --test tests/*.test.mjs`).
+- `docker compose up -d --build` — подъём PostgreSQL 16 + backend (`127.0.0.1:8787`)
+  + Nginx (`127.0.0.1:8080`). Предварительно скопировать `.env.example` в `.env`
+  и заполнить секреты.
 
-## Что дописать при старте кода
+## Production-домен и Яндекс ID
 
-- Команды подъёма и пересборки Docker Compose (`docker compose up -d --build`).
-- Порты локального dev-контура и порядок миграций PostgreSQL.
-- Правило единого бэкенда (не поднимать второй процесс на том же порту рядом с
-  контейнером).
+- Домен: `istina.nevarliki.ru`.
+- Яндекс ID Redirect URI: `https://istina.nevarliki.ru/api/auth/yandex/callback`
+  (локально через Nginx: `http://localhost:8080/api/auth/yandex/callback`).
+- Suggest Hostname: `istina.nevarliki.ru` и `localhost`.
