@@ -135,6 +135,7 @@ export function createApp({
         }
         const client = await dataStore.saveClientOnboarding(clientSession.clientId, {
           name,
+          birthDate: body.birthDate || null,
           heightCm: body.heightCm,
           weightKg: body.weightKg,
         });

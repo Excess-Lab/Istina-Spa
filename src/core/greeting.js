@@ -54,3 +54,24 @@ export function getFarewellSizeTier(rawName) {
   if (len <= 18) return 'compact';
   return 'tight';
 }
+
+const DAYS_IN_MONTH = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+export function parseBirthDayMonth(rawDay, rawMonth) {
+  const dayStr = String(rawDay ?? '').replace(/\D+/g, '').slice(0, 2);
+  const monthStr = String(rawMonth ?? '').replace(/\D+/g, '').slice(0, 2);
+  if (!dayStr && !monthStr) {
+    return { valid: true, empty: true, value: null };
+  }
+  const day = Number(dayStr);
+  const month = Number(monthStr);
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    return { valid: false, empty: false, value: null, field: 'month' };
+  }
+  if (!Number.isInteger(day) || day < 1 || day > DAYS_IN_MONTH[month]) {
+    return { valid: false, empty: false, value: null, field: 'day' };
+  }
+  const mm = String(month).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return { valid: true, empty: false, value: `${dd}.${mm}` };
+}

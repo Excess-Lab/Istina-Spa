@@ -87,7 +87,7 @@ export function createMemoryStore({ keyRing }) {
     return { client: decryptClientRow(row), isNew: true };
   }
 
-  async function saveClientOnboarding(id, { name, heightCm = null, weightKg = null }) {
+  async function saveClientOnboarding(id, { name, birthDate = null, heightCm = null, weightKg = null }) {
     const row = rawClients.get(Number(id));
     if (!row) return null;
     const current = decryptClientRow(row);
@@ -99,6 +99,9 @@ export function createMemoryStore({ keyRing }) {
     };
     const nextName = String(name || '').trim() || current.fullName;
     row.full_name_enc = encryptField(keyRing, nextName, { aad: `clients:full_name:${row.id}` });
+    if (birthDate) {
+      row.birth_date_enc = encryptField(keyRing, String(birthDate).trim(), { aad: `clients:birth_date:${row.id}` });
+    }
     row.metadata_enc = encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${row.id}` });
     row.updated_at = new Date().toISOString();
     return decryptClientRow(row);

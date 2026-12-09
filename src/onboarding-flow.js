@@ -16,10 +16,11 @@ import {
   formatPersonalGreeting,
   getFarewellSizeTier,
   getTimeOfDayGreeting,
+  parseBirthDayMonth,
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
 
-const STAGES = ['loading', 'login', 'intro', 'height', 'weight', 'name', 'farewell'];
+const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell'];
 
 const LOGO_GLYPHS = Object.freeze([
   {
@@ -48,6 +49,9 @@ export class IstinaApp extends LitElement {
   static properties = {
     stage: { type: String },
     leaving: { type: Boolean },
+    birthDay: { type: String },
+    birthMonth: { type: String },
+    birthShake: { type: Boolean },
     heightCm: { type: Number },
     weightKg: { type: Number },
     guestName: { type: String },
@@ -62,6 +66,9 @@ export class IstinaApp extends LitElement {
     super();
     this.stage = 'loading';
     this.leaving = false;
+    this.birthDay = '';
+    this.birthMonth = '';
+    this.birthShake = false;
     this.heightCm = DEFAULT_HEIGHT_CM;
     this.weightKg = DEFAULT_WEIGHT_KG;
     this.guestName = '';
@@ -158,15 +165,17 @@ export class IstinaApp extends LitElement {
 
       if (nextStage === 'intro') {
         this._stageTimer = setTimeout(() => {
-          if (this.stage === 'intro') this._goToStage('height');
+          if (this.stage === 'intro') this._goToStage('birth');
         }, 1850);
       } else if (nextStage === 'farewell') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'farewell') {
+            const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
             this.dispatchEvent(
               new CustomEvent('istina:onboarding-complete', {
                 bubbles: true,
                 detail: {
+                  birthDate: birth.valid ? birth.value : null,
                   heightCm: this.heightCm,
                   weightKg: this.weightKg,
                   name: this.guestName.trim(),
@@ -236,6 +245,22 @@ export class IstinaApp extends LitElement {
     this._holdInterval = null;
   }
 
+  _submitBirth() {
+    const parsed = parseBirthDayMonth(this.birthDay, this.birthMonth);
+    if (!parsed.valid || parsed.empty) {
+      triggerStepHaptic();
+      this.birthShake = false;
+      requestAnimationFrame(() => {
+        this.birthShake = true;
+        setTimeout(() => {
+          this.birthShake = false;
+        }, 560);
+      });
+      return;
+    }
+    this._goToStage('height');
+  }
+
   async _submitName() {
     if (!this.guestName.trim()) {
       triggerStepHaptic();
@@ -251,12 +276,14 @@ export class IstinaApp extends LitElement {
       return;
     }
 
+    const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
     // Сохраняем параметры онбординга в зашифрованную БД, если клиент вошёл через Яндекс ID.
     fetch('/api/client/onboarding', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         name: this.guestName.trim(),
+        birthDate: birth.valid ? birth.value : null,
         heightCm: this.heightCm,
         weightKg: this.weightKg,
       }),
@@ -310,6 +337,72 @@ export class IstinaApp extends LitElement {
       return html`
         <div class="stage-panel center-stage ${leaveClass}">
           <h1 class="stage-title">давайте<br />знакомиться!</h1>
+        </div>
+      `;
+    }
+
+    if (this.stage === 'birth') {
+      return html`
+        <div class="stage-panel ${leaveClass}">
+          <h1 class="stage-title question-title">укажите дату рождения</h1>
+          <div class="birth-fields-row">
+            <label class="name-field-wrap ${this.birthShake ? 'is-shake' : ''}">
+              <span class="name-field-label">день</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="2"
+                class="name-field-input birth-day-input"
+                .value=${this.birthDay}
+                @input=${(e) => {
+                  const clean = e.target.value.replace(/\D+/g, '').slice(0, 2);
+                  e.target.value = clean;
+                  this.birthDay = clean;
+                  if (clean.length === 2) {
+                    this.querySelector('.birth-month-input')?.focus();
+                  }
+                }}
+              />
+            </label>
+            <label class="name-field-wrap ${this.birthShake ? 'is-shake' : ''}">
+              <span class="name-field-label">месяц</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="2"
+                class="name-field-input birth-month-input"
+                .value=${this.birthMonth}
+                @input=${(e) => {
+                  const clean = e.target.value.replace(/\D+/g, '').slice(0, 2);
+                  e.target.value = clean;
+                  this.birthMonth = clean;
+                }}
+                @keydown=${(e) => {
+                  if (e.key === 'Enter') this._submitBirth();
+                }}
+              />
+            </label>
+          </div>
+          <div class="sheet-actions">
+            <button
+              type="button"
+              class="btn-primary"
+              @click=${this._submitBirth}
+            >
+              далее
+            </button>
+            <button
+              type="button"
+              class="btn-secondary"
+              @click=${() => {
+                this.birthDay = '';
+                this.birthMonth = '';
+                this._goToStage('height');
+              }}
+            >
+              пропустить
+            </button>
+          </div>
         </div>
       `;
     }
@@ -476,10 +569,11 @@ export class IstinaApp extends LitElement {
       loading: '0',
       login: '1 вход',
       intro: '2',
-      height: '3 рост',
-      weight: '4 вес',
-      name: '5 имя',
-      farewell: '6 привет',
+      birth: '3 др',
+      height: '4 рост',
+      weight: '5 вес',
+      name: '6 имя',
+      farewell: '7 привет',
     };
     return html`
       <div class="dev-preview-bar" role="toolbar" aria-label="Переключение экранов для проверки">

@@ -11,6 +11,7 @@ import {
   formatPersonalGreeting,
   getFarewellSizeTier,
   getTimeOfDayGreeting,
+  parseBirthDayMonth,
 } from '../src/core/greeting.js';
 
 test('приветствие определяется по времени суток (утро, день, вечер, ночь)', () => {
@@ -48,4 +49,13 @@ test('размер шрифта финального приветствия ад
   assert.equal(getFarewellSizeTier('Анна-Виктория'), 'medium');
   assert.equal(getFarewellSizeTier('Константинополь'), 'compact');
   assert.equal(getFarewellSizeTier('ОченьДлинноеДвойноеИмя'), 'tight');
+});
+
+test('валидация дня и месяца рождения', () => {
+  assert.deepEqual(parseBirthDayMonth('9', '12'), { valid: true, empty: false, value: '09.12' });
+  assert.deepEqual(parseBirthDayMonth('29', '02'), { valid: true, empty: false, value: '29.02' });
+  assert.deepEqual(parseBirthDayMonth('', ''), { valid: true, empty: true, value: null });
+  assert.equal(parseBirthDayMonth('31', '02').valid, false);
+  assert.equal(parseBirthDayMonth('15', '13').valid, false);
+  assert.equal(parseBirthDayMonth('15', '').valid, false);
 });

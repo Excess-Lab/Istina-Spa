@@ -330,6 +330,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='intro'] .onboarding-sheet,
+.istina-viewport[data-stage='birth'] .onboarding-sheet,
 .istina-viewport[data-stage='height'] .onboarding-sheet,
 .istina-viewport[data-stage='weight'] .onboarding-sheet,
 .istina-viewport[data-stage='name'] .onboarding-sheet {
@@ -363,6 +364,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='intro'] .stage-panel,
+.istina-viewport[data-stage='birth'] .stage-panel,
 .istina-viewport[data-stage='height'] .stage-panel,
 .istina-viewport[data-stage='weight'] .stage-panel,
 .istina-viewport[data-stage='name'] .stage-panel {
@@ -606,6 +608,21 @@ istina-app {
 .stepper-btn:active {
   transform: scale(0.92);
   background: #efefef;
+}
+
+/* Два поля даты рождения: день и месяц (42:812, 42:816 — 151.78x71px, gap 12px) */
+.birth-fields-row {
+  margin: auto 0;
+  width: 100%;
+  max-width: 318px;
+  display: flex;
+  gap: 12px;
+}
+
+.birth-fields-row .name-field-wrap {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* Поле ввода имени (33:430 — 318x71px, скругление 21px) */

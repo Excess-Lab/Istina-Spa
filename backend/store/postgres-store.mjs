@@ -131,7 +131,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     }
   }
 
-  async function saveClientOnboarding(id, { name, heightCm = null, weightKg = null }) {
+  async function saveClientOnboarding(id, { name, birthDate = null, heightCm = null, weightKg = null }) {
     const existing = await getClientById(id);
     if (!existing) return null;
     const nextMeta = {
@@ -141,14 +141,20 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       onboardingCompletedAt: new Date().toISOString(),
     };
     const nextName = String(name || '').trim() || existing.fullName;
+    const nextBirthEnc = birthDate
+      ? encryptField(keyRing, String(birthDate).trim(), { aad: `clients:birth_date:${id}` })
+      : existing.birthDate
+        ? encryptField(keyRing, existing.birthDate, { aad: `clients:birth_date:${id}` })
+        : null;
     const updated = await db.query(
       `UPDATE clients
-       SET full_name_enc = $2, metadata_enc = $3, updated_at = NOW()
+       SET full_name_enc = $2, birth_date_enc = $3, metadata_enc = $4, updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
       [
         Number(id),
         encryptField(keyRing, nextName, { aad: `clients:full_name:${id}` }),
+        nextBirthEnc,
         encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${id}` }),
       ],
     );
