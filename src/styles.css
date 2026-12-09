@@ -90,7 +90,7 @@ istina-app {
   }
 }
 
-/* Чёткое видео + предразмытое видео (118 КБ, 0 нагрузки CSS blur на GPU) с плавной вертикальной маской */
+/* Видео цветка на всю высоту без лишнего зума (1:1 масштаб) + цветовой слой #51332e из Figma */
 .hero-media {
   position: absolute;
   inset: 0;
@@ -105,44 +105,7 @@ istina-app {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
-  transform: translate3d(0, 0, 0) scale(1.03);
-  transition: transform 1500ms var(--ease-spring);
-  will-change: transform;
-}
-
-.istina-viewport[data-stage='loading'] .hero-video {
-  transform: translate3d(0, 0, 0) scale(1.08);
-}
-
-/* Предразмытый слой видео (hero-flower-blur.mp4, gblur sigma=32): плавная маска от 26% до 56% высоты */
-.hero-video-blur-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 26%,
-    rgba(0, 0, 0, 0.55) 42%,
-    #000000 56%,
-    #000000 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 26%,
-    rgba(0, 0, 0, 0.55) 42%,
-    #000000 56%,
-    #000000 100%
-  );
-  opacity: 1;
-  transition: opacity 900ms var(--ease-soft);
-  will-change: opacity;
-}
-
-.istina-viewport[data-stage='loading'] .hero-video-blur-layer {
-  opacity: 0;
+  object-position: center center;
 }
 
 /* Цветовой слой поверх видео точно по Figma (27:31: #51332e mix-blend-overlay) */
@@ -154,27 +117,82 @@ istina-app {
   pointer-events: none;
 }
 
-/* Плавное растворение нижней части размытого видео в белый фон (27:25) */
-.hero-fade {
+/*
+  Стопка матового стекла без шва (перенесено из Edinstvo src/frost.ts и styles.css,
+  развёрнуто снизу вверх под нижний край видео): 5 слоёв backdrop-filter (снизу
+  сильное на узкой маске, выше слабее и шире) + 6-й слой — белая вуаль.
+  Прозрачность строго на самих <i>, а не на .hero-frost, чтобы не отрезать backdrop-filter.
+*/
+.hero-frost {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 54%,
-    rgba(249, 249, 249, 0.45) 66%,
-    rgba(255, 255, 255, 0.96) 76%,
-    var(--bg-page) 83%,
-    var(--bg-page) 100%
-  );
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58%;
+  z-index: 4;
   pointer-events: none;
-  opacity: 1;
-  transition: opacity 900ms var(--ease-soft);
-  will-change: opacity;
 }
 
-.istina-viewport[data-stage='loading'] .hero-fade {
+.hero-frost > i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: block;
+  opacity: 1;
+  transition: opacity 900ms var(--ease-soft);
+}
+
+.istina-viewport[data-stage='loading'] .hero-frost > i {
   opacity: 0;
+}
+
+.hero-frost > i:nth-child(1) {
+  height: 46%;
+  backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 64.7%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 64.7%, transparent 100%);
+}
+
+.hero-frost > i:nth-child(2) {
+  height: 60%;
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 70.8%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 70.8%, transparent 100%);
+}
+
+.hero-frost > i:nth-child(3) {
+  height: 74%;
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 75%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 75%, transparent 100%);
+}
+
+.hero-frost > i:nth-child(4) {
+  height: 88%;
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 80%, transparent 100%);
+}
+
+.hero-frost > i:nth-child(5) {
+  height: 100%;
+  backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 80%, transparent 100%);
+}
+
+.hero-frost > i:nth-child(6) {
+  height: 100%;
+  background: linear-gradient(
+    to top,
+    rgb(255 255 255 / 1) 0%,
+    rgb(249 249 249 / 0.94) 36%,
+    rgb(249 249 249 / 0.66) 56%,
+    rgb(249 249 249 / 0.34) 72%,
+    rgb(249 249 249 / 0.12) 86%,
+    rgb(249 249 249 / 0) 100%
+  );
 }
 
 /* Логотип «ИСтИНа» (33:470): только GPU transform (0 reflow), сначала полностью рисуется, потом волна заливки */
