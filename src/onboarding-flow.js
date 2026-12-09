@@ -507,7 +507,7 @@ export class IstinaApp extends LitElement {
           <div class="hero-video-blur-layer" aria-hidden="true">
             <video
               class="hero-video hero-video-blur"
-              src="/assets/hero-flower-blur.mp4"
+              src="/assets/hero-flower-blur.mp4?v=2"
               autoplay
               muted
               loop
