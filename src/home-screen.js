@@ -1031,41 +1031,6 @@ export class IstinaHome extends LitElement {
           </button>
         </nav>
 
-        ${this._isLocalhost
-          ? html`
-              <div class="home-dev-toggles" role="toolbar" aria-label="состояния превью">
-                <button
-                  type="button"
-                  class="home-dev-chip ${this.previewHasVisit ? 'is-on' : ''}"
-                  @click=${() => {
-                    this.previewHasVisit = !this.previewHasVisit;
-                  }}
-                >
-                  ${this.previewHasVisit ? 'визит: есть' : 'визит: нет'}
-                </button>
-                <button
-                  type="button"
-                  class="home-dev-chip ${this.previewLoyaltyWindow ? 'is-on' : ''}"
-                  @click=${() => {
-                    this.previewLoyaltyWindow = !this.previewLoyaltyWindow;
-                  }}
-                >
-                  ${this.previewLoyaltyWindow ? 'код: 15 мин' : 'код: скрыт'}
-                </button>
-                <button
-                  type="button"
-                  class="home-dev-chip"
-                  @click=${() => {
-                    this.previewCertificateKind =
-                      this.previewCertificateKind === 'deposit' ? 'service' : 'deposit';
-                  }}
-                >
-                  серт: ${this.previewCertificateKind === 'deposit' ? 'депозит' : 'услуга'}
-                </button>
-              </div>
-            `
-          : nothing}
-
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
 
@@ -1074,6 +1039,43 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'loyalty' ? this._renderLoyaltySheet(data) : nothing}
       ${this.activeSheet === 'history' ? this._renderHistorySheet(data) : nothing}
       ${this.activeSheet === 'hint' ? this._renderHintFlow() : nothing}
+
+      ${this._isLocalhost
+        ? html`
+            <div class="home-dev-toggles" role="toolbar" aria-label="состояния превью">
+              <button
+                type="button"
+                class="dev-preview-btn ${this.previewHasVisit ? 'is-on' : ''}"
+                aria-current=${this.previewHasVisit ? 'true' : 'false'}
+                @click=${() => {
+                  this.previewHasVisit = !this.previewHasVisit;
+                }}
+              >
+                ${this.previewHasVisit ? 'визит: есть' : 'визит: нет'}
+              </button>
+              <button
+                type="button"
+                class="dev-preview-btn ${this.previewLoyaltyWindow ? 'is-on' : ''}"
+                aria-current=${this.previewLoyaltyWindow ? 'true' : 'false'}
+                @click=${() => {
+                  this.previewLoyaltyWindow = !this.previewLoyaltyWindow;
+                }}
+              >
+                ${this.previewLoyaltyWindow ? 'код: 15 мин' : 'код: скрыт'}
+              </button>
+              <button
+                type="button"
+                class="dev-preview-btn"
+                @click=${() => {
+                  this.previewCertificateKind =
+                    this.previewCertificateKind === 'deposit' ? 'service' : 'deposit';
+                }}
+              >
+                серт: ${this.previewCertificateKind === 'deposit' ? 'депозит' : 'услуга'}
+              </button>
+            </div>
+          `
+        : nothing}
     `;
   }
 }
