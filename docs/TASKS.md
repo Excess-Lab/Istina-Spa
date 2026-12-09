@@ -55,6 +55,12 @@
   (`/api/client/onboarding`). `vite build` (160 ms) и `npm run test:unit` (20/20)
   зелёные.
 
+- [следующая] **Закрыть 4 находки аудита безопасности (GitHub Issue №1)**
+  (09.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/1 —
+  подмена `X-Forwarded-For` для rate-limit, OAuth Login CSRF (`istina_oauth_state`),
+  Open Redirect `returnTo=//evil.com`, CSRF/`Origin` и лимиты на `/api/client/onboarding`,
+  rate-limit passkey и HTTP-таймауты. Закрыть с регрессионными unit-тестами.
+
 - [следующая] **Расширить backend и БД под новую админку: мастера, SPA-услуги, абонементы/сертификаты с claim-ссылкой, Apple Calendar (CalDAV/ICS), step-up для лояльности и конструктор Push**
   (09.12.2026). Добавить таблицы и API по решениям из `docs/DECISIONS.md`,
   сохранить жёсткую изоляцию раздела «Здоровье» и аватарок клиентов, закрыть
