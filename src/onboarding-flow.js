@@ -48,6 +48,7 @@ export class IstinaApp extends LitElement {
     this._stageTimer = null;
     this._holdTimer = null;
     this._holdInterval = null;
+    this._readyToEnter = false;
     this._greeting = getTimeOfDayGreeting();
     this._isLocalhost =
       typeof window !== 'undefined' &&
@@ -67,12 +68,20 @@ export class IstinaApp extends LitElement {
       return;
     }
 
-    // Короткая загрузка с вращением логотипа поверх видео, затем плавный перелёт в login.
+    // Загрузка готова, но ждём завершения текущего горизонтального оборота логотипа (0°),
+    // чтобы переход в экран входа был абсолютно бесшовным.
     this._stageTimer = setTimeout(() => {
       if (this.stage === 'loading') {
-        this.stage = 'login';
+        this._readyToEnter = true;
       }
-    }, 1500);
+    }, 1200);
+  }
+
+  _handleLogoIteration() {
+    if (this.stage === 'loading' && this._readyToEnter) {
+      this._readyToEnter = false;
+      this.stage = 'login';
+    }
   }
 
   disconnectedCallback() {
@@ -92,7 +101,9 @@ export class IstinaApp extends LitElement {
   }
 
   _armIdleHint() {
-    this._clearIdleHint();
+    // Если кнопка «далее» уже моргает, повторная правка значения не должна её выключать.
+    if (this.hintNext) return;
+    clearTimeout(this._idleTimer);
     this._idleTimer = setTimeout(() => {
       if (this.stage === 'height' || this.stage === 'weight') {
         this.hintNext = true;
@@ -104,7 +115,17 @@ export class IstinaApp extends LitElement {
     this._clearIdleHint();
     this._stopHold();
     clearTimeout(this._stageTimer);
+    this._readyToEnter = false;
     this.authError = '';
+
+    if (nextStage === 'loading') {
+      this.leaving = false;
+      this.stage = 'loading';
+      this._stageTimer = setTimeout(() => {
+        if (this.stage === 'loading') this._readyToEnter = true;
+      }, 1200);
+      return;
+    }
 
     if (this.stage === 'loading') {
       this.stage = nextStage;
@@ -119,7 +140,7 @@ export class IstinaApp extends LitElement {
       if (nextStage === 'intro') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'intro') this._goToStage('height');
-        }, 1700);
+        }, 1850);
       } else if (nextStage === 'farewell') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'farewell') {
@@ -134,9 +155,9 @@ export class IstinaApp extends LitElement {
               }),
             );
           }
-        }, 2600);
+        }, 2800);
       }
-    }, 360);
+    }, 430);
   }
 
   async _handleYandexLogin() {
@@ -449,11 +470,18 @@ export class IstinaApp extends LitElement {
             playsinline
           ></video>
           <div class="hero-tint"></div>
+          <div class="hero-blur-mid"></div>
+          <div class="hero-blur-deep"></div>
           <div class="hero-fade"></div>
         </div>
 
         <div class="brand-logo-wrap">
-          <img class="brand-logo-img" src="/assets/logo-istina.svg" alt="Истина" />
+          <img
+            class="brand-logo-img"
+            src="/assets/logo-istina.svg"
+            alt="Истина"
+            @animationiteration=${this._handleLogoIteration}
+          />
         </div>
 
         <section class="onboarding-sheet" aria-live="polite">
