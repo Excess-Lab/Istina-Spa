@@ -627,41 +627,55 @@ export class IstinaHome extends LitElement {
   _renderHintSpaScene() {
     return html`
       <div class="hint-spatial-stage" aria-hidden="true">
-        <div class="hint-float-item hint-float-card">
-          <div class="hint-mini-card">
-            <span class="hint-mini-logo">истина</span>
-            <span class="hint-mini-tag">подарок</span>
+        <div class="hint-ambient-glow"></div>
+
+        <!-- Дальний слой (лёгкий depth-of-field blur, крупные формы уходят за край фрейма) -->
+        <div class="hint-3d-obj hint-3d-stone-back">
+          <div class="hint-3d-pebble hint-3d-pebble--lg"></div>
+        </div>
+
+        <div class="hint-3d-obj hint-3d-towel-left">
+          <div class="hint-3d-roll">
+            <span class="hint-3d-roll-core"></span>
           </div>
         </div>
-        <div class="hint-float-item hint-float-towel">
-          <svg viewBox="0 0 88 64" fill="none">
-            <rect x="6" y="14" width="76" height="36" rx="18" fill="#efe9e4" stroke="#51332e" stroke-opacity="0.18" stroke-width="2" />
-            <ellipse cx="22" cy="32" rx="11" ry="15" fill="#e2d7cf" />
-            <ellipse cx="22" cy="32" rx="5" ry="7" fill="#cbbab0" />
-            <path d="M34 22H72M36 32H74M34 42H70" stroke="#51332e" stroke-opacity="0.18" stroke-width="2" stroke-linecap="round" />
-          </svg>
+
+        <!-- Центральный крупный 3D-сертификат с глянцевым бликом -->
+        <div class="hint-3d-obj hint-3d-cert">
+          <div class="hint-3d-cert-body">
+            <span class="hint-3d-cert-shine"></span>
+            <span class="hint-3d-cert-brand">ИСтИНа</span>
+            <span class="hint-3d-cert-meta">подарочный ритуал</span>
+          </div>
         </div>
-        <div class="hint-float-item hint-float-box">
-          <svg viewBox="0 0 80 80" fill="none">
-            <rect x="14" y="28" width="52" height="38" rx="12" fill="#51332e" />
-            <rect x="10" y="20" width="60" height="14" rx="7" fill="#6b4740" />
-            <rect x="36" y="20" width="8" height="46" fill="#f3ece7" />
-            <path d="M40 20C32 10 22 12 24 19C26 23 34 21 40 20ZM40 20C48 10 58 12 56 19C54 23 46 21 40 20Z" fill="#f3ece7" />
-          </svg>
+
+        <!-- Правый край: крупная глянцевая 3D-коробка подарка, обрезанная краем экрана -->
+        <div class="hint-3d-obj hint-3d-gift-right">
+          <div class="hint-3d-cube">
+            <span class="hint-3d-ribbon-v"></span>
+            <span class="hint-3d-ribbon-h"></span>
+            <span class="hint-3d-cube-gloss"></span>
+          </div>
         </div>
-        <div class="hint-float-item hint-float-stone">
-          <svg viewBox="0 0 84 62" fill="none">
-            <ellipse cx="42" cy="42" rx="32" ry="14" fill="#61423c" />
-            <ellipse cx="42" cy="28" rx="22" ry="10" fill="#7c5b54" />
-            <ellipse cx="42" cy="17" rx="12" ry="6" fill="#a2837b" />
-          </svg>
+
+        <!-- Ближний план: сочная 3D-капсула/аромафлакон и тёплый камень снизу -->
+        <div class="hint-3d-obj hint-3d-oil-bottom">
+          <div class="hint-3d-capsule">
+            <span class="hint-3d-capsule-highlight"></span>
+          </div>
         </div>
-        <div class="hint-float-item hint-float-robe">
-          <svg viewBox="0 0 76 76" fill="none">
-            <path d="M24 16L38 28L52 16L62 28L54 38V62H22V38L14 28L24 16Z" fill="#f2ece8" stroke="#51332e" stroke-opacity="0.22" stroke-width="2" stroke-linejoin="round" />
-            <path d="M22 44H54" stroke="#51332e" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round" />
-          </svg>
+
+        <div class="hint-3d-obj hint-3d-pebble-front">
+          <div class="hint-3d-pebble hint-3d-pebble--sm"></div>
         </div>
+
+        <!-- Лёгкий разлёт тёплых 3D-лепестков и частиц (одноразовый импульс при входе) -->
+        <span class="hint-shard hint-shard--1"></span>
+        <span class="hint-shard hint-shard--2"></span>
+        <span class="hint-shard hint-shard--3"></span>
+        <span class="hint-shard hint-shard--4"></span>
+        <span class="hint-shard hint-shard--5"></span>
+        <span class="hint-shard hint-shard--6"></span>
       </div>
     `;
   }
