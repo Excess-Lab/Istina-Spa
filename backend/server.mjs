@@ -50,10 +50,47 @@ async function readJsonBody(req) {
   }
 }
 
-function getClientIp(req) {
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xff || req.socket?.remoteAddress || 'unknown';
+function isTrustedProxyAddress(remoteAddr) {
+  const addr = String(remoteAddr || '').trim();
+  return (
+    addr === '127.0.0.1' ||
+    addr === '::1' ||
+    addr === '::ffff:127.0.0.1' ||
+    addr.startsWith('172.') ||
+    addr.startsWith('::ffff:172.') ||
+    addr.startsWith('10.') ||
+    addr.startsWith('::ffff:10.')
+  );
 }
+
+function getClientIp(req) {
+  const remote = String(req.socket?.remoteAddress || 'unknown').trim();
+  // Доверяем x-real-ip только от локального/Docker Nginx-прокси; X-Forwarded-For[0] не берём (спуфинг).
+  if (isTrustedProxyAddress(remote)) {
+    const realIp = String(req.headers['x-real-ip'] || '').trim();
+    if (realIp) return realIp;
+  }
+  return remote;
+}
+
+function isSameOriginRequest(req) {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (secFetchSite && !['same-origin', 'same-site', 'none'].includes(secFetchSite)) {
+    return false;
+  }
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
+  if (!host) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+const BIRTH_DATE_RE = /^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])$/;
 
 export function createApp({
   keyRing,
@@ -74,6 +111,7 @@ export function createApp({
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
+  const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
 
   async function handleRequest(req, res) {
@@ -91,16 +129,27 @@ export function createApp({
 
       if (method === 'GET' && path === '/api/auth/yandex/url') {
         const returnTo = url.searchParams.get('returnTo') || '/';
-        const { url: authorizeUrl } = yandexOAuth.buildAuthorizeUrl({ returnTo });
-        return sendJson(res, 200, { url: authorizeUrl });
+        const { url: authorizeUrl, stateCookie } = yandexOAuth.buildAuthorizeUrl({ returnTo });
+        return sendJson(res, 200, { url: authorizeUrl }, { 'set-cookie': stateCookie });
       }
 
       if (method === 'GET' && path === '/api/auth/yandex/callback') {
+        const rate = oauthLimiter.consume(`oauth:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many OAuth attempts. Try again later.' });
+        }
+
         const stateToken = url.searchParams.get('state') || '';
         const code = url.searchParams.get('code') || '';
-        const stateData = yandexOAuth.verifyState(stateToken);
+        const clearStateCookie = yandexOAuth.clearOAuthStateCookie();
+        const stateData = yandexOAuth.verifyState(stateToken, req.headers);
         if (!stateData) {
-          return sendJson(res, 400, { error: 'Invalid or expired OAuth state.' });
+          return sendJson(
+            res,
+            400,
+            { error: 'Invalid or expired OAuth state.' },
+            { 'set-cookie': clearStateCookie },
+          );
         }
 
         const profile = await yandexOAuth.exchangeCodeForProfile(code);
@@ -110,7 +159,7 @@ export function createApp({
 
         res.writeHead(302, {
           location: target,
-          'set-cookie': sessionCookie,
+          'set-cookie': [clearStateCookie, sessionCookie],
           'cache-control': 'no-store',
         });
         res.end();
@@ -126,18 +175,49 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/onboarding') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const body = await readJsonBody(req);
         const name = String(body.name || '').trim();
-        if (!name) {
-          return sendJson(res, 400, { error: 'Name is required.' });
+        if (!name || name.length > 80) {
+          return sendJson(res, 400, { error: 'Name must be between 1 and 80 characters.' });
         }
+
+        let birthDate = null;
+        if (body.birthDate !== null && body.birthDate !== undefined && String(body.birthDate).trim() !== '') {
+          const cleanBirth = String(body.birthDate).trim();
+          if (!BIRTH_DATE_RE.test(cleanBirth)) {
+            return sendJson(res, 400, { error: 'birthDate must match DD.MM format.' });
+          }
+          birthDate = cleanBirth;
+        }
+
+        let heightCm = null;
+        if (body.heightCm !== null && body.heightCm !== undefined) {
+          const h = Math.round(Number(body.heightCm));
+          if (!Number.isFinite(h) || h < 100 || h > 230) {
+            return sendJson(res, 400, { error: 'heightCm must be between 100 and 230.' });
+          }
+          heightCm = h;
+        }
+
+        let weightKg = null;
+        if (body.weightKg !== null && body.weightKg !== undefined) {
+          const w = Math.round(Number(body.weightKg));
+          if (!Number.isFinite(w) || w < 30 || w > 200) {
+            return sendJson(res, 400, { error: 'weightKg must be between 30 and 200.' });
+          }
+          weightKg = w;
+        }
+
         const client = await dataStore.saveClientOnboarding(clientSession.clientId, {
           name,
-          birthDate: body.birthDate || null,
-          heightCm: body.heightCm,
-          weightKg: body.weightKg,
+          birthDate,
+          heightCm,
+          weightKg,
         });
         if (!client) return sendJson(res, 404, { error: 'Client not found.' });
         return sendJson(res, 200, { client });
@@ -219,6 +299,9 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/auth/logout') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
         const session = auth.readSessionFromHeaders(req.headers);
         if (session) {
           await dataStore.writeAuditLog({
@@ -237,6 +320,10 @@ export function createApp({
 
       // --- Passkey Options & Management ---
       if (method === 'POST' && path === '/api/auth/passkey/login-options') {
+        const rate = oauthLimiter.consume(`passkey:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many passkey requests. Try again later.' });
+        }
         const rp = resolveRelyingParty(req.headers, env);
         const { challenge, cookie } = challenges.issue({ purpose: 'login' });
         return sendJson(res, 200, { challenge, rpId: rp.rpID, rpName: rp.rpName }, { 'set-cookie': cookie });
@@ -451,7 +538,10 @@ export function createApp({
     store: dataStore,
     auth,
     createHttpServer() {
-      return createServer(handleRequest);
+      const server = createServer(handleRequest);
+      server.headersTimeout = 15_000;
+      server.requestTimeout = 30_000;
+      return server;
     },
   });
 }

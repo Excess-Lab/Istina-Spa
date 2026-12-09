@@ -14,7 +14,8 @@ import {
   isEncryptedEnvelope,
 } from '../backend/crypto/index.mjs';
 import { createApp } from '../backend/server.mjs';
-import { createYandexOAuth } from '../backend/auth/yandex-oauth.mjs';
+import { createYandexOAuth, sanitizeReturnTo } from '../backend/auth/yandex-oauth.mjs';
+import { createRateLimiter } from '../backend/auth/rate-limit.mjs';
 
 async function invoke(app, { method = 'GET', path = '/', headers = {}, body = null } = {}) {
   const payload = body !== null ? JSON.stringify(body) : '';
@@ -288,17 +289,46 @@ test('полный цикл Яндекс ID callback -> клиентская с�
   const badState = await invoke(app, { path: '/api/auth/yandex/callback?code=abc&state=bad' });
   assert.equal(badState.status, 400);
 
-  // Получаем URL с подписанным state
+  // Получаем URL с подписанным state и httpOnly-кукой istina_oauth_state
   const start = await invoke(app, { path: '/api/auth/yandex/url?returnTo=/' });
   assert.equal(start.status, 200);
   const state = new URL(start.json.url).searchParams.get('state');
+  const { pairs: statePairs, header: stateCookieHeader } = extractCookies(start.headers['set-cookie']);
+  assert.ok(statePairs.istina_oauth_state);
 
-  // Callback создаёт клиента, выдаёт httpOnly-сессию и ведёт на онбординг
-  const cb = await invoke(app, { path: `/api/auth/yandex/callback?code=valid-code&state=${encodeURIComponent(state)}` });
+  // OAuth Login CSRF: callback без привязанной куки istina_oauth_state отклоняется (400)
+  const noCookieCb = await invoke(app, {
+    path: `/api/auth/yandex/callback?code=valid-code&state=${encodeURIComponent(state)}`,
+  });
+  assert.equal(noCookieCb.status, 400);
+
+  // Callback с валидной кукой создаёт клиента, выдаёт httpOnly-сессию и ведёт на онбординг
+  const cb = await invoke(app, {
+    path: `/api/auth/yandex/callback?code=valid-code&state=${encodeURIComponent(state)}`,
+    headers: { cookie: stateCookieHeader },
+  });
   assert.equal(cb.status, 302);
   assert.equal(cb.headers.location, '/?stage=intro');
   const { pairs, header: clientCookie } = extractCookies(cb.headers['set-cookie']);
   assert.ok(pairs.istina_client_session);
+
+  // Cross-site Origin на /api/client/onboarding отклоняется (403)
+  const crossSite = await invoke(app, {
+    method: 'POST',
+    path: '/api/client/onboarding',
+    headers: { cookie: clientCookie, origin: 'https://evil.example' },
+    body: { name: 'Кристина', heightCm: 168, weightKg: 54 },
+  });
+  assert.equal(crossSite.status, 403);
+
+  // Невалидные границы (имя > 80, рост 999, плохая дата) отклоняются (400)
+  const badBounds = await invoke(app, {
+    method: 'POST',
+    path: '/api/client/onboarding',
+    headers: { cookie: clientCookie },
+    body: { name: 'А'.repeat(81), heightCm: 999, weightKg: 54, birthDate: '99.99' },
+  });
+  assert.equal(badBounds.status, 400);
 
   // Пустое имя на онбординге отклоняется (400)
   const emptyName = await invoke(app, {
@@ -309,20 +339,22 @@ test('полный цикл Яндекс ID callback -> клиентская с�
   });
   assert.equal(emptyName.status, 400);
 
-  // Сохранение роста, веса и имени шифрует их в хранилище
+  // Сохранение роста, веса, даты рождения и имени шифрует их в хранилище
   const saved = await invoke(app, {
     method: 'POST',
     path: '/api/client/onboarding',
     headers: { cookie: clientCookie },
-    body: { name: 'Кристина', heightCm: 168, weightKg: 54 },
+    body: { name: 'Кристина', birthDate: '09.12', heightCm: 168, weightKg: 54 },
   });
   assert.equal(saved.status, 200);
   assert.equal(saved.json.client.fullName, 'Кристина');
+  assert.equal(saved.json.client.birthDate, '09.12');
   assert.equal(saved.json.client.metadata.heightCm, 168);
   assert.equal(saved.json.client.metadata.weightKg, 54);
 
   const rawRow = app.store._raw.clients.get(saved.json.client.id);
   assert.equal(isEncryptedEnvelope(rawRow.yandex_id_enc), true);
+  assert.equal(isEncryptedEnvelope(rawRow.birth_date_enc), true);
   assert.equal(isEncryptedEnvelope(rawRow.metadata_enc), true);
   assert.ok(!rawRow.metadata_enc.includes('168'));
 
@@ -330,4 +362,42 @@ test('полный цикл Яндекс ID callback -> клиентская с�
   const me = await invoke(app, { path: '/api/client/me', headers: { cookie: clientCookie } });
   assert.equal(me.status, 200);
   assert.equal(me.json.client.fullName, 'Кристина');
+});
+
+test('защита от Open Redirect (//evil.com) и обхода rate-limit через X-Forwarded-For', async () => {
+  assert.equal(sanitizeReturnTo('//evil.com'), '/');
+  assert.equal(sanitizeReturnTo('/\\evil.com'), '/');
+  assert.equal(sanitizeReturnTo('https://evil.com'), '/');
+  assert.equal(sanitizeReturnTo('/onboarding'), '/onboarding');
+
+  const { env } = createTestEnv();
+  const app = createApp({
+    env,
+    loginLimiter: createRateLimiter({ maxAttempts: 2, windowMs: 60_000 }),
+  });
+
+  // Подменяем X-Forwarded-For разными IP — лимит всё равно срабатывает по реальному remoteAddress
+  const r1 = await invoke(app, {
+    method: 'POST',
+    path: '/api/auth/login',
+    headers: { 'x-forwarded-for': '1.1.1.1' },
+    body: { email: 'no@such.user', password: 'wrong' },
+  });
+  assert.equal(r1.status, 401);
+
+  const r2 = await invoke(app, {
+    method: 'POST',
+    path: '/api/auth/login',
+    headers: { 'x-forwarded-for': '2.2.2.2' },
+    body: { email: 'no@such.user', password: 'wrong' },
+  });
+  assert.equal(r2.status, 401);
+
+  const r3 = await invoke(app, {
+    method: 'POST',
+    path: '/api/auth/login',
+    headers: { 'x-forwarded-for': '3.3.3.3' },
+    body: { email: 'no@such.user', password: 'wrong' },
+  });
+  assert.equal(r3.status, 429);
 });

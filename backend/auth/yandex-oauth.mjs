@@ -5,7 +5,8 @@
   домен token-signing), обменивает code на профиль Яндекса в /api/auth/yandex/callback
   и выдаёт подписанную httpOnly-куку istina_client_session.
 */
-import { signToken, verifyToken } from '../crypto/index.mjs';
+import { randomBytes } from 'node:crypto';
+import { safeEqual, signToken, verifyToken } from '../crypto/index.mjs';
 import { parseCookies, serializeCookie } from './cookies.mjs';
 
 const YANDEX_AUTHORIZE_URL = 'https://oauth.yandex.ru/authorize';
@@ -13,7 +14,17 @@ const YANDEX_TOKEN_URL = 'https://oauth.yandex.ru/token';
 const YANDEX_INFO_URL = 'https://login.yandex.ru/info?format=json';
 
 export const CLIENT_SESSION_COOKIE = 'istina_client_session';
+export const OAUTH_STATE_COOKIE = 'istina_oauth_state';
 const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+export function sanitizeReturnTo(raw) {
+  const value = String(raw || '').trim();
+  if (!value || !/^\/(?![/\\])/.test(value)) {
+    return '/';
+  }
+  return value;
+}
 
 export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetch } = {}) {
   if (!keyRing) throw new Error('KeyRing is required for createYandexOAuth.');
@@ -35,12 +46,21 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     if (!clientId) {
       throw Object.assign(new Error('ISTINA_YANDEX_CLIENT_ID is not configured.'), { statusCode: 503 });
     }
-    const safeReturnTo = String(returnTo || '/').startsWith('/') ? String(returnTo) : '/';
+    const safeReturnTo = sanitizeReturnTo(returnTo);
+    const nonce = randomBytes(24).toString('base64url');
     const state = signToken(
       keyRing,
-      { returnTo: safeReturnTo },
-      { purpose: 'yandex_oauth_state', domain: 'token-signing', ttlMs: 10 * 60 * 1000, nowMs },
+      { returnTo: safeReturnTo, nonce },
+      { purpose: 'yandex_oauth_state', domain: 'token-signing', ttlMs: OAUTH_STATE_TTL_MS, nowMs },
     );
+
+    const stateCookie = serializeCookie(OAUTH_STATE_COOKIE, nonce, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isProduction(),
+      path: '/api/auth/yandex/callback',
+      maxAge: Math.floor(OAUTH_STATE_TTL_MS / 1000),
+    });
 
     const params = new URLSearchParams({
       response_type: 'code',
@@ -48,15 +68,35 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
       redirect_uri: redirectUri,
       state,
     });
-    return { url: `${YANDEX_AUTHORIZE_URL}?${params.toString()}`, state };
+    return { url: `${YANDEX_AUTHORIZE_URL}?${params.toString()}`, state, stateCookie };
   }
 
-  function verifyState(stateToken, nowMs = Date.now()) {
-    return verifyToken(keyRing, stateToken, {
+  function clearOAuthStateCookie() {
+    return serializeCookie(OAUTH_STATE_COOKIE, '', {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isProduction(),
+      path: '/api/auth/yandex/callback',
+      maxAge: 0,
+    });
+  }
+
+  function verifyState(stateToken, headers = null, nowMs = Date.now()) {
+    const data = verifyToken(keyRing, stateToken, {
       expectedPurpose: 'yandex_oauth_state',
       domain: 'token-signing',
       nowMs,
     });
+    if (!data || !data.nonce) return null;
+
+    if (headers) {
+      const cookies = parseCookies(headers?.cookie || headers?.Cookie || '');
+      const cookieNonce = cookies[OAUTH_STATE_COOKIE];
+      if (!cookieNonce || !safeEqual(String(cookieNonce), String(data.nonce))) {
+        return null;
+      }
+    }
+    return { ...data, returnTo: sanitizeReturnTo(data.returnTo) };
   }
 
   async function exchangeCodeForProfile(code) {
@@ -135,6 +175,7 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
   return Object.freeze({
     getConfig,
     buildAuthorizeUrl,
+    clearOAuthStateCookie,
     verifyState,
     exchangeCodeForProfile,
     createClientSessionCookie,
