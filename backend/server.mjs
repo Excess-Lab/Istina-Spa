@@ -1,0 +1,413 @@
+/*
+  HTTP-сервер backend Istina-Spa (Node.js ESM, без внешних фреймворков).
+
+  Объединяет:
+  - перенесённый контур входа админки (/api/auth/*) с scrypt, TOTP, Passkeys,
+    подписанной httpOnly-сессией и rate-limit;
+  - защищённые маршруты админки (/api/istina/*) с CSRF, RBAC и аудит-логом;
+  - проверку здоровья (/api/health).
+*/
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { createKeyRingFromEnv } from './crypto/index.mjs';
+import { createAdminAuth } from './auth/admin-auth.mjs';
+import { createPasskeyChallengeStore, resolveRelyingParty } from './auth/passkeys.mjs';
+import { createRateLimiter } from './auth/rate-limit.mjs';
+import { createYandexOAuth } from './auth/yandex-oauth.mjs';
+import { createMemoryStore } from './store/memory-store.mjs';
+
+const MAX_BODY_BYTES = 256 * 1024;
+
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'content-type': 'application/json; charset=utf-8',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req) {
+  let total = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) {
+      throw Object.assign(new Error('Request body is too large.'), { statusCode: 413 });
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw Object.assign(new Error('Invalid JSON body.'), { statusCode: 400 });
+  }
+}
+
+function getClientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.socket?.remoteAddress || 'unknown';
+}
+
+export function createApp({
+  keyRing,
+  store,
+  adminAuth,
+  passkeyChallenges,
+  loginLimiter,
+  env = process.env,
+} = {}) {
+  const ring = keyRing || createKeyRingFromEnv(env);
+  const dataStore = store || createMemoryStore({ keyRing: ring });
+  const auth = adminAuth || createAdminAuth({ keyRing: ring, env });
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
+  const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+
+  async function handleRequest(req, res) {
+    const requestId = randomUUID();
+    const url = new URL(req.url || '/', 'http://localhost');
+    const path = url.pathname;
+    const method = String(req.method || 'GET').toUpperCase();
+    const ip = getClientIp(req);
+    const userAgent = String(req.headers['user-agent'] || '');
+
+    try {
+      if (method === 'GET' && path === '/api/health') {
+        return sendJson(res, 200, { ok: true, service: 'istina-spa-backend', kid: ring.currentKid });
+      }
+
+      if (method === 'GET' && path === '/api/auth/yandex/url') {
+        const returnTo = url.searchParams.get('returnTo') || '/';
+        const { url: authorizeUrl } = yandexOAuth.buildAuthorizeUrl({ returnTo });
+        return sendJson(res, 200, { url: authorizeUrl });
+      }
+
+      if (method === 'GET' && path === '/api/ai/status') {
+        return sendJson(res, 200, {
+          ok: true,
+          sections: ['assistant', 'wellness', 'spa'],
+          encryptedStorage: true,
+        });
+      }
+
+      // --- Admin Auth ---
+      if (method === 'GET' && path === '/api/auth/session') {
+        const session = auth.readSessionFromHeaders(req.headers);
+        if (!session) return sendJson(res, 200, { authenticated: false });
+        return sendJson(res, 200, {
+          authenticated: true,
+          user: { email: session.email, role: session.role },
+          expiresAt: session.expiresAt,
+        });
+      }
+
+      if (method === 'POST' && path === '/api/auth/login') {
+        const rate = limiter.consume(`login:${ip}`);
+        if (!rate.allowed) {
+          await dataStore.writeAuditLog({
+            actorEmail: 'rate_limited',
+            ip,
+            userAgent,
+            requestId,
+            action: 'auth.login',
+            entityType: 'admin_session',
+            status: 'rate_limited',
+          });
+          return sendJson(res, 429, { error: 'Too many login attempts. Try again later.' });
+        }
+
+        const body = await readJsonBody(req);
+        const result = auth.authenticate({
+          email: body.email,
+          password: body.password,
+          totpCode: body.totpCode,
+        });
+
+        if (!result.ok) {
+          await dataStore.writeAuditLog({
+            actorEmail: String(body.email || 'unknown'),
+            ip,
+            userAgent,
+            requestId,
+            action: 'auth.login',
+            entityType: 'admin_session',
+            status: result.reason,
+          });
+          const status = result.reason === 'mfa_required' ? 401 : 401;
+          return sendJson(res, status, { error: result.reason });
+        }
+
+        const session = auth.createSession(result.user);
+        await dataStore.writeAuditLog({
+          actorEmail: result.user.email,
+          sessionId: session.sessionId,
+          ip,
+          userAgent,
+          requestId,
+          action: 'auth.login',
+          entityType: 'admin_session',
+          status: 'ok',
+        });
+
+        return sendJson(
+          res,
+          200,
+          { authenticated: true, user: result.user },
+          { 'set-cookie': session.cookies },
+        );
+      }
+
+      if (method === 'POST' && path === '/api/auth/logout') {
+        const session = auth.readSessionFromHeaders(req.headers);
+        if (session) {
+          await dataStore.writeAuditLog({
+            actorEmail: session.email,
+            sessionId: session.sessionId,
+            ip,
+            userAgent,
+            requestId,
+            action: 'auth.logout',
+            entityType: 'admin_session',
+            status: 'ok',
+          });
+        }
+        return sendJson(res, 200, { ok: true }, { 'set-cookie': auth.clearSessionCookies() });
+      }
+
+      // --- Passkey Options & Management ---
+      if (method === 'POST' && path === '/api/auth/passkey/login-options') {
+        const rp = resolveRelyingParty(req.headers, env);
+        const { challenge, cookie } = challenges.issue({ purpose: 'login' });
+        return sendJson(res, 200, { challenge, rpId: rp.rpID, rpName: rp.rpName }, { 'set-cookie': cookie });
+      }
+
+      if (path.startsWith('/api/auth/passkey/')) {
+        const session = auth.readSessionFromHeaders(req.headers);
+        if (!session) return sendJson(res, 401, { error: 'Admin login is required.' });
+
+        if (method === 'GET' && path === '/api/auth/passkey/list') {
+          const items = await dataStore.listPasskeys(session.email);
+          return sendJson(res, 200, { passkeys: items });
+        }
+        if (method === 'POST' && path === '/api/auth/passkey/register-options') {
+          if (!auth.verifyCsrfFromHeaders(req.headers)) {
+            return sendJson(res, 403, { error: 'CSRF token is required.' });
+          }
+          const rp = resolveRelyingParty(req.headers, env);
+          const { challenge, cookie } = challenges.issue({ purpose: 'register', email: session.email });
+          return sendJson(
+            res,
+            200,
+            { challenge, rp, user: { name: session.email, displayName: session.email } },
+            { 'set-cookie': cookie },
+          );
+        }
+        const delMatch = /^\/api\/auth\/passkey\/(\d+)$/.exec(path);
+        if (method === 'DELETE' && delMatch) {
+          if (!auth.verifyCsrfFromHeaders(req.headers)) {
+            return sendJson(res, 403, { error: 'CSRF token is required.' });
+          }
+          const deleted = await dataStore.deletePasskey(Number(delMatch[1]), session.email);
+          return sendJson(res, deleted ? 200 : 404, { deleted });
+        }
+      }
+
+      // --- Protected Admin API (/api/istina/*) ---
+      if (path.startsWith('/api/istina/')) {
+        const session = auth.readSessionFromHeaders(req.headers);
+        if (!session) {
+          return sendJson(res, 401, { error: 'Admin login is required.' });
+        }
+
+        const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+        if (isMutation && !auth.verifyCsrfFromHeaders(req.headers)) {
+          return sendJson(res, 403, { error: 'CSRF token is required.' });
+        }
+
+        if (!auth.checkRbac({ method, path, role: session.role })) {
+          await dataStore.writeAuditLog({
+            actorEmail: session.email,
+            sessionId: session.sessionId,
+            ip,
+            userAgent,
+            requestId,
+            action: `${method} ${path}`,
+            entityType: 'rbac',
+            status: 'forbidden',
+          });
+          return sendJson(res, 403, { error: 'Insufficient role for this operation.' });
+        }
+
+        const audit = (action, entityType, entityId = null, fieldNames = [], status = 'ok') =>
+          dataStore.writeAuditLog({
+            actorEmail: session.email,
+            sessionId: session.sessionId,
+            ip,
+            userAgent,
+            requestId,
+            action,
+            entityType,
+            entityId,
+            fieldNames,
+            status,
+          });
+
+        // Clients
+        if (method === 'POST' && path === '/api/istina/clients/search') {
+          const body = await readJsonBody(req);
+          const clients = await dataStore.searchClients({ query: body.query });
+          await audit('clients.search', 'client');
+          return sendJson(res, 200, { clients });
+        }
+
+        if (method === 'POST' && path === '/api/istina/clients/create') {
+          const body = await readJsonBody(req);
+          const client = await dataStore.createClient(body);
+          await audit('clients.create', 'client', client.id, Object.keys(body));
+          return sendJson(res, 201, { client });
+        }
+
+        const clientMatch = /^\/api\/istina\/clients\/(\d+)$/.exec(path);
+        if (clientMatch) {
+          const id = Number(clientMatch[1]);
+          if (method === 'GET') {
+            const client = await dataStore.getClientById(id);
+            if (!client) return sendJson(res, 404, { error: 'Client not found.' });
+            const submissions = await dataStore.listSubmissionsByClient(id);
+            await audit('clients.read', 'client', id);
+            return sendJson(res, 200, { client, submissions });
+          }
+          if (method === 'PATCH') {
+            const body = await readJsonBody(req);
+            const client = await dataStore.updateClient(id, body);
+            if (!client) return sendJson(res, 404, { error: 'Client not found.' });
+            await audit('clients.update', 'client', id, Object.keys(body));
+            return sendJson(res, 200, { client });
+          }
+        }
+
+        // Calendar & Appointments
+        if (method === 'GET' && path === '/api/istina/calendar') {
+          const appointments = await dataStore.listAppointments();
+          return sendJson(res, 200, { appointments });
+        }
+
+        if (method === 'POST' && path === '/api/istina/appointments/create') {
+          const body = await readJsonBody(req);
+          const appointment = await dataStore.createAppointment(body);
+          await audit('appointments.create', 'appointment', appointment.id, Object.keys(body));
+          return sendJson(res, 201, { appointment });
+        }
+
+        const apptMatch = /^\/api\/istina\/appointments\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && apptMatch) {
+          const body = await readJsonBody(req);
+          const appointment = await dataStore.updateAppointment(Number(apptMatch[1]), body);
+          if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
+          await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));
+          return sendJson(res, 200, { appointment });
+        }
+
+        // Masters
+        if (method === 'GET' && path === '/api/istina/masters') {
+          return sendJson(res, 200, { masters: await dataStore.listMasters() });
+        }
+        if (method === 'POST' && path === '/api/istina/masters') {
+          const body = await readJsonBody(req);
+          const master = await dataStore.createMaster(body);
+          await audit('masters.create', 'master', master.id, Object.keys(body));
+          return sendJson(res, 201, { master });
+        }
+        const masterMatch = /^\/api\/istina\/masters\/(\d+)$/.exec(path);
+        if (method === 'DELETE' && masterMatch) {
+          const deleted = await dataStore.deleteMaster(Number(masterMatch[1]));
+          await audit('masters.delete', 'master', masterMatch[1]);
+          return sendJson(res, deleted ? 200 : 404, { deleted });
+        }
+
+        // Services
+        if (method === 'GET' && path === '/api/istina/services') {
+          return sendJson(res, 200, { services: await dataStore.listServices() });
+        }
+        if (method === 'POST' && path === '/api/istina/services') {
+          const body = await readJsonBody(req);
+          const service = await dataStore.createService(body);
+          await audit('services.create', 'service', service.id, Object.keys(body));
+          return sendJson(res, 201, { service });
+        }
+        const serviceMatch = /^\/api\/istina\/services\/(\d+)$/.exec(path);
+        if (method === 'DELETE' && serviceMatch) {
+          const deleted = await dataStore.deleteService(Number(serviceMatch[1]));
+          await audit('services.delete', 'service', serviceMatch[1]);
+          return sendJson(res, deleted ? 200 : 404, { deleted });
+        }
+
+        // Privacy (admin-only, enforced by RBAC above)
+        if (method === 'POST' && path === '/api/istina/privacy/export') {
+          const body = await readJsonBody(req);
+          const exported = await dataStore.exportSubjectByPhone(body.phone);
+          await audit('privacy.export', 'client', exported?.client?.id || null);
+          if (!exported) return sendJson(res, 404, { error: 'Subject not found.' });
+          return sendJson(res, 200, { data: exported });
+        }
+
+        if (method === 'POST' && path === '/api/istina/privacy/revoke-consent') {
+          const body = await readJsonBody(req);
+          const result = await dataStore.revokeConsentByPhone(body.phone);
+          await audit('privacy.revoke_consent', 'submission', result.clientId || null);
+          return sendJson(res, result.found ? 200 : 404, result);
+        }
+
+        if (method === 'POST' && path === '/api/istina/privacy/delete') {
+          const body = await readJsonBody(req);
+          const result = await dataStore.anonymizeSubjectByPhone(body.phone);
+          await audit('privacy.delete', 'client', result.clientId || null);
+          return sendJson(res, result.found ? 200 : 404, result);
+        }
+
+        // Audit & Stats
+        if (method === 'GET' && path === '/api/istina/audit') {
+          const limit = Number(url.searchParams.get('limit') || 100);
+          return sendJson(res, 200, { logs: await dataStore.listAuditLogs({ limit }) });
+        }
+
+        if (method === 'GET' && path === '/api/istina/stats') {
+          return sendJson(res, 200, { stats: await dataStore.getStats() });
+        }
+      }
+
+      return sendJson(res, 404, { error: 'Not found.' });
+    } catch (err) {
+      const status = Number(err?.statusCode) || 500;
+      const message = status >= 500 ? 'Internal server error.' : String(err?.message || 'Request failed.');
+      return sendJson(res, status, { error: message });
+    }
+  }
+
+  return Object.freeze({
+    handleRequest,
+    keyRing: ring,
+    store: dataStore,
+    auth,
+    createHttpServer() {
+      return createServer(handleRequest);
+    },
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const port = Number(process.env.PORT || 8787);
+  const host = String(process.env.HOST || '127.0.0.1');
+  const app = createApp();
+  const server = app.createHttpServer();
+  server.listen(port, host, () => {
+    console.log(`Istina-Spa backend listening on http://${host}:${port}`);
+  });
+}

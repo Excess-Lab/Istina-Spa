@@ -1,0 +1,183 @@
+-- Схема PostgreSQL для Istina-Spa (чистая БД без миграции из Strapi/ISTINA).
+-- Все персональные данные хранятся зашифрованными (AES-256-GCM с AAD, колонки *_enc),
+-- точный поиск работает по слепым индексам HMAC-SHA256 (колонки *_bidx).
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id BIGSERIAL PRIMARY KEY,
+  email_bidx TEXT NOT NULL UNIQUE,
+  email_enc TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'viewer')),
+  totp_secret_enc TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS admin_passkeys (
+  id BIGSERIAL PRIMARY KEY,
+  admin_user_id BIGINT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter BIGINT NOT NULL DEFAULT 0,
+  transports TEXT[] NOT NULL DEFAULT '{}',
+  label TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  actor_email_hash TEXT NOT NULL,
+  session_id_hash TEXT,
+  ip_hash TEXT,
+  user_agent_hash TEXT,
+  request_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  field_names TEXT[] NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON admin_audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_action ON admin_audit_logs (action);
+
+CREATE TABLE IF NOT EXISTS clients (
+  id BIGSERIAL PRIMARY KEY,
+  phone_bidx TEXT NOT NULL UNIQUE,
+  phone_enc TEXT NOT NULL,
+  full_name_enc TEXT NOT NULL,
+  email_bidx TEXT,
+  email_enc TEXT,
+  birth_date_enc TEXT,
+  visits_count INTEGER NOT NULL DEFAULT 0,
+  metadata_enc TEXT,
+  anonymized_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_clients_email_bidx ON clients (email_bidx) WHERE email_bidx IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS masters (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  specialization TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS services (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+  price_rub INTEGER NOT NULL CHECK (price_rub >= 0),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  master_id BIGINT REFERENCES masters(id) ON DELETE SET NULL,
+  service_id BIGINT REFERENCES services(id) ON DELETE SET NULL,
+  start_at TIMESTAMPTZ NOT NULL,
+  end_at TIMESTAMPTZ NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'confirmed', 'completed', 'cancelled', 'no_show')),
+  notes_enc TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (end_at > start_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_appointments_start_at ON appointments (start_at);
+CREATE INDEX IF NOT EXISTS idx_appointments_client_id ON appointments (client_id);
+
+CREATE TABLE IF NOT EXISTS consent_documents (
+  id BIGSERIAL PRIMARY KEY,
+  slug TEXT NOT NULL,
+  version TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (slug, version)
+);
+
+CREATE TABLE IF NOT EXISTS forms (
+  id BIGSERIAL PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  active_version_id BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS form_versions (
+  id BIGSERIAL PRIMARY KEY,
+  form_id BIGINT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  schema_json JSONB NOT NULL,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (form_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  form_version_id BIGINT NOT NULL REFERENCES form_versions(id) ON DELETE RESTRICT,
+  consent_document_id BIGINT NOT NULL REFERENCES consent_documents(id) ON DELETE RESTRICT,
+  consent_accepted_at TIMESTAMPTZ NOT NULL,
+  consent_source TEXT NOT NULL,
+  consent_ip_hash TEXT,
+  consent_user_agent_hash TEXT,
+  consent_revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS submission_answers (
+  id BIGSERIAL PRIMARY KEY,
+  submission_id BIGINT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+  question_key TEXT NOT NULL,
+  answer_enc TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_submission_answers_submission_id ON submission_answers (submission_id);
+
+-- ИИ-раздел: диалоги ассистента (зашифрованы AES-256-GCM с AAD),
+-- рекомендации по раздельным профилям (wellness / spa) и добровольные оценки визитов.
+CREATE TABLE IF NOT EXISTS ai_conversations (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  section TEXT NOT NULL DEFAULT 'assistant' CHECK (section IN ('assistant', 'wellness', 'spa')),
+  title_enc TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id BIGINT NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+  content_enc TEXT NOT NULL,
+  metadata_enc TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation_id ON ai_messages (conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ai_recommendations (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  profile_type TEXT NOT NULL CHECK (profile_type IN ('wellness', 'spa')),
+  item_ref TEXT NOT NULL,
+  score DOUBLE PRECISION NOT NULL,
+  rationale_enc TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_recommendations_client_profile ON ai_recommendations (client_id, profile_type, score DESC);
