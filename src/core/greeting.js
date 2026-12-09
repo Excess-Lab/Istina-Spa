@@ -46,3 +46,11 @@ export function formatPersonalGreeting(rawName) {
   }
   return ['привет,', `${clean.toLowerCase()}!`];
 }
+
+export function getFarewellSizeTier(rawName) {
+  const len = String(rawName || '').trim().length;
+  if (len <= 9) return 'normal';
+  if (len <= 13) return 'medium';
+  if (len <= 18) return 'compact';
+  return 'tight';
+}

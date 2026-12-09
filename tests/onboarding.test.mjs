@@ -9,6 +9,7 @@ import {
   clampHeight,
   clampWeight,
   formatPersonalGreeting,
+  getFarewellSizeTier,
   getTimeOfDayGreeting,
 } from '../src/core/greeting.js';
 
@@ -39,4 +40,12 @@ test('персональное приветствие форматирует и�
   assert.deepEqual(formatPersonalGreeting('Кристина'), ['привет,', 'кристина!']);
   assert.deepEqual(formatPersonalGreeting('  Макар  '), ['привет,', 'макар!']);
   assert.deepEqual(formatPersonalGreeting('   '), ['добро', 'пожаловать!']);
+});
+
+test('размер шрифта финального приветствия адаптируется под длину имени', () => {
+  assert.equal(getFarewellSizeTier('Кристина'), 'normal');
+  assert.equal(getFarewellSizeTier('Александра'), 'medium');
+  assert.equal(getFarewellSizeTier('Анна-Виктория'), 'medium');
+  assert.equal(getFarewellSizeTier('Константинополь'), 'compact');
+  assert.equal(getFarewellSizeTier('ОченьДлинноеДвойноеИмя'), 'tight');
 });

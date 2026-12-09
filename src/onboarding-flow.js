@@ -14,6 +14,7 @@ import {
   clampHeight,
   clampWeight,
   formatPersonalGreeting,
+  getFarewellSizeTier,
   getTimeOfDayGreeting,
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
@@ -455,9 +456,13 @@ export class IstinaApp extends LitElement {
 
     if (this.stage === 'farewell') {
       const [line1, line2] = formatPersonalGreeting(this.guestName);
+      const tier = getFarewellSizeTier(this.guestName);
       return html`
         <div class="stage-panel center-stage ${leaveClass}">
-          <h1 class="stage-title farewell-title">${line1}<br />${line2}</h1>
+          <h1 class="stage-title farewell-title" data-size=${tier}>
+            <span>${line1}</span>
+            <span class="farewell-name">${line2}</span>
+          </h1>
         </div>
       `;
     }
