@@ -48,8 +48,10 @@ CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_action ON admin_audit_logs (acti
 
 CREATE TABLE IF NOT EXISTS clients (
   id BIGSERIAL PRIMARY KEY,
-  phone_bidx TEXT NOT NULL UNIQUE,
-  phone_enc TEXT NOT NULL,
+  yandex_id_bidx TEXT UNIQUE,
+  yandex_id_enc TEXT,
+  phone_bidx TEXT UNIQUE,
+  phone_enc TEXT,
   full_name_enc TEXT NOT NULL,
   email_bidx TEXT,
   email_enc TEXT,
@@ -62,6 +64,7 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 
 CREATE INDEX IF NOT EXISTS idx_clients_email_bidx ON clients (email_bidx) WHERE email_bidx IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_clients_yandex_id_bidx ON clients (yandex_id_bidx) WHERE yandex_id_bidx IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS masters (
   id BIGSERIAL PRIMARY KEY,

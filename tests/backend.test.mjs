@@ -14,6 +14,7 @@ import {
   isEncryptedEnvelope,
 } from '../backend/crypto/index.mjs';
 import { createApp } from '../backend/server.mjs';
+import { createYandexOAuth } from '../backend/auth/yandex-oauth.mjs';
 
 async function invoke(app, { method = 'GET', path = '/', headers = {}, body = null } = {}) {
   const payload = body !== null ? JSON.stringify(body) : '';
@@ -72,6 +73,7 @@ function createTestEnv() {
       ISTINA_MASTER_KEY: generateMasterKey('v1'),
       ISTINA_ADMIN_MFA_REQUIRED: 'true',
       ISTINA_YANDEX_CLIENT_ID: 'test-yandex-client',
+      ISTINA_YANDEX_CLIENT_SECRET: 'test-yandex-secret',
       ISTINA_YANDEX_REDIRECT_URI: 'https://istina.nevarliki.ru/api/auth/yandex/callback',
       ISTINA_ADMIN_USERS: JSON.stringify([
         {
@@ -257,4 +259,75 @@ test('RBAC не пускает viewer в мутации и privacy-операц�
     body: { phone: '9061112233' },
   });
   assert.equal(priv.status, 403);
+});
+
+test('полный цикл Яндекс ID callback -> клиентская сессия -> сохранение онбординга в зашифрованном виде', async () => {
+  const { env } = createTestEnv();
+  const keyRing = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const mockFetch = async (url) => {
+    if (String(url).includes('oauth.yandex.ru/token')) {
+      return { ok: true, json: async () => ({ access_token: 'ya-token-123' }) };
+    }
+    if (String(url).includes('login.yandex.ru/info')) {
+      return {
+        ok: true,
+        json: async () => ({
+          id: '99887766',
+          first_name: 'Кристина',
+          default_email: 'kristina@yandex.ru',
+        }),
+      };
+    }
+    return { ok: false };
+  };
+
+  const yandexOAuth = createYandexOAuth({ keyRing, env, fetchImpl: mockFetch });
+  const app = createApp({ keyRing, env, yandexOAuth });
+
+  // Невалидный state отклоняется
+  const badState = await invoke(app, { path: '/api/auth/yandex/callback?code=abc&state=bad' });
+  assert.equal(badState.status, 400);
+
+  // Получаем URL с подписанным state
+  const start = await invoke(app, { path: '/api/auth/yandex/url?returnTo=/' });
+  assert.equal(start.status, 200);
+  const state = new URL(start.json.url).searchParams.get('state');
+
+  // Callback создаёт клиента, выдаёт httpOnly-сессию и ведёт на онбординг
+  const cb = await invoke(app, { path: `/api/auth/yandex/callback?code=valid-code&state=${encodeURIComponent(state)}` });
+  assert.equal(cb.status, 302);
+  assert.equal(cb.headers.location, '/?stage=intro');
+  const { pairs, header: clientCookie } = extractCookies(cb.headers['set-cookie']);
+  assert.ok(pairs.istina_client_session);
+
+  // Пустое имя на онбординге отклоняется (400)
+  const emptyName = await invoke(app, {
+    method: 'POST',
+    path: '/api/client/onboarding',
+    headers: { cookie: clientCookie },
+    body: { name: '   ', heightCm: 168, weightKg: 54 },
+  });
+  assert.equal(emptyName.status, 400);
+
+  // Сохранение роста, веса и имени шифрует их в хранилище
+  const saved = await invoke(app, {
+    method: 'POST',
+    path: '/api/client/onboarding',
+    headers: { cookie: clientCookie },
+    body: { name: 'Кристина', heightCm: 168, weightKg: 54 },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.client.fullName, 'Кристина');
+  assert.equal(saved.json.client.metadata.heightCm, 168);
+  assert.equal(saved.json.client.metadata.weightKg, 54);
+
+  const rawRow = app.store._raw.clients.get(saved.json.client.id);
+  assert.equal(isEncryptedEnvelope(rawRow.yandex_id_enc), true);
+  assert.equal(isEncryptedEnvelope(rawRow.metadata_enc), true);
+  assert.ok(!rawRow.metadata_enc.includes('168'));
+
+  // /api/client/me возвращает расшифрованный профиль
+  const me = await invoke(app, { path: '/api/client/me', headers: { cookie: clientCookie } });
+  assert.equal(me.status, 200);
+  assert.equal(me.json.client.fullName, 'Кристина');
 });

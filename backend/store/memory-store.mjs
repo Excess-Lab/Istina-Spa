@@ -35,11 +35,11 @@ export function createMemoryStore({ keyRing }) {
 
   function decryptClientRow(row) {
     if (!row) return null;
-    const phone = decryptField(keyRing, row.phone_enc, { aad: `clients:phone:${row.id}` });
+    const phone = row.phone_enc ? decryptField(keyRing, row.phone_enc, { aad: `clients:phone:${row.id}` }) : null;
     return {
       id: row.id,
       phone,
-      phoneFormatted: formatPhone(phone),
+      phoneFormatted: phone ? formatPhone(phone) : null,
       fullName: decryptField(keyRing, row.full_name_enc, { aad: `clients:full_name:${row.id}` }),
       email: row.email_enc ? decryptField(keyRing, row.email_enc, { aad: `clients:email:${row.id}` }) : null,
       birthDate: row.birth_date_enc ? decryptField(keyRing, row.birth_date_enc, { aad: `clients:birth_date:${row.id}` }) : null,
@@ -49,6 +49,59 @@ export function createMemoryStore({ keyRing }) {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  async function upsertClientByYandexId({ yandexId, fullName = '', email = null, phone = null }) {
+    const cleanYandexId = String(yandexId || '').trim();
+    if (!cleanYandexId) {
+      throw Object.assign(new Error('Yandex ID is required.'), { statusCode: 400 });
+    }
+    const candidates = computeBlindIndexCandidates(keyRing, cleanYandexId, { context: 'clients:yandex_id' });
+    for (const row of rawClients.values()) {
+      if (row.yandex_id_bidx && candidates.includes(row.yandex_id_bidx)) {
+        return { client: decryptClientRow(row), isNew: false };
+      }
+    }
+
+    const id = genId();
+    const now = new Date().toISOString();
+    const normalizedEmail = normalizeEmail(email);
+    const normalizedPhone = normalizePhone(phone);
+    const row = {
+      id,
+      yandex_id_bidx: computeBlindIndex(keyRing, cleanYandexId, { context: 'clients:yandex_id' }),
+      yandex_id_enc: encryptField(keyRing, cleanYandexId, { aad: `clients:yandex_id:${id}` }),
+      phone_bidx: normalizedPhone ? computeBlindIndex(keyRing, normalizedPhone, { context: 'clients:phone' }) : null,
+      phone_enc: normalizedPhone ? encryptField(keyRing, normalizedPhone, { aad: `clients:phone:${id}` }) : null,
+      full_name_enc: encryptField(keyRing, String(fullName || '').trim(), { aad: `clients:full_name:${id}` }),
+      email_bidx: normalizedEmail ? computeBlindIndex(keyRing, normalizedEmail, { context: 'clients:email' }) : null,
+      email_enc: normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
+      birth_date_enc: null,
+      visits_count: 0,
+      metadata_enc: null,
+      anonymized_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    rawClients.set(id, row);
+    return { client: decryptClientRow(row), isNew: true };
+  }
+
+  async function saveClientOnboarding(id, { name, heightCm = null, weightKg = null }) {
+    const row = rawClients.get(Number(id));
+    if (!row) return null;
+    const current = decryptClientRow(row);
+    const nextMeta = {
+      ...(current.metadata || {}),
+      heightCm: heightCm !== null && heightCm !== undefined ? Number(heightCm) : current.metadata?.heightCm ?? null,
+      weightKg: weightKg !== null && weightKg !== undefined ? Number(weightKg) : current.metadata?.weightKg ?? null,
+      onboardingCompletedAt: new Date().toISOString(),
+    };
+    const nextName = String(name || '').trim() || current.fullName;
+    row.full_name_enc = encryptField(keyRing, nextName, { aad: `clients:full_name:${row.id}` });
+    row.metadata_enc = encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${row.id}` });
+    row.updated_at = new Date().toISOString();
+    return decryptClientRow(row);
   }
 
   async function createClient({ phone, fullName, email = null, birthDate = null, metadata = null }) {
@@ -376,6 +429,8 @@ export function createMemoryStore({ keyRing }) {
   return Object.freeze({
     _raw: { clients: rawClients, auditLogs: rawAuditLogs, submissions: rawSubmissions },
     createClient,
+    upsertClientByYandexId,
+    saveClientOnboarding,
     getClientById,
     findClientByPhone,
     searchClients,

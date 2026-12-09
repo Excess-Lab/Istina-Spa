@@ -235,7 +235,7 @@ export class IstinaApp extends LitElement {
     this._holdInterval = null;
   }
 
-  _submitName() {
+  async _submitName() {
     if (!this.guestName.trim()) {
       triggerStepHaptic();
       this.nameShake = false;
@@ -249,6 +249,18 @@ export class IstinaApp extends LitElement {
       });
       return;
     }
+
+    // Сохраняем параметры онбординга в зашифрованную БД, если клиент вошёл через Яндекс ID.
+    fetch('/api/client/onboarding', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: this.guestName.trim(),
+        heightCm: this.heightCm,
+        weightKg: this.weightKg,
+      }),
+    }).catch(() => {});
+
     this._goToStage('farewell');
   }
 

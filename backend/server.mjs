@@ -16,6 +16,7 @@ import { createPasskeyChallengeStore, resolveRelyingParty } from './auth/passkey
 import { createRateLimiter } from './auth/rate-limit.mjs';
 import { createYandexOAuth } from './auth/yandex-oauth.mjs';
 import { createMemoryStore } from './store/memory-store.mjs';
+import { createPostgresStore } from './store/postgres-store.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -60,15 +61,20 @@ export function createApp({
   adminAuth,
   passkeyChallenges,
   loginLimiter,
+  yandexOAuth: providedYandexOAuth,
   env = process.env,
 } = {}) {
   const ring = keyRing || createKeyRingFromEnv(env);
-  const dataStore = store || createMemoryStore({ keyRing: ring });
+  const dataStore =
+    store ||
+    (env.DATABASE_URL
+      ? createPostgresStore({ keyRing: ring, connectionString: env.DATABASE_URL })
+      : createMemoryStore({ keyRing: ring }));
   const auth = adminAuth || createAdminAuth({ keyRing: ring, env });
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
-  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -87,6 +93,53 @@ export function createApp({
         const returnTo = url.searchParams.get('returnTo') || '/';
         const { url: authorizeUrl } = yandexOAuth.buildAuthorizeUrl({ returnTo });
         return sendJson(res, 200, { url: authorizeUrl });
+      }
+
+      if (method === 'GET' && path === '/api/auth/yandex/callback') {
+        const stateToken = url.searchParams.get('state') || '';
+        const code = url.searchParams.get('code') || '';
+        const stateData = yandexOAuth.verifyState(stateToken);
+        if (!stateData) {
+          return sendJson(res, 400, { error: 'Invalid or expired OAuth state.' });
+        }
+
+        const profile = await yandexOAuth.exchangeCodeForProfile(code);
+        const { client, isNew } = await dataStore.upsertClientByYandexId(profile);
+        const sessionCookie = yandexOAuth.createClientSessionCookie(client.id);
+        const target = isNew || !client.metadata?.onboardingCompletedAt ? '/?stage=intro' : stateData.returnTo || '/';
+
+        res.writeHead(302, {
+          location: target,
+          'set-cookie': sessionCookie,
+          'cache-control': 'no-store',
+        });
+        res.end();
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/client/me') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const client = await dataStore.getClientById(clientSession.clientId);
+        if (!client) return sendJson(res, 404, { error: 'Client not found.' });
+        return sendJson(res, 200, { client });
+      }
+
+      if (method === 'POST' && path === '/api/client/onboarding') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const body = await readJsonBody(req);
+        const name = String(body.name || '').trim();
+        if (!name) {
+          return sendJson(res, 400, { error: 'Name is required.' });
+        }
+        const client = await dataStore.saveClientOnboarding(clientSession.clientId, {
+          name,
+          heightCm: body.heightCm,
+          weightKg: body.weightKg,
+        });
+        if (!client) return sendJson(res, 404, { error: 'Client not found.' });
+        return sendJson(res, 200, { client });
       }
 
       if (method === 'GET' && path === '/api/ai/status') {

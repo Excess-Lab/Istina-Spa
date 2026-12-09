@@ -1,0 +1,505 @@
+/*
+  PostgreSQL-хранилище (pg) с шифрованием всех ПДн в покое (AES-256-GCM + AAD)
+  и точным поиском по слепым индексам HMAC-SHA256 (с поддержкой ротации kid).
+
+  Реализует единый контракт с backend/store/memory-store.mjs.
+*/
+import pg from 'pg';
+import {
+  computeBlindIndex,
+  computeBlindIndexCandidates,
+  decryptField,
+  decryptJson,
+  encryptField,
+  encryptJson,
+  formatPhone,
+  hashAuditValue,
+  normalizeEmail,
+  normalizePhone,
+} from '../crypto/index.mjs';
+
+const { Pool } = pg;
+
+export function createPostgresStore({ keyRing, pool, connectionString }) {
+  if (!keyRing) throw new Error('KeyRing is required for createPostgresStore.');
+  const db = pool || new Pool({ connectionString });
+
+  function decryptClientRow(row) {
+    if (!row) return null;
+    const phone = row.phone_enc ? decryptField(keyRing, row.phone_enc, { aad: `clients:phone:${row.id}` }) : null;
+    return {
+      id: Number(row.id),
+      phone,
+      phoneFormatted: phone ? formatPhone(phone) : null,
+      fullName: decryptField(keyRing, row.full_name_enc, { aad: `clients:full_name:${row.id}` }),
+      email: row.email_enc ? decryptField(keyRing, row.email_enc, { aad: `clients:email:${row.id}` }) : null,
+      birthDate: row.birth_date_enc ? decryptField(keyRing, row.birth_date_enc, { aad: `clients:birth_date:${row.id}` }) : null,
+      visitsCount: Number(row.visits_count || 0),
+      metadata: row.metadata_enc ? decryptJson(keyRing, row.metadata_enc, { aad: `clients:metadata:${row.id}` }) : null,
+      anonymizedAt: row.anonymized_at ? new Date(row.anonymized_at).toISOString() : null,
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  async function createClient({ phone, fullName, email = null, birthDate = null, metadata = null }) {
+    const normalizedPhone = normalizePhone(phone);
+    if (!normalizedPhone) {
+      throw Object.assign(new Error('Invalid Russian phone number.'), { statusCode: 400 });
+    }
+    const candidates = computeBlindIndexCandidates(keyRing, normalizedPhone, { context: 'clients:phone' });
+    const existing = await db.query('SELECT id FROM clients WHERE phone_bidx = ANY($1) LIMIT 1', [candidates]);
+    if (existing.rows.length) {
+      throw Object.assign(new Error('Client with this phone already exists.'), { statusCode: 409 });
+    }
+
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const seq = await client.query("SELECT nextval(pg_get_serial_sequence('clients', 'id')) AS id");
+      const id = Number(seq.rows[0].id);
+      const normalizedEmail = normalizeEmail(email);
+
+      const inserted = await client.query(
+        `INSERT INTO clients (
+          id, phone_bidx, phone_enc, full_name_enc, email_bidx, email_enc, birth_date_enc, metadata_enc
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *`,
+        [
+          id,
+          computeBlindIndex(keyRing, normalizedPhone, { context: 'clients:phone' }),
+          encryptField(keyRing, normalizedPhone, { aad: `clients:phone:${id}` }),
+          encryptField(keyRing, String(fullName || '').trim(), { aad: `clients:full_name:${id}` }),
+          normalizedEmail ? computeBlindIndex(keyRing, normalizedEmail, { context: 'clients:email' }) : null,
+          normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
+          birthDate ? encryptField(keyRing, String(birthDate), { aad: `clients:birth_date:${id}` }) : null,
+          metadata ? encryptJson(keyRing, metadata, { aad: `clients:metadata:${id}` }) : null,
+        ],
+      );
+      await client.query('COMMIT');
+      return decryptClientRow(inserted.rows[0]);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async function upsertClientByYandexId({ yandexId, fullName = '', email = null, phone = null }) {
+    const cleanYandexId = String(yandexId || '').trim();
+    if (!cleanYandexId) {
+      throw Object.assign(new Error('Yandex ID is required.'), { statusCode: 400 });
+    }
+    const candidates = computeBlindIndexCandidates(keyRing, cleanYandexId, { context: 'clients:yandex_id' });
+    const found = await db.query('SELECT * FROM clients WHERE yandex_id_bidx = ANY($1) LIMIT 1', [candidates]);
+    if (found.rows.length) {
+      return { client: decryptClientRow(found.rows[0]), isNew: false };
+    }
+
+    const dbClient = await db.connect();
+    try {
+      await dbClient.query('BEGIN');
+      const seq = await dbClient.query("SELECT nextval(pg_get_serial_sequence('clients', 'id')) AS id");
+      const id = Number(seq.rows[0].id);
+      const normalizedEmail = normalizeEmail(email);
+      const normalizedPhone = normalizePhone(phone);
+
+      const inserted = await dbClient.query(
+        `INSERT INTO clients (
+          id, yandex_id_bidx, yandex_id_enc, phone_bidx, phone_enc, full_name_enc, email_bidx, email_enc
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *`,
+        [
+          id,
+          computeBlindIndex(keyRing, cleanYandexId, { context: 'clients:yandex_id' }),
+          encryptField(keyRing, cleanYandexId, { aad: `clients:yandex_id:${id}` }),
+          normalizedPhone ? computeBlindIndex(keyRing, normalizedPhone, { context: 'clients:phone' }) : null,
+          normalizedPhone ? encryptField(keyRing, normalizedPhone, { aad: `clients:phone:${id}` }) : null,
+          encryptField(keyRing, String(fullName || '').trim(), { aad: `clients:full_name:${id}` }),
+          normalizedEmail ? computeBlindIndex(keyRing, normalizedEmail, { context: 'clients:email' }) : null,
+          normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
+        ],
+      );
+      await dbClient.query('COMMIT');
+      return { client: decryptClientRow(inserted.rows[0]), isNew: true };
+    } catch (err) {
+      await dbClient.query('ROLLBACK');
+      throw err;
+    } finally {
+      dbClient.release();
+    }
+  }
+
+  async function saveClientOnboarding(id, { name, heightCm = null, weightKg = null }) {
+    const existing = await getClientById(id);
+    if (!existing) return null;
+    const nextMeta = {
+      ...(existing.metadata || {}),
+      heightCm: heightCm !== null && heightCm !== undefined ? Number(heightCm) : existing.metadata?.heightCm ?? null,
+      weightKg: weightKg !== null && weightKg !== undefined ? Number(weightKg) : existing.metadata?.weightKg ?? null,
+      onboardingCompletedAt: new Date().toISOString(),
+    };
+    const nextName = String(name || '').trim() || existing.fullName;
+    const updated = await db.query(
+      `UPDATE clients
+       SET full_name_enc = $2, metadata_enc = $3, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        Number(id),
+        encryptField(keyRing, nextName, { aad: `clients:full_name:${id}` }),
+        encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${id}` }),
+      ],
+    );
+    return decryptClientRow(updated.rows[0]);
+  }
+
+  async function getClientById(id) {
+    const res = await db.query('SELECT * FROM clients WHERE id = $1', [Number(id)]);
+    return decryptClientRow(res.rows[0]);
+  }
+
+  async function findClientByPhone(rawPhone) {
+    const normalizedPhone = normalizePhone(rawPhone);
+    if (!normalizedPhone) return null;
+    const candidates = computeBlindIndexCandidates(keyRing, normalizedPhone, { context: 'clients:phone' });
+    const res = await db.query('SELECT * FROM clients WHERE phone_bidx = ANY($1) LIMIT 1', [candidates]);
+    return decryptClientRow(res.rows[0]);
+  }
+
+  async function searchClients({ query = '' } = {}) {
+    const clean = String(query || '').trim();
+    if (!clean) {
+      const res = await db.query('SELECT * FROM clients ORDER BY id DESC LIMIT 200');
+      return res.rows.map(decryptClientRow);
+    }
+    const byPhone = await findClientByPhone(clean);
+    if (byPhone) return [byPhone];
+
+    const res = await db.query('SELECT * FROM clients ORDER BY id DESC LIMIT 500');
+    const lower = clean.toLowerCase();
+    return res.rows
+      .map(decryptClientRow)
+      .filter((c) => c.fullName.toLowerCase().includes(lower) || (c.email && c.email.toLowerCase().includes(lower)));
+  }
+
+  async function updateClient(id, patch = {}) {
+    const existing = await getClientById(id);
+    if (!existing) return null;
+    const sets = ['updated_at = NOW()'];
+    const params = [Number(id)];
+
+    if (patch.fullName !== undefined) {
+      params.push(encryptField(keyRing, String(patch.fullName).trim(), { aad: `clients:full_name:${id}` }));
+      sets.push(`full_name_enc = $${params.length}`);
+    }
+    if (patch.email !== undefined) {
+      const norm = normalizeEmail(patch.email);
+      params.push(norm ? computeBlindIndex(keyRing, norm, { context: 'clients:email' }) : null);
+      sets.push(`email_bidx = $${params.length}`);
+      params.push(norm ? encryptField(keyRing, norm, { aad: `clients:email:${id}` }) : null);
+      sets.push(`email_enc = $${params.length}`);
+    }
+    if (patch.birthDate !== undefined) {
+      params.push(patch.birthDate ? encryptField(keyRing, String(patch.birthDate), { aad: `clients:birth_date:${id}` }) : null);
+      sets.push(`birth_date_enc = $${params.length}`);
+    }
+
+    const res = await db.query(`UPDATE clients SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params);
+    return decryptClientRow(res.rows[0]);
+  }
+
+  async function createMaster({ name, specialization = '' }) {
+    const res = await db.query(
+      'INSERT INTO masters (name, specialization) VALUES ($1, $2) RETURNING *',
+      [String(name || '').trim(), String(specialization || '').trim()],
+    );
+    const r = res.rows[0];
+    return { id: Number(r.id), name: r.name, specialization: r.specialization, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() };
+  }
+
+  async function listMasters() {
+    const res = await db.query('SELECT * FROM masters WHERE is_active = TRUE ORDER BY id ASC');
+    return res.rows.map((r) => ({ id: Number(r.id), name: r.name, specialization: r.specialization, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() }));
+  }
+
+  async function deleteMaster(id) {
+    const res = await db.query('UPDATE masters SET is_active = FALSE WHERE id = $1 RETURNING id', [Number(id)]);
+    return res.rowCount > 0;
+  }
+
+  async function createService({ name, durationMinutes, priceRub }) {
+    const res = await db.query(
+      'INSERT INTO services (name, duration_minutes, price_rub) VALUES ($1, $2, $3) RETURNING *',
+      [String(name || '').trim(), Number(durationMinutes), Number(priceRub)],
+    );
+    const r = res.rows[0];
+    return { id: Number(r.id), name: r.name, durationMinutes: r.duration_minutes, priceRub: r.price_rub, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() };
+  }
+
+  async function listServices() {
+    const res = await db.query('SELECT * FROM services WHERE is_active = TRUE ORDER BY id ASC');
+    return res.rows.map((r) => ({ id: Number(r.id), name: r.name, durationMinutes: r.duration_minutes, priceRub: r.price_rub, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() }));
+  }
+
+  async function deleteService(id) {
+    const res = await db.query('UPDATE services SET is_active = FALSE WHERE id = $1 RETURNING id', [Number(id)]);
+    return res.rowCount > 0;
+  }
+
+  async function createAppointment({ clientId, masterId = null, serviceId = null, startAt, endAt, notes = null }) {
+    const exists = await db.query('SELECT id FROM clients WHERE id = $1', [Number(clientId)]);
+    if (!exists.rows.length) {
+      throw Object.assign(new Error('Client not found.'), { statusCode: 404 });
+    }
+    const dbClient = await db.connect();
+    try {
+      await dbClient.query('BEGIN');
+      const seq = await dbClient.query("SELECT nextval(pg_get_serial_sequence('appointments', 'id')) AS id");
+      const id = Number(seq.rows[0].id);
+      const res = await dbClient.query(
+        `INSERT INTO appointments (id, client_id, master_id, service_id, start_at, end_at, notes_enc)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+        [
+          id,
+          Number(clientId),
+          masterId ? Number(masterId) : null,
+          serviceId ? Number(serviceId) : null,
+          String(startAt),
+          String(endAt),
+          notes ? encryptField(keyRing, String(notes), { aad: `appointments:notes:${id}` }) : null,
+        ],
+      );
+      await dbClient.query('COMMIT');
+      const r = res.rows[0];
+      return {
+        id: Number(r.id),
+        clientId: Number(r.client_id),
+        masterId: r.master_id ? Number(r.master_id) : null,
+        serviceId: r.service_id ? Number(r.service_id) : null,
+        startAt: new Date(r.start_at).toISOString(),
+        endAt: new Date(r.end_at).toISOString(),
+        status: r.status,
+        notes: notes ? String(notes) : null,
+        createdAt: new Date(r.created_at).toISOString(),
+      };
+    } catch (err) {
+      await dbClient.query('ROLLBACK');
+      throw err;
+    } finally {
+      dbClient.release();
+    }
+  }
+
+  async function listAppointments() {
+    const res = await db.query('SELECT * FROM appointments ORDER BY start_at ASC LIMIT 500');
+    return res.rows.map((r) => ({
+      id: Number(r.id),
+      clientId: Number(r.client_id),
+      masterId: r.master_id ? Number(r.master_id) : null,
+      serviceId: r.service_id ? Number(r.service_id) : null,
+      startAt: new Date(r.start_at).toISOString(),
+      endAt: new Date(r.end_at).toISOString(),
+      status: r.status,
+      notes: r.notes_enc ? decryptField(keyRing, r.notes_enc, { aad: `appointments:notes:${r.id}` }) : null,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+  }
+
+  async function updateAppointment(id, patch = {}) {
+    const sets = ['updated_at = NOW()'];
+    const params = [Number(id)];
+    if (patch.status) {
+      params.push(String(patch.status));
+      sets.push(`status = $${params.length}`);
+    }
+    if (patch.startAt) {
+      params.push(String(patch.startAt));
+      sets.push(`start_at = $${params.length}`);
+    }
+    if (patch.endAt) {
+      params.push(String(patch.endAt));
+      sets.push(`end_at = $${params.length}`);
+    }
+    if (patch.notes !== undefined) {
+      params.push(patch.notes ? encryptField(keyRing, String(patch.notes), { aad: `appointments:notes:${id}` }) : null);
+      sets.push(`notes_enc = $${params.length}`);
+    }
+    const res = await db.query(`UPDATE appointments SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params);
+    if (!res.rows.length) return null;
+    const r = res.rows[0];
+    return {
+      id: Number(r.id),
+      clientId: Number(r.client_id),
+      masterId: r.master_id ? Number(r.master_id) : null,
+      serviceId: r.service_id ? Number(r.service_id) : null,
+      startAt: new Date(r.start_at).toISOString(),
+      endAt: new Date(r.end_at).toISOString(),
+      status: r.status,
+      notes: r.notes_enc ? decryptField(keyRing, r.notes_enc, { aad: `appointments:notes:${r.id}` }) : null,
+    };
+  }
+
+  async function listSubmissionsByClient(clientId) {
+    const subs = await db.query('SELECT * FROM submissions WHERE client_id = $1 ORDER BY created_at DESC', [Number(clientId)]);
+    const out = [];
+    for (const s of subs.rows) {
+      const ans = await db.query('SELECT question_key, answer_enc FROM submission_answers WHERE submission_id = $1', [s.id]);
+      const answers = {};
+      for (const a of ans.rows) {
+        answers[a.question_key] = decryptJson(keyRing, a.answer_enc, { aad: `submission_answers:${s.id}:${a.question_key}` });
+      }
+      out.push({
+        id: Number(s.id),
+        clientId: Number(s.client_id),
+        formVersion: Number(s.form_version_id),
+        consentAcceptedAt: new Date(s.consent_accepted_at).toISOString(),
+        consentRevokedAt: s.consent_revoked_at ? new Date(s.consent_revoked_at).toISOString() : null,
+        answers,
+      });
+    }
+    return out;
+  }
+
+  async function exportSubjectByPhone(rawPhone) {
+    const client = await findClientByPhone(rawPhone);
+    if (!client) return null;
+    const appointments = (await listAppointments()).filter((a) => a.clientId === client.id);
+    const submissions = await listSubmissionsByClient(client.id);
+    return { client, appointments, submissions };
+  }
+
+  async function revokeConsentByPhone(rawPhone) {
+    const client = await findClientByPhone(rawPhone);
+    if (!client) return { found: false, revokedCount: 0 };
+    const res = await db.query(
+      'UPDATE submissions SET consent_revoked_at = NOW() WHERE client_id = $1 AND consent_revoked_at IS NULL',
+      [client.id],
+    );
+    return { found: true, clientId: client.id, revokedCount: res.rowCount };
+  }
+
+  async function anonymizeSubjectByPhone(rawPhone) {
+    const client = await findClientByPhone(rawPhone);
+    if (!client) return { found: false };
+    const anonTag = `deleted-${client.id}`;
+    const res = await db.query(
+      `UPDATE clients
+       SET yandex_id_bidx = NULL, yandex_id_enc = NULL,
+           phone_bidx = $2, phone_enc = $3, full_name_enc = $4,
+           email_bidx = NULL, email_enc = NULL, birth_date_enc = NULL,
+           metadata_enc = NULL, anonymized_at = NOW(), updated_at = NOW()
+       WHERE id = $1
+       RETURNING anonymized_at`,
+      [
+        client.id,
+        computeBlindIndex(keyRing, anonTag, { context: 'clients:phone' }),
+        encryptField(keyRing, anonTag, { aad: `clients:phone:${client.id}` }),
+        encryptField(keyRing, 'Удалённый профиль', { aad: `clients:full_name:${client.id}` }),
+      ],
+    );
+    return { found: true, clientId: client.id, anonymizedAt: new Date(res.rows[0].anonymized_at).toISOString() };
+  }
+
+  async function writeAuditLog({ actorEmail, sessionId, ip, userAgent, requestId, action, entityType, entityId = null, fieldNames = [], status = 'ok' }) {
+    const res = await db.query(
+      `INSERT INTO admin_audit_logs (
+        actor_email_hash, session_id_hash, ip_hash, user_agent_hash,
+        request_id, action, entity_type, entity_id, field_names, status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        hashAuditValue(keyRing, normalizeEmail(actorEmail) || 'anonymous', { context: 'audit:email' }),
+        sessionId ? hashAuditValue(keyRing, sessionId, { context: 'audit:session' }) : null,
+        ip ? hashAuditValue(keyRing, ip, { context: 'audit:ip' }) : null,
+        userAgent ? hashAuditValue(keyRing, userAgent, { context: 'audit:ua' }) : null,
+        String(requestId || ''),
+        String(action),
+        String(entityType),
+        entityId !== null && entityId !== undefined ? String(entityId) : null,
+        Array.isArray(fieldNames) ? fieldNames : [],
+        String(status),
+      ],
+    );
+    return res.rows[0];
+  }
+
+  async function listAuditLogs({ limit = 100 } = {}) {
+    const safeLimit = Math.min(Math.max(1, Number(limit) || 100), 500);
+    const res = await db.query('SELECT * FROM admin_audit_logs ORDER BY created_at DESC LIMIT $1', [safeLimit]);
+    return res.rows;
+  }
+
+  async function getStats() {
+    const res = await db.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM clients) AS clients,
+        (SELECT COUNT(*)::int FROM appointments) AS appointments,
+        (SELECT COUNT(*)::int FROM masters WHERE is_active = TRUE) AS masters,
+        (SELECT COUNT(*)::int FROM services WHERE is_active = TRUE) AS services,
+        (SELECT COUNT(*)::int FROM submissions) AS submissions,
+        (SELECT COUNT(*)::int FROM admin_audit_logs) AS audit_logs
+    `);
+    const r = res.rows[0];
+    return {
+      clients: r.clients,
+      appointments: r.appointments,
+      masters: r.masters,
+      services: r.services,
+      submissions: r.submissions,
+      auditLogs: r.audit_logs,
+    };
+  }
+
+  async function listPasskeys(email) {
+    const candidates = computeBlindIndexCandidates(keyRing, normalizeEmail(email), { context: 'admin_users:email' });
+    const res = await db.query(
+      `SELECT p.id, p.credential_id, p.counter, p.transports, p.label, p.created_at
+       FROM admin_passkeys p
+       JOIN admin_users u ON u.id = p.admin_user_id
+       WHERE u.email_bidx = ANY($1)`,
+      [candidates],
+    );
+    return res.rows;
+  }
+
+  async function deletePasskey(id, email) {
+    const candidates = computeBlindIndexCandidates(keyRing, normalizeEmail(email), { context: 'admin_users:email' });
+    const res = await db.query(
+      `DELETE FROM admin_passkeys p
+       USING admin_users u
+       WHERE p.admin_user_id = u.id AND p.id = $1 AND u.email_bidx = ANY($2)`,
+      [Number(id), candidates],
+    );
+    return res.rowCount > 0;
+  }
+
+  return Object.freeze({
+    close: () => db.end(),
+    createClient,
+    upsertClientByYandexId,
+    saveClientOnboarding,
+    getClientById,
+    findClientByPhone,
+    searchClients,
+    updateClient,
+    createMaster,
+    listMasters,
+    deleteMaster,
+    createService,
+    listServices,
+    deleteService,
+    createAppointment,
+    listAppointments,
+    updateAppointment,
+    listSubmissionsByClient,
+    exportSubjectByPhone,
+    revokeConsentByPhone,
+    anonymizeSubjectByPhone,
+    writeAuditLog,
+    listAuditLogs,
+    getStats,
+    listPasskeys,
+    deletePasskey,
+  });
+}
