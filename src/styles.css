@@ -148,7 +148,7 @@ istina-app {
   opacity: 0.1;
 }
 
-/* Логотип «ИСтИНа» (33:470): каллиграфически вырисовывается по контуру, затем «чик» — заливка и перелёт вверх */
+/* Логотип «ИСтИНа» (33:470): медленно вырисовывается по контуру, затем волной слева направо заполняется белым и плавно улетает вверх */
 .brand-logo-wrap {
   position: absolute;
   left: 50%;
@@ -158,9 +158,9 @@ istina-app {
   height: 21px;
   transform: translate(-50%, 0) scale(1);
   transition:
-    top 1180ms var(--ease-spring),
-    transform 1180ms var(--ease-spring),
-    opacity 680ms var(--ease-soft);
+    top 1450ms var(--ease-spring),
+    transform 1450ms var(--ease-spring),
+    opacity 760ms var(--ease-soft);
   pointer-events: none;
 }
 
@@ -182,66 +182,92 @@ istina-app {
   overflow: visible;
 }
 
-.logo-glyph {
-  fill: #ffffff;
-  fill-opacity: 1;
+/* Контурный слой для каллиграфической прорисовки */
+.logo-stroke-glyph {
+  fill: none;
   stroke: #ffffff;
-  stroke-width: 1.05;
+  stroke-width: 0.95;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-opacity: 0;
   stroke-dasharray: 1.02;
   stroke-dashoffset: 0;
-  transition: fill-opacity 420ms var(--ease-soft), stroke-opacity 420ms var(--ease-soft);
 }
 
-.istina-viewport[data-stage='loading'] .logo-glyph {
-  fill-opacity: 0;
-  stroke-opacity: 1;
+.istina-viewport[data-stage='loading'] .logo-stroke-glyph {
+  stroke-opacity: 0.95;
   stroke-dashoffset: 1.02;
   animation:
-    logo-draw 1.15s cubic-bezier(0.22, 1, 0.36, 1) var(--draw-delay, 0ms) forwards,
-    logo-fill-chik 420ms cubic-bezier(0.22, 1, 0.36, 1) 1.48s forwards;
+    logo-draw-slow 1.6s cubic-bezier(0.22, 1, 0.36, 1) var(--draw-delay, 0ms) forwards,
+    logo-stroke-fade 900ms var(--ease-soft) 2.2s forwards;
 }
 
-.istina-viewport[data-stage='loading'] .brand-logo-svg {
-  animation: logo-chik-pop 460ms var(--ease-spring) 1.48s both;
+/* Заливка логотипа, открывающаяся плавной волной слева направо */
+.logo-fill-group {
+  opacity: 1;
 }
 
-@keyframes logo-draw {
+.logo-wave-mask-shape {
+  transform: translateX(0px);
+}
+
+.istina-viewport[data-stage='loading'] .logo-wave-mask-shape {
+  transform: translateX(-260px);
+  animation: logo-wave-sweep 1.45s cubic-bezier(0.32, 0.72, 0, 1) 1.55s forwards;
+}
+
+/* Световой гребень волны, пробегающий по контуру букв */
+.logo-wave-crest {
+  opacity: 0;
+}
+
+.istina-viewport[data-stage='loading'] .logo-wave-crest {
+  animation: logo-crest-sweep 1.5s cubic-bezier(0.32, 0.72, 0, 1) 1.55s forwards;
+}
+
+@keyframes logo-draw-slow {
   0% {
     stroke-dashoffset: 1.02;
-    stroke-opacity: 0.95;
+    stroke-opacity: 0.85;
   }
   100% {
     stroke-dashoffset: 0;
-    stroke-opacity: 1;
+    stroke-opacity: 0.95;
   }
 }
 
-@keyframes logo-fill-chik {
-  0% {
-    fill-opacity: 0;
-    stroke-opacity: 1;
+@keyframes logo-stroke-fade {
+  from {
+    stroke-opacity: 0.95;
   }
-  100% {
-    fill-opacity: 1;
+  to {
     stroke-opacity: 0;
   }
 }
 
-@keyframes logo-chik-pop {
+@keyframes logo-wave-sweep {
   0% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
-  }
-  42% {
-    transform: scale(1.045);
-    filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.55));
+    transform: translateX(-260px);
   }
   100% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+    transform: translateX(0px);
+  }
+}
+
+@keyframes logo-crest-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-70px);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(235px);
   }
 }
 
@@ -260,12 +286,12 @@ istina-app {
   corner-shape: squircle;
   transform: translateX(-50%) translateY(0);
   transition:
-    top 1080ms var(--ease-spring),
-    width 960ms var(--ease-spring),
-    max-width 960ms var(--ease-spring),
-    border-radius 960ms var(--ease-spring),
-    transform 1080ms var(--ease-spring),
-    opacity 720ms var(--ease-soft);
+    top 1350ms var(--ease-spring),
+    width 1150ms var(--ease-spring),
+    max-width 1150ms var(--ease-spring),
+    border-radius 1150ms var(--ease-spring),
+    transform 1350ms var(--ease-spring),
+    opacity 850ms var(--ease-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
