@@ -44,7 +44,7 @@ export function formatPersonalGreeting(rawName) {
   if (!clean) {
     return ['добро', 'пожаловать!'];
   }
-  return ['привет,', `${clean.toLowerCase()}!`];
+  return ['приветствуем,', `${clean.toLowerCase()}!`];
 }
 
 export function getFarewellSizeTier(rawName) {

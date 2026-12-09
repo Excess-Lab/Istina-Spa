@@ -37,8 +37,8 @@ test('рост и вес имеют правильные стартовые зн
 });
 
 test('персональное приветствие форматирует имя и обрабатывает пустой ввод', () => {
-  assert.deepEqual(formatPersonalGreeting('Кристина'), ['привет,', 'кристина!']);
-  assert.deepEqual(formatPersonalGreeting('  Макар  '), ['привет,', 'макар!']);
+  assert.deepEqual(formatPersonalGreeting('Кристина'), ['приветствуем,', 'кристина!']);
+  assert.deepEqual(formatPersonalGreeting('  Макар  '), ['приветствуем,', 'макар!']);
   assert.deepEqual(formatPersonalGreeting('   '), ['добро', 'пожаловать!']);
 });
 

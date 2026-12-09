@@ -437,7 +437,7 @@ istina-app {
   justify-content: center;
 }
 
-/* Финальное «привет, <имя>!» с адаптацией под длинные имена (без обрезки и вылета за края) */
+/* Финальное «приветствуем, <имя>!» с адаптацией под длинные имена (без обрезки и вылета за края) */
 .farewell-title {
   display: flex;
   flex-direction: column;
@@ -445,6 +445,7 @@ istina-app {
   width: 100%;
   max-width: 100%;
   padding: 0 8px;
+  font-size: clamp(22px, 6vw, 27px);
   animation: farewell-breathe 2.2s var(--ease-soft) 0.2s both;
 }
 
