@@ -19,8 +19,9 @@ import {
   parseBirthDayMonth,
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
+import './home-screen.js';
 
-const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell'];
+const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'home'];
 
 const LOGO_GLYPHS = Object.freeze([
   {
@@ -182,6 +183,7 @@ export class IstinaApp extends LitElement {
                 },
               }),
             );
+            this._goToStage('home');
           }
         }, 2800);
       }
@@ -574,6 +576,7 @@ export class IstinaApp extends LitElement {
       weight: '5 вес',
       name: '6 имя',
       farewell: '7 привет',
+      home: '8 главная',
     };
     return html`
       <div class="dev-preview-bar" role="toolbar" aria-label="Переключение экранов для проверки">
@@ -648,9 +651,13 @@ export class IstinaApp extends LitElement {
           </svg>
         </div>
 
-        <section class="onboarding-sheet" aria-live="polite">
-          ${this._renderStageContent()}
-        </section>
+        ${this.stage === 'home'
+          ? html`<istina-home .guestName=${this.guestName}></istina-home>`
+          : html`
+              <section class="onboarding-sheet" aria-live="polite">
+                ${this._renderStageContent()}
+              </section>
+            `}
       </main>
       ${this._renderDevPreviewBar()}
     `;
