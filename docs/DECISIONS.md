@@ -67,9 +67,13 @@
 ## Прод-домен и ИИ-раздел (09.12.2026)
 
 - **Production-домен приложения:** `istina.nevarliki.ru`.
-- **Яндекс ID OAuth:** Redirect URI — `https://istina.nevarliki.ru/api/auth/yandex/callback`
-  (локально `http://localhost:8080/api/auth/yandex/callback`), Suggest Hostname —
-  `istina.nevarliki.ru` и `localhost`.
+- **Яндекс ID OAuth:** два раздельных OAuth-приложения — продовое на
+  `istina.nevarliki.ru` (`https://istina.nevarliki.ru/api/auth/yandex/callback`)
+  и отдельное dev-приложение для локальной разработки
+  (`http://localhost:8080/api/auth/yandex/callback`, хост `localhost`).
+- **Соблюдение 152-ФЗ обязательно** (явные согласия, минимизация, экспорт/отзыв/
+  удаление ПДн, аудит-логи с ключевым хешированием) поверх шифрования и
+  целевого постквантового слоя.
 - **ИИ-раздел закладываем в архитектуру и БД сразу** (таблицы `ai_conversations`,
   `ai_messages` с шифрованием `content_enc` + AAD, `ai_recommendations` с
   раздельными профилями `wellness` / `spa`, точка `/api/ai/status`).
