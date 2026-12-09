@@ -90,7 +90,7 @@ istina-app {
   }
 }
 
-/* Верхний слой с видео цветка, цветовым наложением #51332e и градиентом точно как в Figma (27:25, 27:31) */
+/* Верхний слой с двумя синхронными видео (чёткое + размытое по маске) и слоями Figma (27:22, 27:25, 27:31) */
 .hero-media {
   position: absolute;
   inset: 0 0 auto 0;
@@ -118,6 +118,38 @@ istina-app {
   transform: scale(1.09);
 }
 
+/* Второй слой видео: реально размыт filter:blur и плавно открывается вертикальной маской снизу */
+.hero-video-blur-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 44%,
+    rgba(0, 0, 0, 0.48) 68%,
+    #000000 92%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 44%,
+    rgba(0, 0, 0, 0.48) 68%,
+    #000000 92%
+  );
+  opacity: 1;
+  transition: opacity 850ms var(--ease-soft);
+}
+
+.hero-video-blur-wrap .hero-video {
+  filter: blur(22px);
+  transform: scale(1.12);
+}
+
+.istina-viewport[data-stage='loading'] .hero-video-blur-wrap {
+  opacity: 0;
+}
+
 /* Цветовой слой поверх видео точно по Figma (27:31: #51332e mix-blend-overlay) */
 .hero-tint {
   position: absolute;
@@ -127,17 +159,17 @@ istina-app {
   pointer-events: none;
 }
 
-/* Плавный градиент видео в #f9f9f9 точно по Figma (27:25: from transparent to #f9f9f9, без мыла) */
+/* Плавное растворение нижней кромки размытого видео прямо в фон (27:25) */
 .hero-fade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(249, 249, 249, 0) 0%,
-    rgba(249, 249, 249, 0) 42%,
-    rgba(249, 249, 249, 0.35) 66%,
-    rgba(249, 249, 249, 0.88) 88%,
-    var(--sheet-bg) 100%
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 48%,
+    rgba(249, 249, 249, 0.48) 72%,
+    rgba(249, 249, 249, 0.94) 92%,
+    var(--bg-page) 100%
   );
   pointer-events: none;
   opacity: 1;
