@@ -90,14 +90,13 @@ istina-app {
   }
 }
 
-/* Одно видео на GPU (убрали второе видео, чтобы не было лагов) + масочное размытие нижней зоны + слои Figma */
+/* Чёткое видео + предразмытое видео (118 КБ, 0 нагрузки CSS blur на GPU) с плавной вертикальной маской */
 .hero-media {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  contain: strict;
 }
 
 .hero-video {
@@ -116,6 +115,36 @@ istina-app {
   transform: translate3d(0, 0, 0) scale(1.08);
 }
 
+/* Предразмытый слой видео (hero-flower-blur.mp4): открывается плавной маской от середины цветка вниз */
+.hero-video-blur-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 32%,
+    rgba(0, 0, 0, 0.55) 48%,
+    #000000 64%,
+    #000000 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 32%,
+    rgba(0, 0, 0, 0.55) 48%,
+    #000000 64%,
+    #000000 100%
+  );
+  opacity: 1;
+  transition: opacity 900ms var(--ease-soft);
+  will-change: opacity;
+}
+
+.istina-viewport[data-stage='loading'] .hero-video-blur-layer {
+  opacity: 0;
+}
+
 /* Цветовой слой поверх видео точно по Figma (27:31: #51332e mix-blend-overlay) */
 .hero-tint {
   position: absolute;
@@ -125,44 +154,17 @@ istina-app {
   pointer-events: none;
 }
 
-/* Мягкое размытие только нижней части цветка (48% -> 76%), без захода на лепестки сверху и без швов */
-.hero-blur {
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(14px);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 48%,
-    rgba(0, 0, 0, 0.5) 64%,
-    #000000 78%,
-    #000000 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 48%,
-    rgba(0, 0, 0, 0.5) 64%,
-    #000000 78%,
-    #000000 100%
-  );
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 900ms var(--ease-soft);
-  will-change: opacity;
-}
-
-/* Плавное растворение нижней части видео в белый фон (27:25) — без видимой границы в любой момент перехода */
+/* Плавное растворение нижней части размытого видео в белый фон (27:25) */
 .hero-fade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 44%,
-    rgba(249, 249, 249, 0.52) 62%,
-    rgba(255, 255, 255, 0.96) 75%,
-    var(--bg-page) 82%,
+    rgba(255, 255, 255, 0) 50%,
+    rgba(249, 249, 249, 0.45) 64%,
+    rgba(255, 255, 255, 0.96) 76%,
+    var(--bg-page) 83%,
     var(--bg-page) 100%
   );
   pointer-events: none;
@@ -171,7 +173,6 @@ istina-app {
   will-change: opacity;
 }
 
-.istina-viewport[data-stage='loading'] .hero-blur,
 .istina-viewport[data-stage='loading'] .hero-fade {
   opacity: 0;
 }

@@ -482,6 +482,14 @@ export class IstinaApp extends LitElement {
     `;
   }
 
+  _syncBlurVideo(event) {
+    const sharp = event.currentTarget;
+    const blur = this.querySelector('.hero-video-blur');
+    if (blur && Math.abs(blur.currentTime - sharp.currentTime) > 0.12) {
+      blur.currentTime = sharp.currentTime;
+    }
+  }
+
   render() {
     return html`
       <main class="istina-viewport" data-stage=${this.stage}>
@@ -493,9 +501,20 @@ export class IstinaApp extends LitElement {
             muted
             loop
             playsinline
+            @play=${this._syncBlurVideo}
+            @seeked=${this._syncBlurVideo}
           ></video>
+          <div class="hero-video-blur-layer" aria-hidden="true">
+            <video
+              class="hero-video hero-video-blur"
+              src="/assets/hero-flower-blur.mp4"
+              autoplay
+              muted
+              loop
+              playsinline
+            ></video>
+          </div>
           <div class="hero-tint"></div>
-          <div class="hero-blur"></div>
           <div class="hero-fade"></div>
         </div>
 
