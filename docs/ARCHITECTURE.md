@@ -23,7 +23,29 @@ compliance-практик (152-ФЗ, явное согласие, аудит, э
 
 - **Изоляция от старой БД:** старую базу и Strapi из `ISTINA` не трогаем и не
   подключаем (решение Макара от 09.12.2026, см. [DECISIONS.md](DECISIONS.md)).
-  `Istina-Spa` получит собственную чистую PostgreSQL-базу после этапа вёрстки.
+  `Istina-Spa` использует собственную чистую PostgreSQL-базу с нуля.
+
+## Система криптографии (`backend/crypto/`)
+
+Все криптографические примитивы строятся на встроенном `node:crypto` без
+сторонних крипто-пакетов:
+
+- **Иерархия ключей (HKDF-SHA256):** единый мастер-ключ (`ISTINA_MASTER_KEY`,
+  32 байта) разделяется по доменам (`pii-encryption`, `blind-index`,
+  `session-signing`, `audit-hash`, `token-signing`). Поддерживается ротация по
+  `kid` через `ISTINA_MASTER_KEY_PREVIOUS` без простоя.
+- **Шифрование ПДн в БД (AES-256-GCM):** случайный 96-битный IV на каждую
+  запись, 128-битный auth tag, AAD (`table:column:recordId`) от подмены
+  шифротекста между строками/полями, конверт `enc:v1:<kid>:<iv>:<tag>:<ct>`.
+- **Слепые индексы (Blind Index):** детерминированный HMAC-SHA256 поверх
+  нормализованных значений (телефон `7XXXXXXXXXX`, email в нижнем регистре) для
+  точного поиска в PostgreSQL без хранения открытого текста.
+- **Пароли и MFA:** `scrypt` (`N=32768, r=8, p=1, keylen=64`) с constant-time
+  проверкой и dummy-верификацией; TOTP (RFC 6238) с защитой от повторного
+  использования кода; Passkeys (WebAuthn / FIDO2) с одноразовыми challenge.
+- **Сессии и аудит:** подписанные `httpOnly`-куки, double-submit CSRF
+  (`x-istina-csrf`), RBAC (`admin`, `operator`, `viewer`), ключевое хеширование
+  IP/User-Agent/Session ID/телефона в `admin_audit_logs`.
 
 Что переносим как обязательные архитектурные принципы в `Istina-Spa`:
 
