@@ -41,7 +41,14 @@
 - `tests/docs.test.mjs` — сторож документации: проверяет полноту карты, живые пути и ссылки, маршруты в `AGENTS.md` / `CLAUDE.md` и статусы в `docs/TASKS.md`.
 - `tests/crypto.test.mjs` — unit-тесты криптографии: HKDF, ротация `kid`, AES-256-GCM + AAD, слепые индексы, scrypt, TOTP anti-replay, подписанные токены.
 - `tests/backend.test.mjs` — unit-тесты backend API: вход с TOTP, CSRF, RBAC, шифрованный CRUD клиентов, privacy export/delete, аудит-логи, Яндекс ID OAuth и ИИ-статус.
+- `tests/onboarding.test.mjs` — unit-тесты правил приветствия по времени суток, границ роста/веса и персонального приветствия.
 
 ## Фронт (`src/`)
 
-Раздел пока пуст — будет заполняться при переносе админки и вёрстке Lit + JS.
+- `index.html` — корневой HTML для Lit + Vite SPA.
+- `vite.config.js` — сборка Vite и dev-прокси `/api` на `127.0.0.1:8787` (`changeOrigin: false`).
+- `src/main.js` — точка входа фронтенда: регистрирует `istina-app`.
+- `src/onboarding-flow.js` — экраны загрузки, входа (Яндекс ID), знакомства, роста (150 см), веса (50 кг), имени и финального приветствия на Lit.
+- `src/styles.css` — все стили SPA в светлом DOM: шрифты Martian Grotesk / Martian Mono, видео-фон с `#51332e` overlay, Apple spring-анимации и corner smoothing.
+- `src/core/greeting.js` — чистые функции определения времени суток, границ роста/веса и форматирования приветствия.
+- `src/core/haptics.js` — тактильная отдача (Vibration API) для регулировки роста и веса.
