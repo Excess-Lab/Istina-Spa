@@ -28,6 +28,10 @@
   --font-display: 'Martian Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Martian Mono', ui-monospace, SFMono-Regular, monospace;
 
+  /* Симметричные отступы шапки: 25px сверху до лого (21px) и 25px от лого до начала шторки */
+  --logo-top: calc(env(safe-area-inset-top, 0px) + 25px);
+  --sheet-expanded-y: calc(env(safe-area-inset-top, 0px) + 71px);
+
   /* Apple-подобные природные spring-кривые */
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-organic: cubic-bezier(0.32, 0.72, 0, 1);
@@ -199,7 +203,7 @@ istina-app {
 .brand-logo-wrap {
   position: absolute;
   left: 50%;
-  top: calc(env(safe-area-inset-top, 0px) + 25px);
+  top: var(--logo-top);
   z-index: 20;
   width: 106.7px;
   height: 21px;
@@ -328,7 +332,7 @@ istina-app {
 .istina-viewport[data-stage='height'] .onboarding-sheet,
 .istina-viewport[data-stage='weight'] .onboarding-sheet,
 .istina-viewport[data-stage='name'] .onboarding-sheet {
-  transform: translate3d(-50%, 13.91%, 0);
+  transform: translate3d(-50%, var(--sheet-expanded-y), 0);
 }
 
 .istina-viewport[data-stage='farewell'] .onboarding-sheet,
@@ -361,7 +365,7 @@ istina-app {
 .istina-viewport[data-stage='height'] .stage-panel,
 .istina-viewport[data-stage='weight'] .stage-panel,
 .istina-viewport[data-stage='name'] .stage-panel {
-  height: 86.09%;
+  height: calc(100% - var(--sheet-expanded-y));
 }
 
 .stage-panel.is-leaving {
