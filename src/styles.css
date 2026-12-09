@@ -90,11 +90,11 @@ istina-app {
   }
 }
 
-/* Верхний слой с видео цветка, цветовым наложением #51332e и бесшовным размытием в фон */
+/* Верхний слой с видео цветка, цветовым наложением #51332e и градиентом точно как в Figma (27:25, 27:31) */
 .hero-media {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 76%;
+  height: 72.18%;
   overflow: hidden;
   transition: height 1100ms var(--ease-organic), opacity 850ms var(--ease-soft);
 }
@@ -110,12 +110,12 @@ istina-app {
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
-  transform: scale(1.04);
+  transform: scale(1.03);
   transition: transform 1600ms var(--ease-spring);
 }
 
 .istina-viewport[data-stage='loading'] .hero-video {
-  transform: scale(1.1);
+  transform: scale(1.09);
 }
 
 /* Цветовой слой поверх видео точно по Figma (27:31: #51332e mix-blend-overlay) */
@@ -127,54 +127,28 @@ istina-app {
   pointer-events: none;
 }
 
-/* Бесшовное прогрессивное размытие от top:0 с полной прозрачностью сверху (без швов и полос) */
-.hero-blur {
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(22px);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 40%,
-    rgba(0, 0, 0, 0.35) 60%,
-    rgba(0, 0, 0, 0.85) 78%,
-    #000000 94%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 40%,
-    rgba(0, 0, 0, 0.35) 60%,
-    rgba(0, 0, 0, 0.85) 78%,
-    #000000 94%
-  );
-  pointer-events: none;
-  transition: opacity 850ms var(--ease-soft);
-}
-
-/* Плавное растворение нижней части видео прямо в белый/светлый фон экрана */
+/* Плавный градиент видео в #f9f9f9 точно по Figma (27:25: from transparent to #f9f9f9, без мыла) */
 .hero-fade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 44%,
-    rgba(252, 251, 250, 0.42) 64%,
-    rgba(255, 255, 255, 0.9) 84%,
-    var(--bg-page) 100%
+    rgba(249, 249, 249, 0) 0%,
+    rgba(249, 249, 249, 0) 42%,
+    rgba(249, 249, 249, 0.35) 66%,
+    rgba(249, 249, 249, 0.88) 88%,
+    var(--sheet-bg) 100%
   );
   pointer-events: none;
   opacity: 1;
   transition: opacity 850ms var(--ease-soft);
 }
 
-.istina-viewport[data-stage='loading'] .hero-blur,
 .istina-viewport[data-stage='loading'] .hero-fade {
-  opacity: 0.08;
+  opacity: 0.1;
 }
 
-/* Логотип «ИСтИНа» (33:470): объёмный 3D-стек, крутится по горизонтали в обратную сторону (rotateY -360deg) */
+/* Логотип «ИСтИНа» (33:470): каллиграфически вырисовывается по контуру, затем «чик» — заливка и перелёт вверх */
 .brand-logo-wrap {
   position: absolute;
   left: 50%;
@@ -182,7 +156,6 @@ istina-app {
   z-index: 20;
   width: 106.7px;
   height: 21px;
-  perspective: 800px;
   transform: translate(-50%, 0) scale(1);
   transition:
     top 1180ms var(--ease-spring),
@@ -202,65 +175,73 @@ istina-app {
   transform: translate(-50%, -18px) scale(0.92);
 }
 
-.brand-logo-3d {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  transform: rotateY(0deg);
-  transition: transform 950ms var(--ease-spring);
-  will-change: transform;
-}
-
-.istina-viewport[data-stage='loading'] .brand-logo-3d {
-  animation: logo-spin-horizontal-rev 2.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-}
-
-.brand-logo-layer {
-  position: absolute;
-  inset: 0;
+.brand-logo-svg {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  backface-visibility: visible;
+  overflow: visible;
 }
 
-.brand-logo-layer.layer-front {
-  transform: translateZ(2px);
-  filter: drop-shadow(0 2px 10px rgba(255, 255, 255, 0.22));
+.logo-glyph {
+  fill: #ffffff;
+  fill-opacity: 1;
+  stroke: #ffffff;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0;
+  stroke-dasharray: 1.02;
+  stroke-dashoffset: 0;
+  transition: fill-opacity 420ms var(--ease-soft), stroke-opacity 420ms var(--ease-soft);
 }
 
-.brand-logo-layer.layer-depth-1 {
-  transform: translateZ(1px);
-  opacity: 0.65;
-  filter: brightness(0.86);
+.istina-viewport[data-stage='loading'] .logo-glyph {
+  fill-opacity: 0;
+  stroke-opacity: 1;
+  stroke-dashoffset: 1.02;
+  animation:
+    logo-draw 1.15s cubic-bezier(0.22, 1, 0.36, 1) var(--draw-delay, 0ms) forwards,
+    logo-fill-chik 420ms cubic-bezier(0.22, 1, 0.36, 1) 1.48s forwards;
 }
 
-.brand-logo-layer.layer-depth-2 {
-  transform: translateZ(0px);
-  opacity: 0.5;
-  filter: brightness(0.72);
+.istina-viewport[data-stage='loading'] .brand-logo-svg {
+  animation: logo-chik-pop 460ms var(--ease-spring) 1.48s both;
 }
 
-.brand-logo-layer.layer-depth-3 {
-  transform: translateZ(-1px);
-  opacity: 0.42;
-  filter: brightness(0.62);
-}
-
-.brand-logo-layer.layer-back {
-  transform: translateZ(-2px);
-  opacity: 0.85;
-  filter: brightness(0.92);
-}
-
-@keyframes logo-spin-horizontal-rev {
-  from {
-    transform: rotateY(0deg);
+@keyframes logo-draw {
+  0% {
+    stroke-dashoffset: 1.02;
+    stroke-opacity: 0.95;
   }
-  to {
-    transform: rotateY(-360deg);
+  100% {
+    stroke-dashoffset: 0;
+    stroke-opacity: 1;
+  }
+}
+
+@keyframes logo-fill-chik {
+  0% {
+    fill-opacity: 0;
+    stroke-opacity: 1;
+  }
+  100% {
+    fill-opacity: 1;
+    stroke-opacity: 0;
+  }
+}
+
+@keyframes logo-chik-pop {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+  42% {
+    transform: scale(1.045);
+    filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.55));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
   }
 }
 
@@ -561,25 +542,30 @@ istina-app {
 }
 
 .name-field-wrap.is-shake {
-  animation: field-shake 420ms var(--ease-spring);
+  animation: field-shake-gentle 540ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
-@keyframes field-shake {
+@keyframes field-shake-gentle {
   0%,
   100% {
     transform: translateX(0);
+    box-shadow: 0 0 0 0 rgba(81, 51, 46, 0);
   }
-  18% {
-    transform: translateX(-8px);
+  20% {
+    transform: translateX(-3.5px);
+    box-shadow: inset 0 0 0 1px rgba(81, 51, 46, 0.16);
   }
-  38% {
-    transform: translateX(7px);
-  }
-  58% {
-    transform: translateX(-5px);
-  }
-  78% {
+  42% {
     transform: translateX(3px);
+    box-shadow: inset 0 0 0 1px rgba(81, 51, 46, 0.14);
+  }
+  64% {
+    transform: translateX(-1.8px);
+    box-shadow: inset 0 0 0 1px rgba(81, 51, 46, 0.08);
+  }
+  84% {
+    transform: translateX(0.8px);
+    box-shadow: 0 0 0 0 rgba(81, 51, 46, 0);
   }
 }
 
