@@ -55,11 +55,14 @@
   (`/api/client/onboarding`). `vite build` (160 ms) и `npm run test:unit` (20/20)
   зелёные.
 
-- [следующая] **Закрыть 4 находки аудита безопасности (GitHub Issue №1)**
-  (09.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/1 —
-  подмена `X-Forwarded-For` для rate-limit, OAuth Login CSRF (`istina_oauth_state`),
-  Open Redirect `returnTo=//evil.com`, CSRF/`Origin` и лимиты на `/api/client/onboarding`,
-  rate-limit passkey и HTTP-таймауты. Закрыть с регрессионными unit-тестами.
+- [готово] **Закрыть 4 находки аудита безопасности (GitHub Issue №1)**
+  (09.12.2026, `9341a98`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/1 —
+  доверенный `X-Real-IP` только от loopback/Docker + перезапись заголовков и CSP в
+  `nginx/default.conf`, привязка OAuth `state` к httpOnly-cookie `istina_oauth_state`
+  (Login CSRF) и блок `//evil.com` (Open Redirect), same-origin проверка и валидация
+  полей `/api/client/onboarding`, rate-limit OAuth callback и passkey, HTTP-таймауты.
+  Регрессионные unit-тесты в `tests/backend.test.mjs`, `npm run test:unit` (23/23)
+  и `vite build` зелёные.
 
 - [следующая] **Расширить backend и БД под новую админку, Apple Calendar, лояльность и Push (Issues №2, №3, №4)**
   (09.12.2026). Issues: https://github.com/Excess-Lab/Istina-Spa/issues/2
