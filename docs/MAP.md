@@ -34,7 +34,8 @@
 
 - `backend/db/schema.sql` — чистая схема PostgreSQL (админы, passkeys, аудит, клиенты, записи, мастера, услуги, формы/райдер, ИИ-раздел) с шифрованными колонками `*_enc` и слепыми индексами `*_bidx`.
 - `backend/store/memory-store.mjs` — зашифрованное хранилище в памяти (контракт для PostgreSQL-адаптера и unit-тестов).
-- `backend/server.mjs` — HTTP-сервер API (`/api/health`, `/api/auth/*`, `/api/istina/*`, `/api/ai/status`).
+- `backend/store/postgres-store.mjs` — PostgreSQL-хранилище (`pg`) с шифрованием ПДн (AES-256-GCM + AAD) и поиском по слепым индексам.
+- `backend/server.mjs` — HTTP-сервер API (`/api/health`, `/api/auth/*`, `/api/client/*`, `/api/istina/*`, `/api/ai/status`).
 
 ## Тесты и сторожа (`tests/`)
 
