@@ -1,16 +1,15 @@
 /*
   Компонент Главной страницы Istina-Spa (Lit + JS, светлый DOM).
 
-  Реализует макеты Figma gvjsIjDGC1p43PxlMiMYVB с Apple-плавностью и свайпами:
-  - Главная (43:83): плавная 5-секундная авто-карусель со свайпом 1:1,
+  Реализует макеты Figma gvjsIjDGC1p43PxlMiMYVB с нативной плавностью iOS:
+  - Главная (43:83): нативный scroll-snap 5-секундной карусели (60/120Hz),
     плавно морфящиеся кнопки записаться/детали, блок «намекнуть», быстрые карточки,
-    точное нижнее меню (left:15px, right:15px) и коричневый профиль с инициалом.
-  - Плавное открытие/закрытие всех шторок (свайп вниз 1:1 для закрытия).
-  - Карта лояльности (44:1646): кнопка «сформировать код» видна всегда, с честным
-    статусом вне окна визита.
-  - Флоу «Намекнуть» (44:1497 -> 44:1612 -> финал): процедурная 3D Canvas-сцена
-    (60 FPS, параллакс, одноразовый пространственный вылет), веерная стопка услуг
-    со свайпами, свайп назад между шагами.
+    нижний таббар (без обводки, скролл внутри) и коричневый профиль с инициалом.
+  - Шторки растут по контенту (height: auto) до max-height (25px под логотипом),
+    дальше скроллятся внутри; свайп вниз работает через прямой DOM transform без
+    ререндеров Lit на каждый кадр.
+  - Карта лояльности (44:1646): кнопка «сформировать код» видна всегда.
+  - Флоу «Намекнуть» (44:1497 -> 44:1612 -> финал) с фирменными полями ввода.
 */
 import { LitElement, html, svg, nothing } from 'lit';
 import {
@@ -26,7 +25,6 @@ import {
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
 } from './core/home-state.js';
-import { mountHintSpatialCanvas } from './core/hint-spatial-canvas.js';
 import { triggerStepHaptic } from './core/haptics.js';
 
 const TABS = Object.freeze([
@@ -55,12 +53,8 @@ export class IstinaHome extends LitElement {
     activeTab: { type: String },
     activeSlide: { type: Number },
     slideCycleKey: { type: Number },
-    carouselDragX: { type: Number },
-    carouselDragging: { type: Boolean },
     activeSheet: { type: String },
     closingSheet: { type: Boolean },
-    sheetDragY: { type: Number },
-    sheetDragging: { type: Boolean },
     masterCardOpen: { type: Boolean },
     masterCardClosing: { type: Boolean },
     previewHasVisit: { type: Boolean },
@@ -85,12 +79,8 @@ export class IstinaHome extends LitElement {
     this.activeTab = 'home';
     this.activeSlide = 0;
     this.slideCycleKey = 0;
-    this.carouselDragX = 0;
-    this.carouselDragging = false;
     this.activeSheet = '';
     this.closingSheet = false;
-    this.sheetDragY = 0;
-    this.sheetDragging = false;
     this.masterCardOpen = false;
     this.masterCardClosing = false;
     this.previewHasVisit = true;
@@ -113,13 +103,15 @@ export class IstinaHome extends LitElement {
     this._toastTimer = null;
     this._closeTimer = null;
     this._masterCloseTimer = null;
-    this._unmountHintCanvas = null;
 
-    this._carouselStartX = 0;
-    this._carouselStartY = 0;
-    this._carouselMoved = false;
-    this._sheetStartY = 0;
-    this._sheetStartX = 0;
+    // Прямой DOM-драг без Lit-ререндеров для 120Hz плавности
+    this._dragSheetEl = null;
+    this._dragHandleEl = null;
+    this._dragStartY = 0;
+    this._dragStartX = 0;
+    this._dragStartTime = 0;
+    this._dragCurrentY = 0;
+    this._isDraggingSheet = false;
     this._deckStartY = 0;
 
     this._isLocalhost =
@@ -143,32 +135,6 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeTimer);
     clearTimeout(this._masterCloseTimer);
-    this._cleanupHintCanvas();
-  }
-
-  updated(changed) {
-    super.updated(changed);
-    if (changed.has('activeSheet') || changed.has('hintStep')) {
-      this._syncHintCanvas();
-    }
-  }
-
-  _cleanupHintCanvas() {
-    if (this._unmountHintCanvas) {
-      this._unmountHintCanvas();
-      this._unmountHintCanvas = null;
-    }
-  }
-
-  _syncHintCanvas() {
-    if (this.activeSheet === 'hint' && this.hintStep === 0) {
-      const canvas = this.querySelector('.hint-spatial-canvas');
-      if (canvas && !this._unmountHintCanvas) {
-        this._unmountHintCanvas = mountHintSpatialCanvas(canvas);
-      }
-    } else {
-      this._cleanupHintCanvas();
-    }
   }
 
   _getHomeData() {
@@ -260,54 +226,35 @@ export class IstinaHome extends LitElement {
   _restartCarouselTimer() {
     clearInterval(this._carouselTimer);
     this._carouselTimer = setInterval(() => {
-      if (this.activeSheet || this.activeTab !== 'home' || this.carouselDragging) return;
+      if (this.activeSheet || this.activeTab !== 'home') return;
       const slides = this._getSlides(this._getHomeData());
       if (slides.length <= 1) return;
-      this.activeSlide = (this.activeSlide + 1) % slides.length;
-      this.slideCycleKey += 1;
+      const next = (this.activeSlide + 1) % slides.length;
+      this._scrollCarouselTo(next, false);
     }, CAROUSEL_INTERVAL_MS);
   }
 
-  _selectSlide(index, withHaptic = true) {
+  _scrollCarouselTo(index, withHaptic = true) {
     const slides = this._getSlides(this._getHomeData());
     if (!slides.length) return;
-    this.activeSlide = ((index % slides.length) + slides.length) % slides.length;
+    const safeIdx = ((index % slides.length) + slides.length) % slides.length;
+    const scroller = this.querySelector('.carousel-scroller');
+    if (scroller && scroller.clientWidth > 0) {
+      scroller.scrollTo({ left: safeIdx * scroller.clientWidth, behavior: 'smooth' });
+    }
+    this.activeSlide = safeIdx;
     this.slideCycleKey += 1;
     if (withHaptic) triggerStepHaptic();
     this._restartCarouselTimer();
   }
 
-  // Плавный свайп карусели 1:1 за пальцем (поддерживает и мышь, и тач)
-  _onCarouselPointerDown(event) {
-    if (event.target.closest('.carousel-dots')) return;
-    this.carouselDragging = true;
-    this._carouselMoved = false;
-    this._carouselStartX = event.clientX;
-    this._carouselStartY = event.clientY;
-    this.carouselDragX = 0;
-    clearInterval(this._carouselTimer);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  }
-
-  _onCarouselPointerMove(event) {
-    if (!this.carouselDragging) return;
-    const dx = event.clientX - this._carouselStartX;
-    const dy = event.clientY - this._carouselStartY;
-    if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
-      this._carouselMoved = true;
-      // Лёгкое резиновое сопротивление на краях
-      this.carouselDragX = dx * 0.85;
-    }
-  }
-
-  _onCarouselPointerUp(event) {
-    if (!this.carouselDragging) return;
-    const dx = event.clientX - this._carouselStartX;
-    this.carouselDragging = false;
-    this.carouselDragX = 0;
-    if (Math.abs(dx) > 42) {
-      this._selectSlide(dx < 0 ? this.activeSlide + 1 : this.activeSlide - 1);
-    } else {
+  _onCarouselScroll(event) {
+    const el = event.currentTarget;
+    if (!el.clientWidth) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx !== this.activeSlide && idx >= 0) {
+      this.activeSlide = idx;
+      this.slideCycleKey += 1;
       this._restartCarouselTimer();
     }
   }
@@ -316,8 +263,6 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._closeTimer);
     triggerStepHaptic();
     this.closingSheet = false;
-    this.sheetDragY = 0;
-    this.sheetDragging = false;
     this.masterCardOpen = false;
     this.masterCardClosing = false;
     this.loyaltyNotice = '';
@@ -333,15 +278,21 @@ export class IstinaHome extends LitElement {
   _closeSheet() {
     if (!this.activeSheet || this.closingSheet) return;
     this.closingSheet = true;
-    this.sheetDragging = false;
-    this.sheetDragY = 0;
+    this._isDraggingSheet = false;
+    if (this._dragSheetEl) {
+      this._dragSheetEl.style.transform = '';
+      this._dragSheetEl.style.transition = '';
+    }
+    if (this._dragHandleEl) {
+      this._dragHandleEl.style.transform = '';
+      this._dragHandleEl.style.transition = '';
+    }
     clearTimeout(this._closeTimer);
     this._closeTimer = setTimeout(() => {
       this.activeSheet = '';
       this.closingSheet = false;
       this.masterCardOpen = false;
       this.masterCardClosing = false;
-      this._cleanupHintCanvas();
       this._restartCarouselTimer();
     }, 390);
   }
@@ -356,48 +307,75 @@ export class IstinaHome extends LitElement {
     }, 320);
   }
 
-  // Плавный свайп вниз для закрытия любой шторки (1:1 за пальцем)
-  _onSheetPointerDown(event) {
+  // Нативный 120Hz свайп вниз для закрытия (прямой DOM transform, 0 ререндеров во время движения)
+  _onSheetTouchStart(event) {
     if (event.target.closest('input, button, .hint-deck-area')) return;
     const sheetEl = event.currentTarget;
-    // Если шторка проскроллена вниз, даём сначала доскроллить до верха
     if (sheetEl.scrollTop > 4) return;
-    this.sheetDragging = true;
-    this._sheetStartY = event.clientY;
-    this._sheetStartX = event.clientX;
-    this.sheetDragY = 0;
+    const point = event.touches ? event.touches[0] : event;
+    this._dragSheetEl = sheetEl;
+    this._dragHandleEl = sheetEl.parentElement?.querySelector('.sheet-handle-outer') || null;
+    this._dragStartY = point.clientY;
+    this._dragStartX = point.clientX;
+    this._dragStartTime = performance.now();
+    this._dragCurrentY = 0;
+    this._isDraggingSheet = true;
+    sheetEl.style.transition = 'none';
+    if (this._dragHandleEl) this._dragHandleEl.style.transition = 'none';
   }
 
-  _onSheetPointerMove(event) {
-    if (!this.sheetDragging) return;
-    const dy = event.clientY - this._sheetStartY;
-    if (dy > 0) {
-      this.sheetDragY = dy;
-    } else {
-      this.sheetDragY = dy * 0.16;
+  _onSheetTouchMove(event) {
+    if (!this._isDraggingSheet || !this._dragSheetEl) return;
+    const point = event.touches ? event.touches[0] : event;
+    const dy = point.clientY - this._dragStartY;
+    const dx = point.clientX - this._dragStartX;
+    if (dy <= 0 && Math.abs(dx) < 10) {
+      this._dragCurrentY = 0;
+      return;
+    }
+    if (dy > 0 && Math.abs(dy) > Math.abs(dx)) {
+      if (event.cancelable) event.preventDefault();
+      this._dragCurrentY = dy;
+      const tf = `translate3d(0, ${dy}px, 0)`;
+      this._dragSheetEl.style.transform = tf;
+      if (this._dragHandleEl) this._dragHandleEl.style.transform = tf;
     }
   }
 
-  _onSheetPointerUp(event) {
-    if (!this.sheetDragging) return;
-    const dy = event.clientY - this._sheetStartY;
-    const dx = event.clientX - this._sheetStartX;
-    this.sheetDragging = false;
+  _onSheetTouchEnd(event) {
+    if (!this._isDraggingSheet || !this._dragSheetEl) return;
+    const point = event.changedTouches ? event.changedTouches[0] : event;
+    const dy = point.clientY - this._dragStartY;
+    const dx = point.clientX - this._dragStartX;
+    const dt = Math.max(1, performance.now() - this._dragStartTime);
+    const velocity = dy / dt;
 
-    if (dy > 80) {
+    const sheetEl = this._dragSheetEl;
+    const handleEl = this._dragHandleEl;
+    this._isDraggingSheet = false;
+
+    // Быстрый свайп вниз или перетаскивание > 76px — плавно закрываем
+    if (dy > 76 || (dy > 32 && velocity > 0.45)) {
       this._closeSheet();
       return;
     }
 
-    // В «Намекнуть» свайп вправо мягко возвращает на предыдущий шаг
-    if (this.activeSheet === 'hint' && this.hintStep > 0 && this.hintStep < 4 && dx > 72 && Math.abs(dy) < 55) {
-      this.sheetDragY = 0;
+    // В «Намекнуть» свайп вправо возвращает на предыдущий шаг
+    if (this.activeSheet === 'hint' && this.hintStep > 0 && this.hintStep < 4 && dx > 68 && Math.abs(dy) < 55) {
+      sheetEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+      sheetEl.style.transform = 'translate3d(0, 0, 0)';
       triggerStepHaptic();
       this.hintStep -= 1;
       return;
     }
 
-    this.sheetDragY = 0;
+    // Плавный пружинный возврат на место
+    sheetEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+    sheetEl.style.transform = 'translate3d(0, 0, 0)';
+    if (handleEl) {
+      handleEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+      handleEl.style.transform = 'translate3d(0, 0, 0)';
+    }
   }
 
   _showToast(message) {
@@ -484,12 +462,14 @@ export class IstinaHome extends LitElement {
     this._shiftHintCard(event.deltaY > 0 ? 1 : -1);
   }
 
-  _onHintStackPointerDown(event) {
-    this._deckStartY = event.clientY;
+  _onHintStackTouchStart(event) {
+    const point = event.touches ? event.touches[0] : event;
+    this._deckStartY = point.clientY;
   }
 
-  _onHintStackPointerUp(event) {
-    const dy = event.clientY - this._deckStartY;
+  _onHintStackTouchEnd(event) {
+    const point = event.changedTouches ? event.changedTouches[0] : event;
+    const dy = point.clientY - this._deckStartY;
     if (Math.abs(dy) > 26) {
       this._shiftHintCard(dy < 0 ? 1 : -1);
     }
@@ -515,11 +495,6 @@ export class IstinaHome extends LitElement {
     }
     triggerStepHaptic();
     this.hintStep = 4;
-  }
-
-  _sheetDragStyle() {
-    if (!this.sheetDragging && this.sheetDragY === 0) return '';
-    return `transform: translate3d(0, ${this.sheetDragY}px, 0); transition: ${this.sheetDragging ? 'none' : 'transform 420ms var(--ease-spring)'};`;
   }
 
   _renderAddressBlock() {
@@ -587,16 +562,17 @@ export class IstinaHome extends LitElement {
                 </div>
               </div>
             `
-          : html`<div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>`}
+          : html`<div class="sheet-handle-outer" @click=${this._closeSheet}></div>`}
 
         <div
           class="home-bottom-sheet"
-          style=${this._sheetDragStyle()}
           @click=${(e) => e.stopPropagation()}
-          @pointerdown=${this._onSheetPointerDown}
-          @pointermove=${this._onSheetPointerMove}
-          @pointerup=${this._onSheetPointerUp}
-          @pointercancel=${this._onSheetPointerUp}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card">
             <div class="carousel-title">${visit.title}</div>
@@ -631,15 +607,16 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
           class="home-bottom-sheet"
-          style=${this._sheetDragStyle()}
           @click=${(e) => e.stopPropagation()}
-          @pointerdown=${this._onSheetPointerDown}
-          @pointermove=${this._onSheetPointerMove}
-          @pointerup=${this._onSheetPointerUp}
-          @pointercancel=${this._onSheetPointerUp}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card sheet-sub-card">
             <div class="carousel-title">${sub.title}</div>
@@ -685,15 +662,16 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
           class="home-bottom-sheet"
-          style=${this._sheetDragStyle()}
           @click=${(e) => e.stopPropagation()}
-          @pointerdown=${this._onSheetPointerDown}
-          @pointermove=${this._onSheetPointerMove}
-          @pointerup=${this._onSheetPointerUp}
-          @pointercancel=${this._onSheetPointerUp}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card loyalty-card-box">
             <div class="carousel-title">карта лояльности</div>
@@ -774,15 +752,16 @@ export class IstinaHome extends LitElement {
   _renderHistorySheet(data) {
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
           class="home-bottom-sheet"
-          style=${this._sheetDragStyle()}
           @click=${(e) => e.stopPropagation()}
-          @pointerdown=${this._onSheetPointerDown}
-          @pointermove=${this._onSheetPointerMove}
-          @pointerup=${this._onSheetPointerUp}
-          @pointercancel=${this._onSheetPointerUp}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card">
             <div class="carousel-title">история посещения</div>
@@ -817,11 +796,12 @@ export class IstinaHome extends LitElement {
     return html`
       <div
         class="hint-overlay-screen ${this.closingSheet ? 'is-closing' : ''}"
-        style=${this._sheetDragStyle()}
-        @pointerdown=${this._onSheetPointerDown}
-        @pointermove=${this._onSheetPointerMove}
-        @pointerup=${this._onSheetPointerUp}
-        @pointercancel=${this._onSheetPointerUp}
+        @touchstart=${this._onSheetTouchStart}
+        @touchmove=${this._onSheetTouchMove}
+        @touchend=${this._onSheetTouchEnd}
+        @pointerdown=${this._onSheetTouchStart}
+        @pointermove=${this._onSheetTouchMove}
+        @pointerup=${this._onSheetTouchEnd}
       >
         <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
 
@@ -834,9 +814,7 @@ export class IstinaHome extends LitElement {
                     вы можете выбрать желаемую услугу, а мы деликатно подскажем об этом человеку
                   </p>
                 </div>
-                <div class="hint-spatial-stage">
-                  <canvas class="hint-spatial-canvas"></canvas>
-                </div>
+                <div class="hint-canvas-placeholder" aria-hidden="true"></div>
                 <div class="hint-actions">
                   <button
                     type="button"
@@ -863,8 +841,10 @@ export class IstinaHome extends LitElement {
                 <div
                   class="hint-deck-area"
                   @wheel=${this._onHintStackWheel}
-                  @pointerdown=${this._onHintStackPointerDown}
-                  @pointerup=${this._onHintStackPointerUp}
+                  @touchstart=${this._onHintStackTouchStart}
+                  @touchend=${this._onHintStackTouchEnd}
+                  @pointerdown=${this._onHintStackTouchStart}
+                  @pointerup=${this._onHintStackTouchEnd}
                 >
                   <div class="hint-deck-stack">
                     ${HINT_SERVICES.map((svc, idx) => {
@@ -916,11 +896,10 @@ export class IstinaHome extends LitElement {
                 </div>
 
                 <div class="hint-input-center">
-                  <div class="name-input-card">
-                    <label class="name-input-label" for="hint-name-input">имя</label>
+                  <label class="name-field-wrap">
+                    <span class="name-field-label">имя</span>
                     <input
-                      id="hint-name-input"
-                      class="name-input"
+                      class="name-field-input"
                       type="text"
                       autocomplete="off"
                       .value=${this.hintRecipientName}
@@ -928,7 +907,7 @@ export class IstinaHome extends LitElement {
                         this.hintRecipientName = e.target.value;
                       }}
                     />
-                  </div>
+                  </label>
                 </div>
 
                 <div class="hint-actions">
@@ -966,11 +945,10 @@ export class IstinaHome extends LitElement {
                 </div>
 
                 <div class="hint-input-center">
-                  <div class="name-input-card ${this.hintPhoneShake ? 'is-shaking' : ''}">
-                    <label class="name-input-label" for="hint-phone-input">номер телефона</label>
+                  <label class="name-field-wrap ${this.hintPhoneShake ? 'is-shake' : ''}">
+                    <span class="name-field-label">номер телефона</span>
                     <input
-                      id="hint-phone-input"
-                      class="name-input"
+                      class="name-field-input"
                       type="tel"
                       inputmode="tel"
                       autocomplete="tel"
@@ -981,7 +959,7 @@ export class IstinaHome extends LitElement {
                         if (e.key === 'Enter') this._submitHintPhone();
                       }}
                     />
-                  </div>
+                  </label>
                 </div>
 
                 <div class="hint-actions">
@@ -1055,22 +1033,13 @@ export class IstinaHome extends LitElement {
       certificateKind: currentSlide?.certificateKind,
     });
     const initial = getProfileInitial(this.guestName);
-    const trackStyle = `transform: translate3d(calc(${-safeSlideIdx * 100}% + ${this.carouselDragX}px), 0, 0); transition: ${
-      this.carouselDragging ? 'none' : 'transform 620ms var(--ease-organic)'
-    };`;
 
     return html`
       <section class="home-sheet" aria-label="главная страница истины">
         <div class="home-scroll">
           ${this.activeTab === 'home'
             ? html`
-                <div
-                  class="home-carousel-card"
-                  @pointerdown=${this._onCarouselPointerDown}
-                  @pointermove=${this._onCarouselPointerMove}
-                  @pointerup=${this._onCarouselPointerUp}
-                  @pointercancel=${this._onCarouselPointerUp}
-                >
+                <div class="home-carousel-card">
                   <div class="carousel-dots" role="tablist" aria-label="карточки главной">
                     ${slides.map(
                       (s, idx) => html`
@@ -1078,7 +1047,7 @@ export class IstinaHome extends LitElement {
                           type="button"
                           class="carousel-dot ${idx === safeSlideIdx ? 'is-active' : ''}"
                           aria-label=${s.title}
-                          @click=${() => this._selectSlide(idx)}
+                          @click=${() => this._scrollCarouselTo(idx)}
                         >
                           ${idx === safeSlideIdx
                             ? html`<span class="carousel-dot-fill" data-cycle=${this.slideCycleKey}></span>`
@@ -1088,17 +1057,15 @@ export class IstinaHome extends LitElement {
                     )}
                   </div>
 
-                  <div class="carousel-viewport">
-                    <div class="carousel-track" style=${trackStyle}>
-                      ${slides.map(
-                        (s, idx) => html`
-                          <div class="carousel-slide ${idx === safeSlideIdx ? 'is-current' : ''}">
-                            <div class="carousel-title">${s.title}</div>
-                            <div class="carousel-subtitle">${s.subtitle}</div>
-                          </div>
-                        `,
-                      )}
-                    </div>
+                  <div class="carousel-scroller" @scroll=${this._onCarouselScroll}>
+                    ${slides.map(
+                      (s, idx) => html`
+                        <div class="carousel-slide ${idx === safeSlideIdx ? 'is-current' : ''}">
+                          <div class="carousel-title">${s.title}</div>
+                          <div class="carousel-subtitle">${s.subtitle}</div>
+                        </div>
+                      `,
+                    )}
                   </div>
                 </div>
 
@@ -1164,7 +1131,7 @@ export class IstinaHome extends LitElement {
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
 
-      <!-- Нижний мягкий блюр и таббар строго по Figma 43:102 (left:15px, right:15px, bottom:19px) -->
+      <!-- Нижний мягкий блюр и таббар строго по Figma 43:102 (без обводки, скролл внутри) -->
       <div class="home-bottom-fade" aria-hidden="true"></div>
       <nav class="home-nav-wrap" aria-label="разделы приложения">
         <div class="home-nav-pill">

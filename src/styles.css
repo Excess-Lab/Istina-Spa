@@ -834,7 +834,7 @@ istina-home {
   display: none;
 }
 
-/* Верхняя авто-карусель (43:122: 380x199, radius 43px, плавный 1:1 свайп-трек) */
+/* Верхняя авто-карусель (43:122): нативный scroll-snap 60/120Hz без лагов */
 .home-carousel-card {
   position: relative;
   min-height: 199px;
@@ -846,42 +846,31 @@ istina-home {
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
-  touch-action: pan-y;
-  cursor: grab;
 }
 
-.home-carousel-card:active {
-  cursor: grabbing;
-}
-
-.carousel-viewport {
-  width: 100%;
-  overflow: hidden;
-}
-
-.carousel-track {
+.carousel-scroller {
   display: flex;
   width: 100%;
-  will-change: transform;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.carousel-scroller::-webkit-scrollbar {
+  display: none;
 }
 
 .carousel-slide {
   flex: 0 0 100%;
   min-width: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
   padding: 0 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  opacity: 0.45;
-  transform: scale(0.97);
-  transition:
-    opacity 520ms var(--ease-soft),
-    transform 560ms var(--ease-organic);
-}
-
-.carousel-slide.is-current {
-  opacity: 1;
-  transform: scale(1);
 }
 
 .carousel-dots {
@@ -1133,7 +1122,6 @@ istina-home {
   display: flex;
   align-items: center;
   padding: 3px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.035);
 }
 
 .home-nav-scroll {
@@ -1143,6 +1131,9 @@ istina-home {
   width: 100%;
   height: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
   padding-right: 28px;
 }
@@ -1273,9 +1264,10 @@ istina-home {
   position: relative;
   z-index: 2;
   margin: 0 15px;
-  height: 53%;
-  max-height: 56%;
+  height: auto;
+  max-height: calc(100% - var(--sheet-expanded-y));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
   scrollbar-width: none;
@@ -1842,21 +1834,11 @@ istina-home {
   gap: 10px;
 }
 
-/* 60 FPS процедурная 3D Canvas-сцена для «Намекнуть» */
-.hint-spatial-stage {
-  position: relative;
-  width: calc(100% + 56px);
-  margin: 0 -28px;
+/* Пустая область вводного экрана «Намекнуть» под будущую Lottie-анимацию (44:1497) */
+.hint-canvas-placeholder {
   flex: 1;
-  min-height: 310px;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.hint-spatial-canvas {
-  display: block;
   width: 100%;
-  height: 100%;
+  min-height: 220px;
 }
 
 .hint-ambient-glow {
