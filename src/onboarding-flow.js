@@ -505,7 +505,7 @@ export class IstinaApp extends LitElement {
         <div class="hero-media">
           <video
             class="hero-video"
-            src="/assets/hero-flower.mp4"
+            src="/assets/hero-flower.mp4?v=loop"
             autoplay
             muted
             loop
