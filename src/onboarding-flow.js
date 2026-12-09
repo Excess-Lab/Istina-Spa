@@ -27,6 +27,7 @@ export class IstinaApp extends LitElement {
     heightCm: { type: Number },
     weightKg: { type: Number },
     guestName: { type: String },
+    nameShake: { type: Boolean },
     hintNext: { type: Boolean },
     metricTick: { type: Boolean },
     authLoading: { type: Boolean },
@@ -40,6 +41,7 @@ export class IstinaApp extends LitElement {
     this.heightCm = DEFAULT_HEIGHT_CM;
     this.weightKg = DEFAULT_WEIGHT_KG;
     this.guestName = '';
+    this.nameShake = false;
     this.hintNext = false;
     this.metricTick = false;
     this.authLoading = false;
@@ -217,6 +219,23 @@ export class IstinaApp extends LitElement {
     this._holdInterval = null;
   }
 
+  _submitName() {
+    if (!this.guestName.trim()) {
+      triggerStepHaptic();
+      this.nameShake = false;
+      requestAnimationFrame(() => {
+        this.nameShake = true;
+        const input = this.querySelector('.name-field-input');
+        input?.focus();
+        setTimeout(() => {
+          this.nameShake = false;
+        }, 440);
+      });
+      return;
+    }
+    this._goToStage('farewell');
+  }
+
   _renderYandexButton() {
     return html`
       <button
@@ -378,7 +397,7 @@ export class IstinaApp extends LitElement {
       return html`
         <div class="stage-panel ${leaveClass}">
           <h1 class="stage-title question-title">как к вам обращаться?</h1>
-          <label class="name-field-wrap">
+          <label class="name-field-wrap ${this.nameShake ? 'is-shake' : ''}">
             <span class="name-field-label">имя</span>
             <input
               type="text"
@@ -389,7 +408,7 @@ export class IstinaApp extends LitElement {
                 this.guestName = e.target.value;
               }}
               @keydown=${(e) => {
-                if (e.key === 'Enter') this._goToStage('farewell');
+                if (e.key === 'Enter') this._submitName();
               }}
             />
           </label>
@@ -397,19 +416,9 @@ export class IstinaApp extends LitElement {
             <button
               type="button"
               class="btn-primary"
-              @click=${() => this._goToStage('farewell')}
+              @click=${this._submitName}
             >
               далее
-            </button>
-            <button
-              type="button"
-              class="btn-secondary"
-              @click=${() => {
-                this.guestName = '';
-                this._goToStage('farewell');
-              }}
-            >
-              пропустить
             </button>
           </div>
         </div>
@@ -470,18 +479,18 @@ export class IstinaApp extends LitElement {
             playsinline
           ></video>
           <div class="hero-tint"></div>
-          <div class="hero-blur-mid"></div>
-          <div class="hero-blur-deep"></div>
+          <div class="hero-blur"></div>
           <div class="hero-fade"></div>
         </div>
 
         <div class="brand-logo-wrap">
-          <img
-            class="brand-logo-img"
-            src="/assets/logo-istina.svg"
-            alt="Истина"
-            @animationiteration=${this._handleLogoIteration}
-          />
+          <div class="brand-logo-3d" @animationiteration=${this._handleLogoIteration}>
+            <img class="brand-logo-layer layer-back" src="/assets/logo-istina.svg" alt="" aria-hidden="true" />
+            <img class="brand-logo-layer layer-depth-3" src="/assets/logo-istina.svg" alt="" aria-hidden="true" />
+            <img class="brand-logo-layer layer-depth-2" src="/assets/logo-istina.svg" alt="" aria-hidden="true" />
+            <img class="brand-logo-layer layer-depth-1" src="/assets/logo-istina.svg" alt="" aria-hidden="true" />
+            <img class="brand-logo-layer layer-front" src="/assets/logo-istina.svg" alt="Истина" />
+          </div>
         </div>
 
         <section class="onboarding-sheet" aria-live="polite">
