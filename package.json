@@ -1,0 +1,10 @@
+{
+  "name": "istina-spa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:docs": "node --test tests/docs.test.mjs",
+    "test:unit": "node --test tests/*.test.mjs"
+  }
+}
