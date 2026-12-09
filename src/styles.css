@@ -90,17 +90,13 @@ istina-app {
   }
 }
 
-/* Верхний слой с двумя синхронными видео (чёткое + размытое по маске) и слоями Figma (27:22, 27:25, 27:31) */
+/* Верхний слой с двумя синхронными видео: всегда height: 100%, чтобы никогда не было видимой границы снизу */
 .hero-media {
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 72.18%;
-  overflow: hidden;
-  transition: height 1100ms var(--ease-organic), opacity 850ms var(--ease-soft);
-}
-
-.istina-viewport[data-stage='loading'] .hero-media {
+  inset: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
 }
 
 .hero-video {
@@ -126,19 +122,21 @@ istina-app {
   -webkit-mask-image: linear-gradient(
     180deg,
     rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 44%,
-    rgba(0, 0, 0, 0.48) 68%,
-    #000000 92%
+    rgba(0, 0, 0, 0) 36%,
+    rgba(0, 0, 0, 0.5) 56%,
+    #000000 72%,
+    #000000 100%
   );
   mask-image: linear-gradient(
     180deg,
     rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 44%,
-    rgba(0, 0, 0, 0.48) 68%,
-    #000000 92%
+    rgba(0, 0, 0, 0) 36%,
+    rgba(0, 0, 0, 0.5) 56%,
+    #000000 72%,
+    #000000 100%
   );
   opacity: 1;
-  transition: opacity 850ms var(--ease-soft);
+  transition: opacity 950ms var(--ease-soft);
 }
 
 .hero-video-blur-wrap .hero-video {
@@ -159,25 +157,26 @@ istina-app {
   pointer-events: none;
 }
 
-/* Плавное растворение нижней кромки размытого видео прямо в фон (27:25) */
+/* Плавное растворение нижней части видео в белый фон (27:25) — без видимой границы в любой момент перехода */
 .hero-fade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 48%,
-    rgba(249, 249, 249, 0.48) 72%,
-    rgba(249, 249, 249, 0.94) 92%,
+    rgba(255, 255, 255, 0) 38%,
+    rgba(249, 249, 249, 0.55) 58%,
+    rgba(255, 255, 255, 0.96) 72%,
+    var(--bg-page) 80%,
     var(--bg-page) 100%
   );
   pointer-events: none;
   opacity: 1;
-  transition: opacity 850ms var(--ease-soft);
+  transition: opacity 950ms var(--ease-soft);
 }
 
 .istina-viewport[data-stage='loading'] .hero-fade {
-  opacity: 0.1;
+  opacity: 0;
 }
 
 /* Логотип «ИСтИНа» (33:470): медленно вырисовывается по контуру, затем волной слева направо заполняется белым и плавно улетает вверх */

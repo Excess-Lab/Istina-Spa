@@ -6,7 +6,7 @@
   loading -> login (22:40) -> intro (33:375) -> height (29:48) ->
   weight (30:173) -> name (33:397) -> farewell (30:229).
 */
-import { LitElement, html, nothing } from 'lit';
+import { LitElement, html, svg, nothing } from 'lit';
 import {
   DEFAULT_HEIGHT_CM,
   DEFAULT_WEIGHT_KG,
@@ -541,12 +541,12 @@ export class IstinaApp extends LitElement {
                 <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
               </linearGradient>
               <clipPath id="istina-glyphs-clip">
-                ${LOGO_GLYPHS.map((g) => html`<path d=${g.d} />`)}
+                ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} />`)}
               </clipPath>
             </defs>
 
             ${LOGO_GLYPHS.map(
-              (g) => html`
+              (g) => svg`
                 <path
                   class="logo-stroke-glyph"
                   style=${`--draw-delay: ${g.delay}`}
@@ -557,7 +557,7 @@ export class IstinaApp extends LitElement {
             )}
 
             <g class="logo-fill-group" mask="url(#istina-wave-mask)">
-              ${LOGO_GLYPHS.map((g) => html`<path d=${g.d} fill="#ffffff" />`)}
+              ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="#ffffff" />`)}
             </g>
 
             <g clip-path="url(#istina-glyphs-clip)">
