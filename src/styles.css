@@ -204,7 +204,7 @@ istina-app {
   position: absolute;
   left: 50%;
   top: var(--logo-top);
-  z-index: 20;
+  z-index: 40;
   width: 106.7px;
   height: 21px;
   transform: translate3d(-50%, 0, 0) scale(1);
@@ -1130,14 +1130,14 @@ istina-home {
   transform: scale(0.94);
 }
 
-/* Шторки деталей (42:819, 42:1269, 44:1646) */
+/* Шторки деталей (42:819, 42:1269, 44:1646): строго нижняя половина, палочка-ручка снаружи сверху */
 .home-sheet-backdrop {
   position: absolute;
   inset: 0;
   z-index: 30;
-  background: rgba(249, 249, 249, 0.36);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(249, 249, 249, 0.18);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -1153,16 +1153,32 @@ istina-home {
   }
 }
 
+.sheet-handle-outer {
+  position: relative;
+  z-index: 3;
+  width: 18px;
+  height: 5px;
+  border-radius: 29px;
+  background: rgba(0, 0, 0, 0.14);
+  margin: 0 auto 10px;
+  flex-shrink: 0;
+  cursor: pointer;
+  animation: sheet-rise-up 460ms var(--ease-spring) both;
+}
+
 .home-bottom-sheet {
   position: relative;
+  z-index: 2;
   margin: 0 15px;
-  max-height: 72%;
+  height: 53%;
+  max-height: 56%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   background: var(--sheet-bg);
   border-radius: 50px 50px 0 0;
   corner-shape: squircle;
-  padding: 18px 15px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding: 10px 10px calc(env(safe-area-inset-bottom, 0px) + 24px);
   animation: sheet-rise-up 460ms var(--ease-spring) both;
 }
 
@@ -1344,12 +1360,13 @@ istina-home {
   cursor: pointer;
 }
 
-/* Карточка «познакомиться с мастером» (44:1382) */
+/* Карточка «познакомиться с мастером» (44:1382): слегка уходит за верхний край шторки */
 .master-spotlight-card {
   position: relative;
+  z-index: 1;
   width: 244px;
-  height: 312px;
-  margin: auto auto 18px;
+  height: 318px;
+  margin: auto auto -28px;
   border-radius: 34px;
   corner-shape: squircle;
   overflow: hidden;
@@ -1358,7 +1375,7 @@ istina-home {
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 18px 24px;
+  padding: 16px 18px 44px;
   animation: master-pop-in 520ms var(--ease-spring) both;
 }
 
@@ -1480,13 +1497,13 @@ istina-home {
 }
 
 .loyalty-barcode-box {
-  margin-top: 14px;
-  padding: 14px 16px 10px;
-  border-radius: 16px;
-  background: #ececec;
+  margin-top: 12px;
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+  background: #f9f9f9;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .loyalty-barcode-bars {

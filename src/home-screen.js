@@ -434,9 +434,9 @@ export class IstinaHome extends LitElement {
             `
           : nothing}
 
-        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
-          <div class="sheet-handle" @click=${this._closeSheet}></div>
+        ${this.masterCardOpen ? nothing : html`<div class="sheet-handle-outer" @click=${this._closeSheet}></div>`}
 
+        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
           <div class="sheet-white-card">
             <div class="carousel-title">${visit.title}</div>
             <div class="carousel-subtitle">${visit.subtitle}</div>
@@ -469,9 +469,8 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="home-sheet-backdrop" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
-          <div class="sheet-handle" @click=${this._closeSheet}></div>
-
           <div class="sheet-white-card sheet-sub-card">
             <div class="carousel-title">${sub.title}</div>
             <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
@@ -517,9 +516,8 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="home-sheet-backdrop" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
-          <div class="sheet-handle" @click=${this._closeSheet}></div>
-
           <div class="sheet-white-card loyalty-card-box ${canGenerateCode ? 'is-expanded' : 'is-compact'}">
             <div class="carousel-title">карта лояльности</div>
             <div class="carousel-subtitle">
@@ -598,8 +596,8 @@ export class IstinaHome extends LitElement {
   _renderHistorySheet(data) {
     return html`
       <div class="home-sheet-backdrop" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
-          <div class="sheet-handle" @click=${this._closeSheet}></div>
           <div class="sheet-white-card">
             <div class="carousel-title">история посещения</div>
             ${data.history.length
