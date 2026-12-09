@@ -834,18 +834,54 @@ istina-home {
   display: none;
 }
 
-/* Верхняя авто-карусель (43:122: 380x199, radius 43px) */
+/* Верхняя авто-карусель (43:122: 380x199, radius 43px, плавный 1:1 свайп-трек) */
 .home-carousel-card {
   position: relative;
   min-height: 199px;
   background: var(--white);
   border-radius: 43px;
   corner-shape: squircle;
-  padding: 34px 24px 22px;
+  padding: 34px 0 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  cursor: pointer;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.home-carousel-card:active {
+  cursor: grabbing;
+}
+
+.carousel-viewport {
+  width: 100%;
+  overflow: hidden;
+}
+
+.carousel-track {
+  display: flex;
+  width: 100%;
+  will-change: transform;
+}
+
+.carousel-slide {
+  flex: 0 0 100%;
+  min-width: 100%;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.45;
+  transform: scale(0.97);
+  transition:
+    opacity 520ms var(--ease-soft),
+    transform 560ms var(--ease-organic);
+}
+
+.carousel-slide.is-current {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .carousel-dots {
@@ -927,11 +963,46 @@ istina-home {
   word-break: break-word;
 }
 
-/* Кнопки под каруселью (43:129: gap 10px, radius 21px) */
+/* Кнопки под каруселью: плавное перетекание между 2 кнопками и 1 широкой кнопкой */
 .home-action-row {
   display: flex;
-  gap: 10px;
+  align-items: stretch;
+  gap: 0;
   margin-top: 10px;
+}
+
+.home-action-primary {
+  flex: 1 1 0;
+  min-width: 0;
+  transition:
+    flex 480ms var(--ease-organic),
+    transform 200ms var(--ease-spring);
+}
+
+.home-action-details-slot {
+  display: flex;
+  flex: 0 0 0;
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: scale(0.94);
+  transition:
+    flex 520ms var(--ease-organic),
+    max-width 520ms var(--ease-organic),
+    margin-left 520ms var(--ease-organic),
+    opacity 380ms var(--ease-soft),
+    transform 460ms var(--ease-organic);
+}
+
+.home-action-details-slot.is-visible {
+  flex: 1 1 0;
+  max-width: 50%;
+  margin-left: 10px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
 }
 
 .home-cta-btn {
@@ -1019,33 +1090,36 @@ istina-home {
   color: rgba(0, 0, 0, 0.48);
 }
 
-/* Нижний таббар и круглый профиль с инициалом (43:102) */
+/* Нижний таббар и круглый профиль строго по Figma 43:102 (left:15px, right:15px, bottom:19px) */
 .home-bottom-fade {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 108px;
+  height: 136px;
   pointer-events: none;
+  backdrop-filter: blur(4.55px);
+  -webkit-backdrop-filter: blur(4.55px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
   background: linear-gradient(
     to bottom,
-    rgba(249, 249, 249, 0) 0%,
-    rgba(249, 249, 249, 0.86) 56%,
-    rgba(249, 249, 249, 0.98) 100%
+    rgba(255, 255, 255, 0) 18%,
+    rgba(249, 249, 249, 0.72) 70%,
+    rgba(249, 249, 249, 0.94) 100%
   );
-  z-index: 4;
+  z-index: 16;
 }
 
 .home-nav-wrap {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
-  z-index: 6;
+  left: 15px;
+  right: 15px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 19px);
+  z-index: 18;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px;
+  gap: 5px;
 }
 
 .home-nav-pill {
@@ -1059,6 +1133,7 @@ istina-home {
   display: flex;
   align-items: center;
   padding: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.035);
 }
 
 .home-nav-scroll {
@@ -1069,7 +1144,7 @@ istina-home {
   height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-right: 26px;
+  padding-right: 28px;
 }
 
 .home-nav-scroll::-webkit-scrollbar {
@@ -1080,7 +1155,7 @@ istina-home {
   border: none;
   background: transparent;
   height: 38px;
-  padding: 6px 15px;
+  padding: 6px 16px;
   border-radius: 52px;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1090,8 +1165,13 @@ istina-home {
   flex-shrink: 0;
   cursor: pointer;
   transition:
-    background 260ms var(--ease-spring),
-    opacity 220ms var(--ease-soft);
+    background 320ms var(--ease-organic),
+    opacity 260ms var(--ease-soft),
+    transform 180ms var(--ease-spring);
+}
+
+.home-nav-tab:active {
+  transform: scale(0.96);
 }
 
 .home-nav-tab.is-active {
@@ -1104,9 +1184,9 @@ istina-home {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 44px;
+  width: 58px;
   pointer-events: none;
-  background: linear-gradient(to right, rgba(249, 249, 249, 0), var(--sheet-bg) 82%);
+  background: linear-gradient(to right, rgba(249, 249, 249, 0) 0%, var(--sheet-bg) 82%);
 }
 
 .home-profile-btn {
@@ -1130,7 +1210,7 @@ istina-home {
   transform: scale(0.94);
 }
 
-/* Шторки деталей (42:819, 42:1269, 44:1646): строго нижняя половина, палочка-ручка снаружи сверху */
+/* Шторки деталей (42:819, 42:1269, 44:1646): плавное открытие И закрытие + свайп вниз */
 .home-sheet-backdrop {
   position: absolute;
   inset: 0;
@@ -1141,7 +1221,21 @@ istina-home {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  animation: backdrop-fade-in 320ms var(--ease-soft) both;
+  animation: backdrop-fade-in 420ms var(--ease-organic) both;
+}
+
+.home-sheet-backdrop.is-closing {
+  pointer-events: none;
+  animation: backdrop-fade-out 380ms var(--ease-organic) forwards;
+}
+
+.home-sheet-backdrop.is-closing .home-bottom-sheet,
+.home-sheet-backdrop.is-closing .sheet-handle-outer {
+  animation: sheet-drop-down 380ms var(--ease-organic) forwards;
+}
+
+.home-sheet-backdrop.is-closing .master-spotlight-card {
+  animation: master-pop-out 320ms var(--ease-organic) forwards;
 }
 
 @keyframes backdrop-fade-in {
@@ -1150,6 +1244,15 @@ istina-home {
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes backdrop-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -1163,7 +1266,7 @@ istina-home {
   margin: 0 auto 10px;
   flex-shrink: 0;
   cursor: pointer;
-  animation: sheet-rise-up 460ms var(--ease-spring) both;
+  animation: sheet-rise-up 520ms var(--ease-organic) both;
 }
 
 .home-bottom-sheet {
@@ -1174,12 +1277,14 @@ istina-home {
   max-height: 56%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: none;
   background: var(--sheet-bg);
   border-radius: 50px 50px 0 0;
   corner-shape: squircle;
   padding: 10px 10px calc(env(safe-area-inset-bottom, 0px) + 24px);
-  animation: sheet-rise-up 460ms var(--ease-spring) both;
+  animation: sheet-rise-up 520ms var(--ease-organic) both;
+  will-change: transform, opacity;
 }
 
 .home-bottom-sheet::-webkit-scrollbar {
@@ -1188,12 +1293,23 @@ istina-home {
 
 @keyframes sheet-rise-up {
   from {
-    transform: translate3d(0, 72px, 0);
-    opacity: 0.4;
+    transform: translate3d(0, 100%, 0);
+    opacity: 0.2;
   }
   to {
     transform: translate3d(0, 0, 0);
     opacity: 1;
+  }
+}
+
+@keyframes sheet-drop-down {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+    opacity: 0;
   }
 }
 
@@ -1379,14 +1495,29 @@ istina-home {
   animation: master-pop-in 520ms var(--ease-spring) both;
 }
 
+.master-spotlight-card.is-closing {
+  animation: master-pop-out 320ms var(--ease-organic) forwards;
+}
+
 @keyframes master-pop-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 34px, 0) scale(0.9);
+    transform: translate3d(0, 44px, 0) scale(0.88);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes master-pop-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 40px, 0) scale(0.9);
   }
 }
 
@@ -1530,25 +1661,20 @@ istina-home {
   text-align: center;
 }
 
-.loyalty-code-collapsible {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  margin-top: 0;
-  transition:
-    grid-template-rows 420ms var(--ease-spring),
-    opacity 300ms var(--ease-soft),
-    margin-top 420ms var(--ease-spring);
-}
-
-.loyalty-code-collapsible.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
+.loyalty-action-area {
   margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.loyalty-code-inner {
-  overflow: hidden;
+.loyalty-notice {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.45;
+  color: rgba(81, 51, 46, 0.72);
+  text-align: center;
+  animation: slide-copy-in 320ms var(--ease-spring) both;
 }
 
 .loyalty-code-display {
@@ -1664,7 +1790,14 @@ istina-home {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: sheet-rise-up 460ms var(--ease-spring) both;
+  touch-action: pan-y;
+  animation: sheet-rise-up 520ms var(--ease-organic) both;
+  will-change: transform, opacity;
+}
+
+.hint-overlay-screen.is-closing {
+  pointer-events: none;
+  animation: sheet-drop-down 380ms var(--ease-organic) forwards;
 }
 
 .hint-step-wrap {
@@ -1709,16 +1842,21 @@ istina-home {
   gap: 10px;
 }
 
-/* Плотная пространственная 3D-анимация (вайб референса 10 слайд.mp4: крупные глянцевые объекты из-за краёв фрейма) */
+/* 60 FPS процедурная 3D Canvas-сцена для «Намекнуть» */
 .hint-spatial-stage {
   position: relative;
   width: calc(100% + 56px);
   margin: 0 -28px;
   flex: 1;
   min-height: 310px;
-  perspective: 900px;
+  overflow: hidden;
   pointer-events: none;
-  overflow: visible;
+}
+
+.hint-spatial-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .hint-ambient-glow {

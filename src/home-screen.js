@@ -1,15 +1,16 @@
 /*
   Компонент Главной страницы Istina-Spa (Lit + JS, светлый DOM).
 
-  Реализует макеты Figma gvjsIjDGC1p43PxlMiMYVB:
-  - Главная (43:83): 5-секундная авто-карусель (посещение / абонемент / сертификат),
-    кнопки записаться/детали, блок «намекнуть», быстрые карточки «карта лояльности»
-    и «история посещения», нижний текстовый таббар и круглый профиль с инициалом.
-  - Детали посещения (42:819) и карточка мастера (44:1382).
-  - Детали абонемента (42:1269) с уникальными рукописными штрихами зачёркивания.
-  - Карта лояльности (44:1646) со штрихкодом и динамическим сжатием без окна визита.
-  - Флоу «Намекнуть» (44:1497 -> 44:1535 -> 44:1578 -> 44:1612 -> финал) с
-    пространственной анимацией парящих СПА-подарков.
+  Реализует макеты Figma gvjsIjDGC1p43PxlMiMYVB с Apple-плавностью и свайпами:
+  - Главная (43:83): плавная 5-секундная авто-карусель со свайпом 1:1,
+    плавно морфящиеся кнопки записаться/детали, блок «намекнуть», быстрые карточки,
+    точное нижнее меню (left:15px, right:15px) и коричневый профиль с инициалом.
+  - Плавное открытие/закрытие всех шторок (свайп вниз 1:1 для закрытия).
+  - Карта лояльности (44:1646): кнопка «сформировать код» видна всегда, с честным
+    статусом вне окна визита.
+  - Флоу «Намекнуть» (44:1497 -> 44:1612 -> финал): процедурная 3D Canvas-сцена
+    (60 FPS, параллакс, одноразовый пространственный вылет), веерная стопка услуг
+    со свайпами, свайп назад между шагами.
 */
 import { LitElement, html, svg, nothing } from 'lit';
 import {
@@ -25,6 +26,7 @@ import {
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
 } from './core/home-state.js';
+import { mountHintSpatialCanvas } from './core/hint-spatial-canvas.js';
 import { triggerStepHaptic } from './core/haptics.js';
 
 const TABS = Object.freeze([
@@ -53,13 +55,20 @@ export class IstinaHome extends LitElement {
     activeTab: { type: String },
     activeSlide: { type: Number },
     slideCycleKey: { type: Number },
+    carouselDragX: { type: Number },
+    carouselDragging: { type: Boolean },
     activeSheet: { type: String },
+    closingSheet: { type: Boolean },
+    sheetDragY: { type: Number },
+    sheetDragging: { type: Boolean },
     masterCardOpen: { type: Boolean },
+    masterCardClosing: { type: Boolean },
     previewHasVisit: { type: Boolean },
     previewLoyaltyWindow: { type: Boolean },
     previewCertificateKind: { type: String },
     loyaltyCode: { type: String },
     loyaltySecondsLeft: { type: Number },
+    loyaltyNotice: { type: String },
     addressCopied: { type: Boolean },
     hintStep: { type: Number },
     hintServiceIndex: { type: Number },
@@ -76,13 +85,20 @@ export class IstinaHome extends LitElement {
     this.activeTab = 'home';
     this.activeSlide = 0;
     this.slideCycleKey = 0;
+    this.carouselDragX = 0;
+    this.carouselDragging = false;
     this.activeSheet = '';
+    this.closingSheet = false;
+    this.sheetDragY = 0;
+    this.sheetDragging = false;
     this.masterCardOpen = false;
+    this.masterCardClosing = false;
     this.previewHasVisit = true;
     this.previewLoyaltyWindow = true;
     this.previewCertificateKind = 'deposit';
     this.loyaltyCode = '';
     this.loyaltySecondsLeft = 0;
+    this.loyaltyNotice = '';
     this.addressCopied = false;
     this.hintStep = 0;
     this.hintServiceIndex = 2;
@@ -95,8 +111,17 @@ export class IstinaHome extends LitElement {
     this._carouselTimer = null;
     this._loyaltyTimer = null;
     this._toastTimer = null;
-    this._touchStartX = 0;
-    this._touchStartY = 0;
+    this._closeTimer = null;
+    this._masterCloseTimer = null;
+    this._unmountHintCanvas = null;
+
+    this._carouselStartX = 0;
+    this._carouselStartY = 0;
+    this._carouselMoved = false;
+    this._sheetStartY = 0;
+    this._sheetStartX = 0;
+    this._deckStartY = 0;
+
     this._isLocalhost =
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
@@ -116,6 +141,34 @@ export class IstinaHome extends LitElement {
     clearInterval(this._carouselTimer);
     clearInterval(this._loyaltyTimer);
     clearTimeout(this._toastTimer);
+    clearTimeout(this._closeTimer);
+    clearTimeout(this._masterCloseTimer);
+    this._cleanupHintCanvas();
+  }
+
+  updated(changed) {
+    super.updated(changed);
+    if (changed.has('activeSheet') || changed.has('hintStep')) {
+      this._syncHintCanvas();
+    }
+  }
+
+  _cleanupHintCanvas() {
+    if (this._unmountHintCanvas) {
+      this._unmountHintCanvas();
+      this._unmountHintCanvas = null;
+    }
+  }
+
+  _syncHintCanvas() {
+    if (this.activeSheet === 'hint' && this.hintStep === 0) {
+      const canvas = this.querySelector('.hint-spatial-canvas');
+      if (canvas && !this._unmountHintCanvas) {
+        this._unmountHintCanvas = mountHintSpatialCanvas(canvas);
+      }
+    } else {
+      this._cleanupHintCanvas();
+    }
   }
 
   _getHomeData() {
@@ -132,7 +185,6 @@ export class IstinaHome extends LitElement {
       };
     }
 
-    // В локальном превью на 127.0.0.1 показываем состояния из Figma 43:83 / 42:819 / 42:1269 / 44:1646
     const now = Date.now();
     return {
       appointment: this.previewHasVisit
@@ -208,7 +260,7 @@ export class IstinaHome extends LitElement {
   _restartCarouselTimer() {
     clearInterval(this._carouselTimer);
     this._carouselTimer = setInterval(() => {
-      if (this.activeSheet || this.activeTab !== 'home') return;
+      if (this.activeSheet || this.activeTab !== 'home' || this.carouselDragging) return;
       const slides = this._getSlides(this._getHomeData());
       if (slides.length <= 1) return;
       this.activeSlide = (this.activeSlide + 1) % slides.length;
@@ -216,34 +268,60 @@ export class IstinaHome extends LitElement {
     }, CAROUSEL_INTERVAL_MS);
   }
 
-  _selectSlide(index) {
+  _selectSlide(index, withHaptic = true) {
     const slides = this._getSlides(this._getHomeData());
     if (!slides.length) return;
     this.activeSlide = ((index % slides.length) + slides.length) % slides.length;
     this.slideCycleKey += 1;
-    triggerStepHaptic();
+    if (withHaptic) triggerStepHaptic();
     this._restartCarouselTimer();
   }
 
-  _onCarouselTouchStart(event) {
-    const point = event.touches ? event.touches[0] : event;
-    this._touchStartX = point.clientX;
-    this._touchStartY = point.clientY;
+  // Плавный свайп карусели 1:1 за пальцем (поддерживает и мышь, и тач)
+  _onCarouselPointerDown(event) {
+    if (event.target.closest('.carousel-dots')) return;
+    this.carouselDragging = true;
+    this._carouselMoved = false;
+    this._carouselStartX = event.clientX;
+    this._carouselStartY = event.clientY;
+    this.carouselDragX = 0;
+    clearInterval(this._carouselTimer);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
-  _onCarouselTouchEnd(event) {
-    const point = event.changedTouches ? event.changedTouches[0] : event;
-    const dx = point.clientX - this._touchStartX;
-    const dy = point.clientY - this._touchStartY;
-    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+  _onCarouselPointerMove(event) {
+    if (!this.carouselDragging) return;
+    const dx = event.clientX - this._carouselStartX;
+    const dy = event.clientY - this._carouselStartY;
+    if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+      this._carouselMoved = true;
+      // Лёгкое резиновое сопротивление на краях
+      this.carouselDragX = dx * 0.85;
+    }
+  }
+
+  _onCarouselPointerUp(event) {
+    if (!this.carouselDragging) return;
+    const dx = event.clientX - this._carouselStartX;
+    this.carouselDragging = false;
+    this.carouselDragX = 0;
+    if (Math.abs(dx) > 42) {
       this._selectSlide(dx < 0 ? this.activeSlide + 1 : this.activeSlide - 1);
+    } else {
+      this._restartCarouselTimer();
     }
   }
 
   _openSheet(name) {
+    clearTimeout(this._closeTimer);
     triggerStepHaptic();
-    this.activeSheet = name;
+    this.closingSheet = false;
+    this.sheetDragY = 0;
+    this.sheetDragging = false;
     this.masterCardOpen = false;
+    this.masterCardClosing = false;
+    this.loyaltyNotice = '';
+    this.activeSheet = name;
     if (name === 'hint') {
       this.hintStep = 0;
       this.hintRecipientName = '';
@@ -253,9 +331,73 @@ export class IstinaHome extends LitElement {
   }
 
   _closeSheet() {
-    this.masterCardOpen = false;
-    this.activeSheet = '';
-    this._restartCarouselTimer();
+    if (!this.activeSheet || this.closingSheet) return;
+    this.closingSheet = true;
+    this.sheetDragging = false;
+    this.sheetDragY = 0;
+    clearTimeout(this._closeTimer);
+    this._closeTimer = setTimeout(() => {
+      this.activeSheet = '';
+      this.closingSheet = false;
+      this.masterCardOpen = false;
+      this.masterCardClosing = false;
+      this._cleanupHintCanvas();
+      this._restartCarouselTimer();
+    }, 390);
+  }
+
+  _closeMasterCard() {
+    if (!this.masterCardOpen || this.masterCardClosing) return;
+    this.masterCardClosing = true;
+    clearTimeout(this._masterCloseTimer);
+    this._masterCloseTimer = setTimeout(() => {
+      this.masterCardOpen = false;
+      this.masterCardClosing = false;
+    }, 320);
+  }
+
+  // Плавный свайп вниз для закрытия любой шторки (1:1 за пальцем)
+  _onSheetPointerDown(event) {
+    if (event.target.closest('input, button, .hint-deck-area')) return;
+    const sheetEl = event.currentTarget;
+    // Если шторка проскроллена вниз, даём сначала доскроллить до верха
+    if (sheetEl.scrollTop > 4) return;
+    this.sheetDragging = true;
+    this._sheetStartY = event.clientY;
+    this._sheetStartX = event.clientX;
+    this.sheetDragY = 0;
+  }
+
+  _onSheetPointerMove(event) {
+    if (!this.sheetDragging) return;
+    const dy = event.clientY - this._sheetStartY;
+    if (dy > 0) {
+      this.sheetDragY = dy;
+    } else {
+      this.sheetDragY = dy * 0.16;
+    }
+  }
+
+  _onSheetPointerUp(event) {
+    if (!this.sheetDragging) return;
+    const dy = event.clientY - this._sheetStartY;
+    const dx = event.clientX - this._sheetStartX;
+    this.sheetDragging = false;
+
+    if (dy > 80) {
+      this._closeSheet();
+      return;
+    }
+
+    // В «Намекнуть» свайп вправо мягко возвращает на предыдущий шаг
+    if (this.activeSheet === 'hint' && this.hintStep > 0 && this.hintStep < 4 && dx > 72 && Math.abs(dy) < 55) {
+      this.sheetDragY = 0;
+      triggerStepHaptic();
+      this.hintStep -= 1;
+      return;
+    }
+
+    this.sheetDragY = 0;
   }
 
   _showToast(message) {
@@ -301,8 +443,15 @@ export class IstinaHome extends LitElement {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
-  _handleGenerateLoyaltyCode() {
+  _handleGenerateLoyaltyCode(loyalty) {
     triggerStepHaptic();
+    const canGenerate = isLoyaltyCodeWindowOpen(loyalty.visitEndIso);
+    if (!canGenerate) {
+      this.loyaltyCode = '';
+      this.loyaltyNotice = 'код доступен за 15 минут до конца визита или сразу после процедуры';
+      return;
+    }
+    this.loyaltyNotice = '';
     this.loyaltyCode = generateOneTimeLoyaltyCode();
     this.loyaltySecondsLeft = 600;
     clearInterval(this._loyaltyTimer);
@@ -335,13 +484,13 @@ export class IstinaHome extends LitElement {
     this._shiftHintCard(event.deltaY > 0 ? 1 : -1);
   }
 
-  _onHintStackTouchStart(event) {
-    this._touchStartY = event.touches[0].clientY;
+  _onHintStackPointerDown(event) {
+    this._deckStartY = event.clientY;
   }
 
-  _onHintStackTouchEnd(event) {
-    const dy = event.changedTouches[0].clientY - this._touchStartY;
-    if (Math.abs(dy) > 28) {
+  _onHintStackPointerUp(event) {
+    const dy = event.clientY - this._deckStartY;
+    if (Math.abs(dy) > 26) {
       this._shiftHintCard(dy < 0 ? 1 : -1);
     }
   }
@@ -366,6 +515,11 @@ export class IstinaHome extends LitElement {
     }
     triggerStepHaptic();
     this.hintStep = 4;
+  }
+
+  _sheetDragStyle() {
+    if (!this.sheetDragging && this.sheetDragY === 0) return '';
+    return `transform: translate3d(0, ${this.sheetDragY}px, 0); transition: ${this.sheetDragging ? 'none' : 'transform 420ms var(--ease-spring)'};`;
   }
 
   _renderAddressBlock() {
@@ -404,10 +558,13 @@ export class IstinaHome extends LitElement {
     if (!visit) return nothing;
 
     return html`
-      <div class="home-sheet-backdrop" @click=${this._closeSheet}>
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
         ${this.masterCardOpen
           ? html`
-              <div class="master-spotlight-card" @click=${(e) => e.stopPropagation()}>
+              <div
+                class="master-spotlight-card ${this.masterCardClosing ? 'is-closing' : ''}"
+                @click=${(e) => e.stopPropagation()}
+              >
                 <video
                   class="master-spotlight-video"
                   src=${visit.masterVideoUrl || '/assets/hero-flower.mp4'}
@@ -420,9 +577,7 @@ export class IstinaHome extends LitElement {
                 <button
                   type="button"
                   class="master-spotlight-close"
-                  @click=${() => {
-                    this.masterCardOpen = false;
-                  }}
+                  @click=${this._closeMasterCard}
                 >
                   закрыть
                 </button>
@@ -432,11 +587,17 @@ export class IstinaHome extends LitElement {
                 </div>
               </div>
             `
-          : nothing}
+          : html`<div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>`}
 
-        ${this.masterCardOpen ? nothing : html`<div class="sheet-handle-outer" @click=${this._closeSheet}></div>`}
-
-        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
+        <div
+          class="home-bottom-sheet"
+          style=${this._sheetDragStyle()}
+          @click=${(e) => e.stopPropagation()}
+          @pointerdown=${this._onSheetPointerDown}
+          @pointermove=${this._onSheetPointerMove}
+          @pointerup=${this._onSheetPointerUp}
+          @pointercancel=${this._onSheetPointerUp}
+        >
           <div class="sheet-white-card">
             <div class="carousel-title">${visit.title}</div>
             <div class="carousel-subtitle">${visit.subtitle}</div>
@@ -445,6 +606,7 @@ export class IstinaHome extends LitElement {
               class="btn-primary home-cta-btn sheet-master-btn"
               @click=${() => {
                 triggerStepHaptic();
+                this.masterCardClosing = false;
                 this.masterCardOpen = true;
               }}
             >
@@ -468,9 +630,17 @@ export class IstinaHome extends LitElement {
     }));
 
     return html`
-      <div class="home-sheet-backdrop" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
-        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet"
+          style=${this._sheetDragStyle()}
+          @click=${(e) => e.stopPropagation()}
+          @pointerdown=${this._onSheetPointerDown}
+          @pointermove=${this._onSheetPointerMove}
+          @pointerup=${this._onSheetPointerUp}
+          @pointercancel=${this._onSheetPointerUp}
+        >
           <div class="sheet-white-card sheet-sub-card">
             <div class="carousel-title">${sub.title}</div>
             <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
@@ -512,13 +682,20 @@ export class IstinaHome extends LitElement {
 
   _renderLoyaltySheet(data) {
     const loyalty = data.loyalty;
-    const canGenerateCode = isLoyaltyCodeWindowOpen(loyalty.visitEndIso);
 
     return html`
-      <div class="home-sheet-backdrop" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
-        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
-          <div class="sheet-white-card loyalty-card-box ${canGenerateCode ? 'is-expanded' : 'is-compact'}">
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet"
+          style=${this._sheetDragStyle()}
+          @click=${(e) => e.stopPropagation()}
+          @pointerdown=${this._onSheetPointerDown}
+          @pointermove=${this._onSheetPointerMove}
+          @pointerup=${this._onSheetPointerUp}
+          @pointercancel=${this._onSheetPointerUp}
+        >
+          <div class="sheet-white-card loyalty-card-box">
             <div class="carousel-title">карта лояльности</div>
             <div class="carousel-subtitle">
               ${loyalty.points} балла, ${loyalty.tierLabel}
@@ -540,27 +717,28 @@ export class IstinaHome extends LitElement {
                 : nothing}
             </div>
 
-            <div class="loyalty-code-collapsible ${canGenerateCode ? 'is-open' : ''}">
-              <div class="loyalty-code-inner">
-                ${this.loyaltyCode
-                  ? html`
-                      <div class="loyalty-code-display">
-                        <span class="loyalty-code-digits">${this.loyaltyCode}</span>
-                        <span class="loyalty-code-timer">
-                          действует ${this._formatTimer(this.loyaltySecondsLeft)}
-                        </span>
-                      </div>
-                    `
-                  : html`
-                      <button
-                        type="button"
-                        class="btn-primary home-cta-btn loyalty-code-btn"
-                        @click=${this._handleGenerateLoyaltyCode}
-                      >
-                        сформировать код
-                      </button>
-                    `}
-              </div>
+            <div class="loyalty-action-area">
+              ${this.loyaltyCode
+                ? html`
+                    <div class="loyalty-code-display">
+                      <span class="loyalty-code-digits">${this.loyaltyCode}</span>
+                      <span class="loyalty-code-timer">
+                        действует ${this._formatTimer(this.loyaltySecondsLeft)}
+                      </span>
+                    </div>
+                  `
+                : html`
+                    <button
+                      type="button"
+                      class="btn-primary home-cta-btn loyalty-code-btn"
+                      @click=${() => this._handleGenerateLoyaltyCode(loyalty)}
+                    >
+                      сформировать код
+                    </button>
+                  `}
+              ${this.loyaltyNotice
+                ? html`<div class="loyalty-notice">${this.loyaltyNotice}</div>`
+                : nothing}
             </div>
           </div>
 
@@ -595,9 +773,17 @@ export class IstinaHome extends LitElement {
 
   _renderHistorySheet(data) {
     return html`
-      <div class="home-sheet-backdrop" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
-        <div class="home-bottom-sheet" @click=${(e) => e.stopPropagation()}>
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" style=${this._sheetDragStyle()} @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet"
+          style=${this._sheetDragStyle()}
+          @click=${(e) => e.stopPropagation()}
+          @pointerdown=${this._onSheetPointerDown}
+          @pointermove=${this._onSheetPointerMove}
+          @pointerup=${this._onSheetPointerUp}
+          @pointercancel=${this._onSheetPointerUp}
+        >
           <div class="sheet-white-card">
             <div class="carousel-title">история посещения</div>
             ${data.history.length
@@ -624,80 +810,33 @@ export class IstinaHome extends LitElement {
     `;
   }
 
-  _renderHintSpaScene() {
-    return html`
-      <div class="hint-spatial-stage" aria-hidden="true">
-        <div class="hint-ambient-glow"></div>
-
-        <!-- Дальний слой (лёгкий depth-of-field blur, крупные формы уходят за край фрейма) -->
-        <div class="hint-3d-obj hint-3d-stone-back">
-          <div class="hint-3d-pebble hint-3d-pebble--lg"></div>
-        </div>
-
-        <div class="hint-3d-obj hint-3d-towel-left">
-          <div class="hint-3d-roll">
-            <span class="hint-3d-roll-core"></span>
-          </div>
-        </div>
-
-        <!-- Центральный крупный 3D-сертификат с глянцевым бликом -->
-        <div class="hint-3d-obj hint-3d-cert">
-          <div class="hint-3d-cert-body">
-            <span class="hint-3d-cert-shine"></span>
-            <span class="hint-3d-cert-brand">ИСтИНа</span>
-            <span class="hint-3d-cert-meta">подарочный ритуал</span>
-          </div>
-        </div>
-
-        <!-- Правый край: крупная глянцевая 3D-коробка подарка, обрезанная краем экрана -->
-        <div class="hint-3d-obj hint-3d-gift-right">
-          <div class="hint-3d-cube">
-            <span class="hint-3d-ribbon-v"></span>
-            <span class="hint-3d-ribbon-h"></span>
-            <span class="hint-3d-cube-gloss"></span>
-          </div>
-        </div>
-
-        <!-- Ближний план: сочная 3D-капсула/аромафлакон и тёплый камень снизу -->
-        <div class="hint-3d-obj hint-3d-oil-bottom">
-          <div class="hint-3d-capsule">
-            <span class="hint-3d-capsule-highlight"></span>
-          </div>
-        </div>
-
-        <div class="hint-3d-obj hint-3d-pebble-front">
-          <div class="hint-3d-pebble hint-3d-pebble--sm"></div>
-        </div>
-
-        <!-- Лёгкий разлёт тёплых 3D-лепестков и частиц (одноразовый импульс при входе) -->
-        <span class="hint-shard hint-shard--1"></span>
-        <span class="hint-shard hint-shard--2"></span>
-        <span class="hint-shard hint-shard--3"></span>
-        <span class="hint-shard hint-shard--4"></span>
-        <span class="hint-shard hint-shard--5"></span>
-        <span class="hint-shard hint-shard--6"></span>
-      </div>
-    `;
-  }
-
   _renderHintFlow() {
     const selectedService = HINT_SERVICES[this.hintServiceIndex];
     const confirmation = buildHintConfirmationCopy(this.hintRecipientName, selectedService?.title);
 
     return html`
-      <div class="hint-overlay-screen">
+      <div
+        class="hint-overlay-screen ${this.closingSheet ? 'is-closing' : ''}"
+        style=${this._sheetDragStyle()}
+        @pointerdown=${this._onSheetPointerDown}
+        @pointermove=${this._onSheetPointerMove}
+        @pointerup=${this._onSheetPointerUp}
+        @pointercancel=${this._onSheetPointerUp}
+      >
         <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
 
         ${this.hintStep === 0
           ? html`
-              <div class="hint-step-wrap" key="hint-0">
+              <div class="hint-step-wrap">
                 <div class="hint-step-header">
                   <h2 class="hint-title">намекнуть</h2>
                   <p class="hint-subtitle">
                     вы можете выбрать желаемую услугу, а мы деликатно подскажем об этом человеку
                   </p>
                 </div>
-                ${this._renderHintSpaScene()}
+                <div class="hint-spatial-stage">
+                  <canvas class="hint-spatial-canvas"></canvas>
+                </div>
                 <div class="hint-actions">
                   <button
                     type="button"
@@ -716,7 +855,7 @@ export class IstinaHome extends LitElement {
 
         ${this.hintStep === 1
           ? html`
-              <div class="hint-step-wrap" key="hint-1">
+              <div class="hint-step-wrap">
                 <div class="hint-step-header">
                   <h2 class="hint-title">какую услугу хотите?</h2>
                 </div>
@@ -724,8 +863,8 @@ export class IstinaHome extends LitElement {
                 <div
                   class="hint-deck-area"
                   @wheel=${this._onHintStackWheel}
-                  @touchstart=${this._onHintStackTouchStart}
-                  @touchend=${this._onHintStackTouchEnd}
+                  @pointerdown=${this._onHintStackPointerDown}
+                  @pointerup=${this._onHintStackPointerUp}
                 >
                   <div class="hint-deck-stack">
                     ${HINT_SERVICES.map((svc, idx) => {
@@ -771,7 +910,7 @@ export class IstinaHome extends LitElement {
 
         ${this.hintStep === 2
           ? html`
-              <div class="hint-step-wrap" key="hint-2">
+              <div class="hint-step-wrap">
                 <div class="hint-step-header">
                   <h2 class="hint-title">как зовут человека?</h2>
                 </div>
@@ -821,7 +960,7 @@ export class IstinaHome extends LitElement {
 
         ${this.hintStep === 3
           ? html`
-              <div class="hint-step-wrap" key="hint-3">
+              <div class="hint-step-wrap">
                 <div class="hint-step-header">
                   <h2 class="hint-title">укажите номер телефона</h2>
                 </div>
@@ -860,7 +999,7 @@ export class IstinaHome extends LitElement {
 
         ${this.hintStep === 4
           ? html`
-              <div class="hint-step-wrap hint-success-wrap" key="hint-4">
+              <div class="hint-step-wrap hint-success-wrap">
                 <div class="hint-success-orb" aria-hidden="true"></div>
                 <h2 class="hint-title hint-success-title">${confirmation.title}</h2>
                 <p class="hint-subtitle hint-success-body">${confirmation.body}</p>
@@ -916,6 +1055,9 @@ export class IstinaHome extends LitElement {
       certificateKind: currentSlide?.certificateKind,
     });
     const initial = getProfileInitial(this.guestName);
+    const trackStyle = `transform: translate3d(calc(${-safeSlideIdx * 100}% + ${this.carouselDragX}px), 0, 0); transition: ${
+      this.carouselDragging ? 'none' : 'transform 620ms var(--ease-organic)'
+    };`;
 
     return html`
       <section class="home-sheet" aria-label="главная страница истины">
@@ -924,8 +1066,10 @@ export class IstinaHome extends LitElement {
             ? html`
                 <div
                   class="home-carousel-card"
-                  @touchstart=${this._onCarouselTouchStart}
-                  @touchend=${this._onCarouselTouchEnd}
+                  @pointerdown=${this._onCarouselPointerDown}
+                  @pointermove=${this._onCarouselPointerMove}
+                  @pointerup=${this._onCarouselPointerUp}
+                  @pointercancel=${this._onCarouselPointerUp}
                 >
                   <div class="carousel-dots" role="tablist" aria-label="карточки главной">
                     ${slides.map(
@@ -944,31 +1088,38 @@ export class IstinaHome extends LitElement {
                     )}
                   </div>
 
-                  <div class="carousel-slide-body" @click=${() => this._selectSlide(safeSlideIdx + 1)}>
-                    <div class="carousel-title">${currentSlide?.title}</div>
-                    <div class="carousel-subtitle">${currentSlide?.subtitle}</div>
+                  <div class="carousel-viewport">
+                    <div class="carousel-track" style=${trackStyle}>
+                      ${slides.map(
+                        (s, idx) => html`
+                          <div class="carousel-slide ${idx === safeSlideIdx ? 'is-current' : ''}">
+                            <div class="carousel-title">${s.title}</div>
+                            <div class="carousel-subtitle">${s.subtitle}</div>
+                          </div>
+                        `,
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 <div class="home-action-row ${actions.showDetails ? 'is-split' : 'is-single'}">
                   <button
                     type="button"
-                    class="btn-primary home-cta-btn"
+                    class="btn-primary home-cta-btn home-action-primary"
                     @click=${() => this._handleBookClick(currentSlide)}
                   >
                     ${actions.primaryLabel}
                   </button>
-                  ${actions.showDetails
-                    ? html`
-                        <button
-                          type="button"
-                          class="btn-secondary home-cta-btn"
-                          @click=${() => this._handleDetailsClick(currentSlide)}
-                        >
-                          ${actions.detailsLabel}
-                        </button>
-                      `
-                    : nothing}
+                  <div class="home-action-details-slot ${actions.showDetails ? 'is-visible' : ''}">
+                    <button
+                      type="button"
+                      class="btn-secondary home-cta-btn"
+                      tabindex=${actions.showDetails ? '0' : '-1'}
+                      @click=${() => this._handleDetailsClick(currentSlide)}
+                    >
+                      детали
+                    </button>
+                  </div>
                 </div>
 
                 <div class="home-blocks-stack">
@@ -1010,41 +1161,41 @@ export class IstinaHome extends LitElement {
             : this._renderSecondaryTab()}
         </div>
 
-        <div class="home-bottom-fade" aria-hidden="true"></div>
-
-        <nav class="home-nav-wrap" aria-label="разделы приложения">
-          <div class="home-nav-pill">
-            <div class="home-nav-scroll">
-              ${TABS.map(
-                (tab) => html`
-                  <button
-                    type="button"
-                    class="home-nav-tab ${this.activeTab === tab.id ? 'is-active' : ''}"
-                    @click=${() => {
-                      triggerStepHaptic();
-                      this.activeTab = tab.id;
-                    }}
-                  >
-                    ${tab.label}
-                  </button>
-                `,
-              )}
-            </div>
-            <div class="home-nav-edge-fade" aria-hidden="true"></div>
-          </div>
-
-          <button
-            type="button"
-            class="home-profile-btn"
-            aria-label="профиль"
-            @click=${() => this._showToast('профиль откроется в следующем этапе')}
-          >
-            ${initial}
-          </button>
-        </nav>
-
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
+
+      <!-- Нижний мягкий блюр и таббар строго по Figma 43:102 (left:15px, right:15px, bottom:19px) -->
+      <div class="home-bottom-fade" aria-hidden="true"></div>
+      <nav class="home-nav-wrap" aria-label="разделы приложения">
+        <div class="home-nav-pill">
+          <div class="home-nav-scroll">
+            ${TABS.map(
+              (tab) => html`
+                <button
+                  type="button"
+                  class="home-nav-tab ${this.activeTab === tab.id ? 'is-active' : ''}"
+                  @click=${() => {
+                    triggerStepHaptic();
+                    this.activeTab = tab.id;
+                  }}
+                >
+                  ${tab.label}
+                </button>
+              `,
+            )}
+          </div>
+          <div class="home-nav-edge-fade" aria-hidden="true"></div>
+        </div>
+
+        <button
+          type="button"
+          class="home-profile-btn"
+          aria-label="профиль"
+          @click=${() => this._showToast('профиль откроется в следующем этапе')}
+        >
+          ${initial}
+        </button>
+      </nav>
 
       ${this.activeSheet === 'visit-details' ? this._renderVisitDetailsSheet(data) : nothing}
       ${this.activeSheet === 'subscription-details' ? this._renderSubscriptionDetailsSheet(data) : nothing}

@@ -116,6 +116,20 @@ export class IstinaApp extends LitElement {
     this._clearAllTimers();
   }
 
+  updated(changed) {
+    super.updated(changed);
+    if (changed.has('stage')) {
+      const video = this.querySelector('.hero-video');
+      if (video) {
+        if (this.stage === 'home') {
+          video.pause();
+        } else {
+          video.play().catch(() => {});
+        }
+      }
+    }
+  }
+
   _clearAllTimers() {
     clearTimeout(this._idleTimer);
     clearTimeout(this._stageTimer);
