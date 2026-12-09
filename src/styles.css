@@ -195,11 +195,11 @@ istina-app {
   );
 }
 
-/* Логотип «ИСтИНа» (33:470): только GPU transform (0 reflow), сначала полностью рисуется, потом волна заливки */
+/* Логотип «ИСтИНа» (33:470): ровно 25px ниже safe-area (зоны времени на iOS/PWA и верхнего края в Chrome) */
 .brand-logo-wrap {
   position: absolute;
   left: 50%;
-  top: 9.1%;
+  top: calc(env(safe-area-inset-top, 0px) + 25px);
   z-index: 20;
   width: 106.7px;
   height: 21px;
@@ -212,7 +212,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='loading'] .brand-logo-wrap {
-  transform: translate3d(-50%, 36vh, 0) scale(1.72);
+  transform: translate3d(-50%, 40vh, 0) scale(1.72);
 }
 
 .istina-viewport[data-stage='farewell'] .brand-logo-wrap,
