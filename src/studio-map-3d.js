@@ -1,7 +1,7 @@
 /*
   Интерактивная 3D-карта студии «Истина» на MapLibre GL JS (open-source, 0 ₽,
-  без API-ключей и чужих логотипов) с локальным 3D-кварталом вокруг
-  ул. 40 лет Победы, 1, Волжский (48.7867, 44.7731).
+  без API-ключей и чужих логотипов) с реальным 3D-кварталом OpenStreetMap вокруг
+  ул. 40 лет Победы, 1, Волжский (48.7501298, 44.7961445).
 */
 import { LitElement, html } from 'lit';
 
@@ -19,6 +19,7 @@ export class IstinaStudioMap3d extends LitElement {
     this.address = 'ул. 40 лет Победы, 1, Волжский';
     this._map = null;
     this._orbitRaf = 0;
+    this._resizeObserver = null;
   }
 
   createRenderRoot() {
@@ -32,6 +33,10 @@ export class IstinaStudioMap3d extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     cancelAnimationFrame(this._orbitRaf);
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
     if (this._map) {
       this._map.remove();
       this._map = null;
@@ -53,17 +58,31 @@ export class IstinaStudioMap3d extends LitElement {
     if (!quarterData) return;
 
     try {
-      const { Map: MapLibreMap } = await import('maplibre-gl');
+      const [{ Map: MapLibreMap }] = await Promise.all([
+        import('maplibre-gl'),
+        import('maplibre-gl/dist/maplibre-gl.css'),
+      ]);
+
+      const center = Array.isArray(quarterData.center)
+        ? quarterData.center
+        : [this.lon, this.lat];
+
       const map = new MapLibreMap({
         container,
         attributionControl: false,
         interactive: true,
-        center: [this.lon, this.lat],
-        zoom: 16.9,
-        pitch: 56,
-        bearing: -24,
+        center,
+        zoom: 16.35,
+        pitch: 58,
+        bearing: -26,
         style: {
           version: 8,
+          light: {
+            anchor: 'viewport',
+            color: '#fff7f0',
+            intensity: 0.48,
+            position: [1.5, 210, 38],
+          },
           sources: {
             quarter: {
               type: 'geojson',
@@ -74,18 +93,7 @@ export class IstinaStudioMap3d extends LitElement {
             {
               id: 'bg',
               type: 'background',
-              paint: { 'background-color': '#f8f4f1' },
-            },
-            {
-              id: 'roads',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'road'],
-              paint: {
-                'line-color': '#ffffff',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 4, 18, 14],
-                'line-opacity': 0.92,
-              },
+              paint: { 'background-color': '#f5efe9' },
             },
             {
               id: 'parks',
@@ -93,8 +101,42 @@ export class IstinaStudioMap3d extends LitElement {
               source: 'quarter',
               filter: ['==', ['get', 'kind'], 'park'],
               paint: {
-                'fill-color': '#eee7e1',
-                'fill-opacity': 0.85,
+                'fill-color': '#eae2da',
+                'fill-opacity': 0.9,
+              },
+            },
+            {
+              id: 'roads-casing',
+              type: 'line',
+              source: 'quarter',
+              filter: ['==', ['get', 'kind'], 'road'],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': '#dfd5cc',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 7, 18, 19],
+              },
+            },
+            {
+              id: 'roads',
+              type: 'line',
+              source: 'quarter',
+              filter: ['==', ['get', 'kind'], 'road'],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': '#ffffff',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 5, 18, 15],
+              },
+            },
+            {
+              id: 'paths',
+              type: 'line',
+              source: 'quarter',
+              filter: ['==', ['get', 'kind'], 'path'],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': '#fcfaf8',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.5, 18, 4.5],
+                'line-opacity': 0.85,
               },
             },
             {
@@ -107,11 +149,12 @@ export class IstinaStudioMap3d extends LitElement {
                   'case',
                   ['boolean', ['get', 'isStudio'], false],
                   '#51332e',
-                  '#e7ddd6',
+                  '#e2d7ce',
                 ],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 14],
+                'fill-extrusion-height': ['coalesce', ['get', 'height'], 12],
                 'fill-extrusion-base': 0,
                 'fill-extrusion-opacity': 0.96,
+                'fill-extrusion-vertical-gradient': true,
               },
             },
           ],
@@ -119,6 +162,13 @@ export class IstinaStudioMap3d extends LitElement {
       });
 
       this._map = map;
+
+      if (typeof ResizeObserver !== 'undefined') {
+        this._resizeObserver = new ResizeObserver(() => {
+          this._map?.resize();
+        });
+        this._resizeObserver.observe(container);
+      }
 
       // Мягкий медленный облёт камеры вокруг здания студии (останавливается при касании)
       let userTouched = false;
@@ -129,17 +179,18 @@ export class IstinaStudioMap3d extends LitElement {
         userTouched = true;
       });
       map.on('load', () => {
+        map.resize();
         const start = performance.now();
         const animate = (now) => {
           if (!this._map || userTouched) return;
           const t = (now - start) / 1000;
-          map.setBearing(-24 + Math.sin(t * 0.25) * 14);
+          map.setBearing(-26 + Math.sin(t * 0.24) * 18);
           this._orbitRaf = requestAnimationFrame(animate);
         };
         this._orbitRaf = requestAnimationFrame(animate);
       });
-    } catch {
-      // Если WebGL недоступен в среде, остаётся спокойный CSS-фон
+    } catch (err) {
+      console.warn('[istina-studio-map-3d] MapLibre init failed:', err);
     }
   }
 
