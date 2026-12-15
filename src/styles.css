@@ -2681,6 +2681,32 @@ istina-studio-map-3d {
   opacity: 0.6;
 }
 
+.rider-free-wrap {
+  width: 100%;
+  background: var(--white);
+  border-radius: 28px;
+  corner-shape: squircle;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+}
+
+.rider-free-textarea {
+  width: 100%;
+  min-height: 112px;
+  border: none;
+  background: transparent;
+  resize: none;
+  outline: none;
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
 /* Оценка визита «как вам визит?» (42:902) */
 .rating-sheet-inner {
   padding: 16px 14px 8px;

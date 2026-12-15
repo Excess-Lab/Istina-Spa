@@ -43,6 +43,13 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
     ],
     skippable: false,
   },
+  {
+    id: 'free_note',
+    type: 'text',
+    title: 'есть ли пожелания\nили ограничения?',
+    placeholder: 'напишите свободно, что важно знать мастеру',
+    skippable: true,
+  },
 ]);
 
 export const DEFAULT_STUDIO_SETTINGS = Object.freeze({

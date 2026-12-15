@@ -38,6 +38,13 @@ export const FALLBACK_RIDER_TEMPLATE = Object.freeze([
     ],
     skippable: false,
   },
+  {
+    id: 'free_note',
+    type: 'text',
+    title: 'есть ли пожелания\nили ограничения?',
+    placeholder: 'напишите свободно, что важно знать мастеру',
+    skippable: true,
+  },
 ]);
 
 export class IstinaRiderFlow extends LitElement {
@@ -183,14 +190,14 @@ export class IstinaRiderFlow extends LitElement {
 
             ${step.type === 'text'
               ? html`
-                  <label class="name-field-wrap">
-                    <span class="name-field-label">${step.placeholder || 'комментарий'}</span>
-                    <input
-                      class="name-field-input"
-                      type="text"
+                  <label class="rider-free-wrap">
+                    <span class="name-field-label">${step.placeholder || 'свободный ответ'}</span>
+                    <textarea
+                      class="rider-free-textarea"
+                      rows="4"
                       .value=${String(this.answers[step.id] || '')}
                       @input=${(e) => this._setAnswer(step.id, e.target.value)}
-                    />
+                    ></textarea>
                   </label>
                 `
               : nothing}

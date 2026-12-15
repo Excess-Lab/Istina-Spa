@@ -344,6 +344,34 @@ export class IstinaAdmin extends LitElement {
     this.settings = { ...this.settings, loyaltyTiers: tiers };
   }
 
+  _addRiderStep(type) {
+    const current = Array.isArray(this.settings.riderTemplate) ? this.settings.riderTemplate : [];
+    const id = `step_${Date.now()}`;
+    const nextStep =
+      type === 'text'
+        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', skippable: true }
+        : type === 'slider'
+          ? { id, type: 'slider', title: 'насколько комфортно?', leftLabel: 'мягко', rightLabel: 'сильно', options: ['мягко', 'средне', 'сильно'], defaultValue: 1, skippable: true }
+          : { id, type: 'multi', title: 'выберите варианты', options: ['вариант 1', 'вариант 2'], skippable: true };
+    this.settings = { ...this.settings, riderTemplate: [...current, nextStep] };
+  }
+
+  _updateRiderStep(index, field, value) {
+    const list = (this.settings.riderTemplate || []).map((s, idx) => {
+      if (idx !== index) return s;
+      if (field === 'optionsText') {
+        return { ...s, options: value.split(',').map((v) => v.trim()).filter(Boolean) };
+      }
+      return { ...s, [field]: value };
+    });
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _removeRiderStep(index) {
+    const list = (this.settings.riderTemplate || []).filter((_, idx) => idx !== index);
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
   _renderLogin() {
     return html`
       <div class="admin-login-shell">
@@ -823,6 +851,66 @@ export class IstinaAdmin extends LitElement {
                       }}
                     />
                   </label>
+
+                  <div class="admin-stack">
+                    <h2 class="admin-h2">конструктор шаблона райдера</h2>
+                    <p class="admin-sub">добавляйте шаги: ползунок, выбор плашек или свободный текстовый ввод</p>
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('text')}>
+                        + свободный текст
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('multi')}>
+                        + выбор плашек
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
+                        + ползунок
+                      </button>
+                    </div>
+                    <div class="admin-list">
+                      ${(this.settings.riderTemplate || []).map(
+                        (step, idx) => html`
+                          <div class="admin-list-row">
+                            <div class="admin-stack" style="flex: 1">
+                              <div class="admin-row-meta">
+                                тип: ${step.type === 'text' ? 'свободный текст' : step.type === 'slider' ? 'ползунок' : step.type === 'cards' ? 'карточки' : 'плашки'}
+                              </div>
+                              <input
+                                class="admin-input"
+                                type="text"
+                                .value=${step.title || ''}
+                                @input=${(e) => this._updateRiderStep(idx, 'title', e.target.value)}
+                              />
+                              ${step.type === 'text'
+                                ? html`
+                                    <input
+                                      class="admin-input"
+                                      type="text"
+                                      placeholder="подсказка в поле ввода"
+                                      .value=${step.placeholder || ''}
+                                      @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
+                                    />
+                                  `
+                                : step.type === 'multi'
+                                  ? html`
+                                      <input
+                                        class="admin-input"
+                                        type="text"
+                                        placeholder="варианты через запятую"
+                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                      />
+                                    `
+                                  : nothing}
+                            </div>
+                            <button type="button" class="admin-chip" @click=${() => this._removeRiderStep(idx)}>
+                              удалить
+                            </button>
+                          </div>
+                        `,
+                      )}
+                    </div>
+                  </div>
+
                   <button type="submit" class="btn-primary home-cta-btn">сохранить настройки</button>
                 </form>
               `
