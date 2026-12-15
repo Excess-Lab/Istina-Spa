@@ -2414,7 +2414,8 @@ istina-studio-map-3d {
 .profile-avatar-hint {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: rgba(81, 51, 46, 0.76);
+  color: rgba(81, 51, 46, 0.78);
+  cursor: pointer;
 }
 
 .profile-metrics-row {
@@ -2444,16 +2445,30 @@ istina-studio-map-3d {
   font-size: 14px;
 }
 
-.profile-rider-box,
+.profile-rider-card {
+  background: var(--white);
+  border-radius: 30px;
+  corner-shape: squircle;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .profile-links-card {
-  gap: 10px;
-  padding: 18px;
+  background: var(--white);
+  border-radius: 28px;
+  corner-shape: squircle;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .profile-inner-row {
   border: none;
   background: var(--sheet-bg);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -2470,17 +2485,66 @@ istina-studio-map-3d {
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .profile-masseur-input {
   border: none;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--accent-brown);
+  font-size: 9px;
+  line-height: 1.4;
+  color: rgba(81, 51, 46, 0.78);
   outline: none;
   width: 100%;
+}
+
+/* Шторка «настройки и приватность» 1:1 по Figma 91:370 */
+.privacy-sheet-91 {
+  padding: 24px 20px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.privacy-sheet-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.15;
+  color: var(--ink);
+  padding: 0 4px;
+}
+
+.privacy-white-card {
+  background: var(--white);
+  border-radius: 32px;
+  corner-shape: squircle;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.privacy-card-heading {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink);
+  padding: 0 2px;
+}
+
+.priv-row-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.priv-row-title--warm {
+  color: var(--accent-brown);
+}
+
+.priv-row-sub--warm {
+  color: rgba(81, 51, 46, 0.78);
 }
 
 .priv-toggle-row {

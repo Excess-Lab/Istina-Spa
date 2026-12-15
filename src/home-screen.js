@@ -48,6 +48,9 @@ const BARCODE_BARS = Object.freeze([
 export class IstinaHome extends LitElement {
   static properties = {
     guestName: { type: String },
+    guestBirthDate: { type: String },
+    guestHeightCm: { type: Number },
+    guestWeightKg: { type: Number },
     activeTab: { type: String },
     activeSlide: { type: Number },
     slideCycleKey: { type: Number },
@@ -80,6 +83,9 @@ export class IstinaHome extends LitElement {
   constructor() {
     super();
     this.guestName = '';
+    this.guestBirthDate = '';
+    this.guestHeightCm = 150;
+    this.guestWeightKg = 50;
     this.activeTab = 'home';
     this.activeSlide = 0;
     this.slideCycleKey = 0;
@@ -843,6 +849,13 @@ export class IstinaHome extends LitElement {
                       `,
                     )}
                   </div>
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-full-cta"
+                    @click=${() => this._openSheet('rating')}
+                  >
+                    оценить последний визит
+                  </button>
                 `
               : html`
                   <div class="carousel-subtitle history-empty">
@@ -1127,7 +1140,7 @@ export class IstinaHome extends LitElement {
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
         <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
-          class="home-bottom-sheet"
+          class="home-bottom-sheet privacy-sheet-91"
           @click=${(e) => e.stopPropagation()}
           @touchstart=${this._onSheetTouchStart}
           @touchmove=${this._onSheetTouchMove}
@@ -1136,13 +1149,13 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="sheet-white-card">
-            <div class="carousel-title">настройки и приватность</div>
+          <div class="privacy-sheet-title">настройки<br />и приватность</div>
 
+          <div class="privacy-white-card">
             <div class="priv-toggle-row">
-              <div>
+              <div class="priv-row-col">
                 <div class="priv-row-title">защита входа паролем</div>
-                <div class="priv-row-sub">запрос кода при открытии</div>
+                <div class="priv-row-sub">запрос кода при открытии приложения</div>
               </div>
               <button
                 type="button"
@@ -1157,9 +1170,9 @@ export class IstinaHome extends LitElement {
             </div>
 
             <div class="priv-toggle-row">
-              <div>
+              <div class="priv-row-col">
                 <div class="priv-row-title">push уведомления</div>
-                <div class="priv-row-sub">напоминания о визитах</div>
+                <div class="priv-row-sub">напоминания о визитах и ритуалах</div>
               </div>
               <button
                 type="button"
@@ -1172,12 +1185,53 @@ export class IstinaHome extends LitElement {
                 <span></span>
               </button>
             </div>
+          </div>
+
+          <div class="privacy-white-card">
+            <div class="privacy-card-heading">приватность данных</div>
 
             <div class="priv-info-pill">
-              <div class="priv-row-title">аватар и личные заметки скрыты</div>
-              <div class="priv-row-sub">администратор и студия их не видят (152-фз)</div>
+              <div class="priv-row-title priv-row-title--warm">раздел здоровье и аватар скрыты</div>
+              <div class="priv-row-sub priv-row-sub--warm">студия и администратор их не видят</div>
             </div>
+
+            <button
+              type="button"
+              class="profile-inner-row"
+              @click=${() => {
+                triggerStepHaptic();
+                this._showToast('запрос выгрузки данных (152-фз) отправлен');
+              }}
+            >
+              <span class="priv-row-title">скачать мои данные</span>
+              <span class="priv-row-sub">выгрузка профиля и анкет (152-фз)</span>
+            </button>
+
+            <button
+              type="button"
+              class="profile-inner-row"
+              @click=${() => {
+                triggerStepHaptic();
+                this._showToast('запрос на отзыв согласия зафиксирован');
+              }}
+            >
+              <span class="priv-row-title">отозвать согласие и удалить данные</span>
+              <span class="priv-row-sub">полная анонимизация профиля</span>
+            </button>
           </div>
+
+          <button
+            type="button"
+            class="btn-secondary home-cta-btn"
+            @click=${async () => {
+              triggerStepHaptic();
+              await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+              this._closeSheet();
+              this._showToast('вы вышли из аккаунта');
+            }}
+          >
+            выйти из аккаунта
+          </button>
         </div>
       </div>
     `;
@@ -1185,8 +1239,14 @@ export class IstinaHome extends LitElement {
 
   _renderProfileTab(data) {
     const initial = getProfileInitial(this.guestName);
+    const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
+    const displayBirth = this.guestBirthDate || (this._isLocalhost ? '14.05' : 'не указана');
+    const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : '168 см';
+    const displayWeight = this.guestWeightKg ? `${this.guestWeightKg} кг` : '56 кг';
+
     return html`
       <div class="profile-stack">
+        <!-- Шапка гостя (91:282) -->
         <div class="profile-hero-card">
           <label class="profile-avatar-btn" title="изменить аватар">
             ${this.privateAvatarUrl
@@ -1195,43 +1255,48 @@ export class IstinaHome extends LitElement {
             <input type="file" accept="image/*" hidden @change=${this._onAvatarSelect} />
           </label>
           <div class="profile-hero-info">
-            <div class="carousel-title">${this.guestName || 'гость истины'}</div>
+            <div class="carousel-title">${displayName}</div>
             <div class="carousel-subtitle">яндекс id подключён</div>
-            <div class="profile-avatar-hint">аватар скрыт от студии</div>
+            <label class="profile-avatar-hint">
+              изменить аватар (скрыт от студии)
+              <input type="file" accept="image/*" hidden @change=${this._onAvatarSelect} />
+            </label>
           </div>
         </div>
 
+        <!-- 3 пилюли параметров (дата, рост, вес) -->
         <div class="profile-metrics-row">
           <div class="profile-metric-pill">
             <span class="profile-metric-lbl">дата</span>
-            <span class="profile-metric-val">14.05</span>
+            <span class="profile-metric-val">${displayBirth}</span>
           </div>
           <div class="profile-metric-pill">
             <span class="profile-metric-lbl">рост</span>
-            <span class="profile-metric-val">168 см</span>
+            <span class="profile-metric-val">${displayHeight}</span>
           </div>
           <div class="profile-metric-pill">
             <span class="profile-metric-lbl">вес</span>
-            <span class="profile-metric-val">56 кг</span>
+            <span class="profile-metric-val">${displayWeight}</span>
           </div>
         </div>
 
-        <div class="home-white-card profile-rider-box">
+        <!-- Анкета и данные для массажиста -->
+        <div class="profile-rider-card">
           <button
             type="button"
             class="profile-inner-row"
             @click=${() => this._openSheet('rider')}
           >
             <span class="priv-row-title">анкета и предпочтения</span>
-            <span class="priv-row-sub">открыть райдер гостя</span>
+            <span class="priv-row-sub">райдер гостя заполнен, можно изменить</span>
           </button>
 
           <div class="profile-masseur-box">
-            <span class="priv-row-title">данные для массажиста</span>
+            <span class="priv-row-title priv-row-title--warm">данные для массажиста</span>
             <input
               type="text"
               class="profile-masseur-input"
-              placeholder="произвольные заметки вне райдера..."
+              placeholder="произвольные заметки вне райдера: бережно в области шеи"
               .value=${this.masseurNotes}
               @input=${(e) => {
                 this.masseurNotes = e.target.value;
@@ -1241,25 +1306,31 @@ export class IstinaHome extends LitElement {
           </div>
         </div>
 
+        <!-- Быстрые карточки: лояльность + абонементы и сертификаты -->
         <div class="home-quick-row">
           <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
             <span class="home-quick-title">карта<br />лояльности</span>
-            <span class="home-quick-desc">${data.loyalty.points} балла</span>
+            <span class="home-quick-desc">${data.loyalty.points} балл, 5%</span>
           </button>
-          <button type="button" class="home-quick-card" @click=${() => this._openSheet('history')}>
-            <span class="home-quick-title">история<br />посещения</span>
-            <span class="home-quick-desc">визиты и оценки</span>
+          <button
+            type="button"
+            class="home-quick-card"
+            @click=${() => this._openSheet('subscription-details')}
+          >
+            <span class="home-quick-title">абонементы<br />и сертификаты</span>
+            <span class="home-quick-desc">активные и остаток</span>
           </button>
         </div>
 
-        <div class="home-white-card profile-links-card">
-          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('rating')}>
-            <span class="priv-row-title">оценить последний визит</span>
-            <span class="priv-row-sub">как вам визит?</span>
+        <!-- Нижняя карточка: история посещений + настройки и приватность -->
+        <div class="profile-links-card">
+          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('history')}>
+            <span class="priv-row-title">история посещений</span>
+            <span class="priv-row-sub">визиты и оценки</span>
           </button>
           <button type="button" class="profile-inner-row" @click=${() => this._openSheet('privacy')}>
             <span class="priv-row-title">настройки и приватность</span>
-            <span class="priv-row-sub">защита входа, пуши, 152-фз</span>
+            <span class="priv-row-sub">защита входа, 152-фз, пуши</span>
           </button>
         </div>
       </div>

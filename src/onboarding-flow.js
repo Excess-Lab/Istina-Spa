@@ -666,7 +666,14 @@ export class IstinaApp extends LitElement {
         </div>
 
         ${this.stage === 'home'
-          ? html`<istina-home .guestName=${this.guestName}></istina-home>`
+          ? html`
+              <istina-home
+                .guestName=${this.guestName}
+                .guestBirthDate=${this.birthDay && this.birthMonth ? `${this.birthDay}.${this.birthMonth}` : ''}
+                .guestHeightCm=${this.heightCm}
+                .guestWeightKg=${this.weightKg}
+              ></istina-home>
+            `
           : html`
               <section class="onboarding-sheet" aria-live="polite">
                 ${this._renderStageContent()}
