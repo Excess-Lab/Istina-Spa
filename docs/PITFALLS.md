@@ -31,3 +31,8 @@
   вложенные SVG-узлы (`<path>`, `<rect>`) через `html\`...\``, Lit создаёт их
   в HTML-namespace и браузер их молча не рисует. Всегда импортировать `svg` из
   `lit` и использовать `svg\`<path ... />\``.
+- **`maplibre-gl` v6 в Vite dev-сервере.** Пребандлер Vite не копирует
+  `maplibre-gl-worker.mjs` в `node_modules/.vite/deps/`, из-за чего воркер
+  падает с 404 и карта остаётся пустым фоном с одной точкой. Всегда держать
+  `optimizeDeps: { exclude: ['maplibre-gl'] }` в `vite.config.js` и импортировать
+  `maplibre-gl/dist/maplibre-gl.css`.
