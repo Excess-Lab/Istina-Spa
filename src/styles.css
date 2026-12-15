@@ -2342,3 +2342,400 @@ istina-home {
     display: none;
   }
 }
+
+/* ==========================================================================
+   3D-КАРТА СТУДИИ (MapLibre GL), ПРОФИЛЬ (78:236), РАЙДЕР (82:281), ОЦЕНКА (42:902)
+   ========================================================================== */
+
+istina-studio-map-3d {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.studio-map-gl-wrap,
+.studio-map-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #f8f4f1;
+}
+
+.home-profile-btn.is-active {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+}
+
+/* Профиль (78:236) */
+.profile-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-hero-card {
+  background: var(--white);
+  border-radius: 43px;
+  corner-shape: squircle;
+  padding: 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.profile-avatar-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--accent-brown);
+  color: var(--white);
+  font-family: var(--font-display);
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-avatar-hint {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(81, 51, 46, 0.76);
+}
+
+.profile-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.profile-metric-pill {
+  background: var(--white);
+  border-radius: 24px;
+  corner-shape: squircle;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-metric-lbl {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.profile-metric-val {
+  font-family: var(--font-display);
+  font-size: 14px;
+}
+
+.profile-rider-box,
+.profile-links-card {
+  gap: 10px;
+  padding: 18px;
+}
+
+.profile-inner-row {
+  border: none;
+  background: var(--sheet-bg);
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
+.profile-masseur-box {
+  background: #f2ebe7;
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-masseur-input {
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-brown);
+  outline: none;
+  width: 100%;
+}
+
+.priv-toggle-row {
+  background: var(--sheet-bg);
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.priv-row-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.priv-row-sub {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(0, 0, 0, 0.5);
+}
+
+.priv-info-pill {
+  background: #f2ebe7;
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.istina-switch {
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  border: none;
+  background: #d8d5d2;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background 260ms var(--ease-organic);
+}
+
+.istina-switch.is-on {
+  background: var(--accent-brown);
+}
+
+.istina-switch > span {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--white);
+  transform: translateX(0);
+  transition: transform 280ms var(--ease-spring);
+}
+
+.istina-switch.is-on > span {
+  transform: translateX(18px);
+}
+
+/* Типовой экран райдера (82:281: один вопрос, много воздуха) */
+.rider-step-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  text-align: center;
+  padding-top: 28px;
+}
+
+.rider-question-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 27px;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.rider-control-center {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto 0;
+}
+
+.rider-slider-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.rider-slider-readout {
+  font-family: var(--font-display);
+  font-size: 30px;
+  color: var(--ink);
+}
+
+.istina-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  border-radius: 999px;
+  background: #eeeeee;
+  outline: none;
+}
+
+.istina-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-brown);
+  cursor: pointer;
+  transition: transform 180ms var(--ease-spring);
+}
+
+.istina-range::-webkit-slider-thumb:active {
+  transform: scale(1.16);
+}
+
+.rider-slider-ends {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.42);
+}
+
+.rider-pills-col,
+.rider-cards-col {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rider-pill-choice {
+  border: none;
+  border-radius: 24px;
+  corner-shape: squircle;
+  padding: 20px;
+  background: var(--white);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background 280ms var(--ease-organic),
+    color 240ms var(--ease-soft),
+    transform 180ms var(--ease-spring);
+}
+
+.rider-pill-choice.is-selected {
+  background: var(--accent-brown);
+  color: var(--white);
+  box-shadow: var(--btn-inner-glow);
+}
+
+.rider-big-card {
+  border: none;
+  border-radius: 30px;
+  corner-shape: squircle;
+  padding: 24px 20px;
+  background: var(--white);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 280ms var(--ease-organic), color 240ms var(--ease-soft);
+}
+
+.rider-big-card.is-selected {
+  background: var(--accent-brown);
+  color: var(--white);
+  box-shadow: var(--btn-inner-glow);
+}
+
+.rider-big-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+
+.rider-big-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+/* Оценка визита «как вам визит?» (42:902) */
+.rating-sheet-inner {
+  padding: 16px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+}
+
+.rating-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.rating-orb-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.rating-orb {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(81, 51, 46, calc(0.14 + var(--score, 0.7) * 0.34)) 0%,
+    rgba(81, 51, 46, 0) 72%
+  );
+  transform: scale(calc(0.84 + var(--score, 0.7) * 0.32));
+  transition: transform 280ms var(--ease-spring), background 280ms var(--ease-soft);
+}
+
+.rating-mood-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(81, 51, 46, 0.72);
+}
+
+.rating-slider-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rating-skip-link {
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.44);
+  padding: 6px;
+  cursor: pointer;
+}

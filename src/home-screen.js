@@ -26,13 +26,11 @@ import {
   isValidRuPhone,
 } from './core/home-state.js';
 import { triggerStepHaptic } from './core/haptics.js';
+import './studio-map-3d.js';
+import './rider-flow.js';
 
-const TABS = Object.freeze([
-  { id: 'home', label: 'главная' },
-  { id: 'ai', label: 'ии помощник' },
-  { id: 'health', label: 'здоровье' },
-  { id: 'programs', label: 'программы' },
-]);
+// Закрытые разделы (здоровье, программы, ИИ) скрыты в MVP, чтобы не создавать когнитивный диссонанс
+const TABS = Object.freeze([{ id: 'home', label: 'главная' }]);
 
 const HINT_SERVICES = Object.freeze([
   { id: 'taiga', title: 'тайга и тёплые камни', meta: '90 мин, глубокое расслабление', tone: 'warm' },
@@ -71,6 +69,12 @@ export class IstinaHome extends LitElement {
     hintPhoneShake: { type: Boolean },
     toastText: { type: String },
     clientData: { type: Object },
+    studioConfig: { type: Object },
+    visitRatingScore: { type: Number },
+    masseurNotes: { type: String },
+    privateAvatarUrl: { type: String },
+    passcodeEnabled: { type: Boolean },
+    pushEnabled: { type: Boolean },
   };
 
   constructor() {
@@ -97,6 +101,25 @@ export class IstinaHome extends LitElement {
     this.hintPhoneShake = false;
     this.toastText = '';
     this.clientData = null;
+    this.studioConfig = {
+      bookingUrl: 'https://dikidi.net/',
+      address: STUDIO_ADDRESS,
+      addressHint: '',
+      coords: STUDIO_COORDS,
+      detailsNote: '',
+      loyaltyTiers: [
+        { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
+        { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
+        { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
+      ],
+      riderTemplate: null,
+      masters: [],
+    };
+    this.visitRatingScore = 76;
+    this.masseurNotes = '';
+    this.privateAvatarUrl = '';
+    this.passcodeEnabled = false;
+    this.pushEnabled = true;
 
     this._carouselTimer = null;
     this._loyaltyTimer = null;
@@ -126,6 +149,19 @@ export class IstinaHome extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._restartCarouselTimer();
+    this._loadStudioConfig();
+  }
+
+  async _loadStudioConfig() {
+    try {
+      const res = await fetch('/api/public/config');
+      if (res.ok) {
+        const cfg = await res.json();
+        this.studioConfig = { ...this.studioConfig, ...cfg };
+      }
+    } catch {
+      // Используем дефолтные значения при офлайне
+    }
   }
 
   disconnectedCallback() {
@@ -386,13 +422,10 @@ export class IstinaHome extends LitElement {
     }, 2400);
   }
 
-  _handleBookClick(slide) {
+  _handleBookClick() {
     triggerStepHaptic();
-    if (slide?.type === 'certificate' && slide.certificateKind === 'service') {
-      this._showToast('переход к записи на выбранную услугу');
-      return;
-    }
-    this._showToast('открываем выбор времени для записи');
+    const targetUrl = this.studioConfig?.bookingUrl || 'https://dikidi.net/';
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
   }
 
   _handleDetailsClick(slide) {
@@ -405,8 +438,9 @@ export class IstinaHome extends LitElement {
 
   _handleCopyAddress() {
     triggerStepHaptic();
+    const addr = this.studioConfig?.address || STUDIO_ADDRESS;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(STUDIO_ADDRESS).catch(() => {});
+      navigator.clipboard.writeText(addr).catch(() => {});
     }
     this.addressCopied = true;
     this._showToast('адрес скопирован');
@@ -417,7 +451,8 @@ export class IstinaHome extends LitElement {
 
   _handleOpenMaps() {
     triggerStepHaptic();
-    const url = `https://yandex.ru/maps/?rtext=~${STUDIO_COORDS.lat},${STUDIO_COORDS.lon}&rtt=auto`;
+    const c = this.studioConfig?.coords || STUDIO_COORDS;
+    const url = `https://yandex.ru/maps/?rtext=~${c.lat},${c.lon}&rtt=auto`;
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
@@ -481,7 +516,7 @@ export class IstinaHome extends LitElement {
     event.target.value = formatted;
   }
 
-  _submitHintPhone() {
+  async _submitHintPhone() {
     if (!isValidRuPhone(this.hintRecipientPhone)) {
       triggerStepHaptic();
       this.hintPhoneShake = false;
@@ -494,25 +529,64 @@ export class IstinaHome extends LitElement {
       return;
     }
     triggerStepHaptic();
+    const selectedService = HINT_SERVICES[this.hintServiceIndex];
+    fetch('/api/client/hints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        senderName: this.guestName,
+        serviceTitle: selectedService?.title || 'ритуал истины',
+        recipientName: this.hintRecipientName,
+        recipientPhone: this.hintRecipientPhone,
+      }),
+    }).catch(() => {});
     this.hintStep = 4;
   }
 
+  async _submitVisitRating() {
+    triggerStepHaptic();
+    await fetch('/api/client/visit-rating', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ score: this.visitRatingScore }),
+    }).catch(() => {});
+    this._closeSheet();
+    this._showToast('спасибо за оценку визита');
+  }
+
+  async _saveMasseurNotes() {
+    triggerStepHaptic();
+    await fetch('/api/client/rider', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ masseurNotes: this.masseurNotes }),
+    }).catch(() => {});
+    this._showToast('заметка для массажиста сохранена');
+  }
+
+  _onAvatarSelect(event) {
+    const file = event.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    this.privateAvatarUrl = URL.createObjectURL(file);
+    this._showToast('аватар обновлён (видите только вы)');
+  }
+
   _renderAddressBlock() {
+    const addr = this.studioConfig?.address || STUDIO_ADDRESS;
+    const coords = this.studioConfig?.coords || STUDIO_COORDS;
     return html`
       <div class="sheet-section-title">адрес</div>
-      <div class="address-map-card" @click=${this._handleOpenMaps}>
-        <div class="address-map-preview" aria-hidden="true">
-          <div class="address-map-grid"></div>
-          <div class="address-map-building address-map-building--main"></div>
-          <div class="address-map-building address-map-building--a"></div>
-          <div class="address-map-building address-map-building--b"></div>
-          <div class="address-map-pin">
-            <span class="address-map-pin-pulse"></span>
-            <span class="address-map-pin-dot"></span>
-          </div>
-        </div>
+      <div class="address-map-card">
+        <istina-studio-map-3d
+          .lat=${coords.lat}
+          .lon=${coords.lon}
+          .address=${addr}
+        ></istina-studio-map-3d>
         <div class="address-map-footer">
-          <span class="address-map-text">${STUDIO_ADDRESS}</span>
+          <span class="address-map-text" @click=${this._handleOpenMaps}>${addr}</span>
           <button
             type="button"
             class="address-copy-pill"
@@ -722,27 +796,19 @@ export class IstinaHome extends LitElement {
 
           <div class="sheet-section-title">какие уровни бывают?</div>
           <div class="loyalty-tiers-list">
-            <div class="loyalty-tier-item">
-              <div class="loyalty-tier-head">
-                <span class="loyalty-tier-name">базовый уровень</span>
-                <span class="loyalty-tier-pct">3%</span>
-              </div>
-              <div class="loyalty-tier-desc">до 7 визитов, кэшбэк баллами от оплаченной услуги</div>
-            </div>
-            <div class="loyalty-tier-item">
-              <div class="loyalty-tier-head">
-                <span class="loyalty-tier-name">средний уровень</span>
-                <span class="loyalty-tier-pct">5%</span>
-              </div>
-              <div class="loyalty-tier-desc">от 8 до 15 визитов, списание до 10% от услуги</div>
-            </div>
-            <div class="loyalty-tier-item">
-              <div class="loyalty-tier-head">
-                <span class="loyalty-tier-name">высокий уровень</span>
-                <span class="loyalty-tier-pct">7%</span>
-              </div>
-              <div class="loyalty-tier-desc">от 16 визитов, баллы хранятся 6 месяцев</div>
-            </div>
+            ${(this.studioConfig?.loyaltyTiers || []).map(
+              (tier) => html`
+                <div class="loyalty-tier-item">
+                  <div class="loyalty-tier-head">
+                    <span class="loyalty-tier-name">${tier.name}</span>
+                    <span class="loyalty-tier-pct">${tier.percent}%</span>
+                  </div>
+                  <div class="loyalty-tier-desc">
+                    от ${tier.minVisits} визитов, кэшбэк баллами от оплаченной услуги
+                  </div>
+                </div>
+              `,
+            )}
           </div>
         </div>
       </div>
@@ -997,27 +1063,204 @@ export class IstinaHome extends LitElement {
     `;
   }
 
-  _renderSecondaryTab() {
-    const map = {
-      ai: {
-        title: 'ии помощник',
-        text: 'персональный спокойный ассистент по ритуалам и восстановлению скоро откроется здесь',
-      },
-      health: {
-        title: 'здоровье',
-        text: 'ваше личное пространство медитаций, ритуалов и самочувствия, скрытое от студии',
-      },
-      programs: {
-        title: 'программы',
-        text: 'подборка массажей, спа-программ и подарочных сертификатов истины',
-      },
-    };
-    const info = map[this.activeTab] || map.ai;
+  _renderVisitRatingSheet() {
+    const score = this.visitRatingScore;
+    const moodText =
+      score < 35 ? 'есть что улучшить' : score < 70 ? 'спокойно и приятно' : 'полное расслабление';
+
     return html`
-      <div class="home-tab-placeholder">
-        <div class="home-white-card">
-          <div class="carousel-title">${info.title}</div>
-          <div class="carousel-subtitle home-placeholder-text">${info.text}</div>
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet rating-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="rating-sheet-inner">
+            <h2 class="rating-title">как вам визит?</h2>
+
+            <div class="rating-orb-stage" style="--score: ${score / 100}">
+              <div class="rating-orb"></div>
+              <div class="rating-mood-label">${moodText}</div>
+            </div>
+
+            <div class="rating-slider-block">
+              <input
+                type="range"
+                class="istina-range"
+                min="0"
+                max="100"
+                .value=${String(score)}
+                @input=${(e) => {
+                  const next = Number(e.target.value);
+                  if (Math.abs(next - this.visitRatingScore) >= 8) triggerStepHaptic();
+                  this.visitRatingScore = next;
+                }}
+              />
+              <div class="rider-slider-ends">
+                <span>не понравилось</span>
+                <span>понравилось</span>
+              </div>
+            </div>
+
+            <div class="hint-actions">
+              <button type="button" class="btn-primary home-cta-btn" @click=${this._submitVisitRating}>
+                оценить
+              </button>
+              <button type="button" class="rating-skip-link" @click=${this._closeSheet}>
+                не оценивать
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderPrivacySheet() {
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="sheet-white-card">
+            <div class="carousel-title">настройки и приватность</div>
+
+            <div class="priv-toggle-row">
+              <div>
+                <div class="priv-row-title">защита входа паролем</div>
+                <div class="priv-row-sub">запрос кода при открытии</div>
+              </div>
+              <button
+                type="button"
+                class="istina-switch ${this.passcodeEnabled ? 'is-on' : ''}"
+                @click=${() => {
+                  triggerStepHaptic();
+                  this.passcodeEnabled = !this.passcodeEnabled;
+                }}
+              >
+                <span></span>
+              </button>
+            </div>
+
+            <div class="priv-toggle-row">
+              <div>
+                <div class="priv-row-title">push уведомления</div>
+                <div class="priv-row-sub">напоминания о визитах</div>
+              </div>
+              <button
+                type="button"
+                class="istina-switch ${this.pushEnabled ? 'is-on' : ''}"
+                @click=${() => {
+                  triggerStepHaptic();
+                  this.pushEnabled = !this.pushEnabled;
+                }}
+              >
+                <span></span>
+              </button>
+            </div>
+
+            <div class="priv-info-pill">
+              <div class="priv-row-title">аватар и личные заметки скрыты</div>
+              <div class="priv-row-sub">администратор и студия их не видят (152-фз)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderProfileTab(data) {
+    const initial = getProfileInitial(this.guestName);
+    return html`
+      <div class="profile-stack">
+        <div class="profile-hero-card">
+          <label class="profile-avatar-btn" title="изменить аватар">
+            ${this.privateAvatarUrl
+              ? html`<img class="profile-avatar-img" src=${this.privateAvatarUrl} alt="" />`
+              : html`<span>${initial}</span>`}
+            <input type="file" accept="image/*" hidden @change=${this._onAvatarSelect} />
+          </label>
+          <div class="profile-hero-info">
+            <div class="carousel-title">${this.guestName || 'гость истины'}</div>
+            <div class="carousel-subtitle">яндекс id подключён</div>
+            <div class="profile-avatar-hint">аватар скрыт от студии</div>
+          </div>
+        </div>
+
+        <div class="profile-metrics-row">
+          <div class="profile-metric-pill">
+            <span class="profile-metric-lbl">дата</span>
+            <span class="profile-metric-val">14.05</span>
+          </div>
+          <div class="profile-metric-pill">
+            <span class="profile-metric-lbl">рост</span>
+            <span class="profile-metric-val">168 см</span>
+          </div>
+          <div class="profile-metric-pill">
+            <span class="profile-metric-lbl">вес</span>
+            <span class="profile-metric-val">56 кг</span>
+          </div>
+        </div>
+
+        <div class="home-white-card profile-rider-box">
+          <button
+            type="button"
+            class="profile-inner-row"
+            @click=${() => this._openSheet('rider')}
+          >
+            <span class="priv-row-title">анкета и предпочтения</span>
+            <span class="priv-row-sub">открыть райдер гостя</span>
+          </button>
+
+          <div class="profile-masseur-box">
+            <span class="priv-row-title">данные для массажиста</span>
+            <input
+              type="text"
+              class="profile-masseur-input"
+              placeholder="произвольные заметки вне райдера..."
+              .value=${this.masseurNotes}
+              @input=${(e) => {
+                this.masseurNotes = e.target.value;
+              }}
+              @blur=${this._saveMasseurNotes}
+            />
+          </div>
+        </div>
+
+        <div class="home-quick-row">
+          <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
+            <span class="home-quick-title">карта<br />лояльности</span>
+            <span class="home-quick-desc">${data.loyalty.points} балла</span>
+          </button>
+          <button type="button" class="home-quick-card" @click=${() => this._openSheet('history')}>
+            <span class="home-quick-title">история<br />посещения</span>
+            <span class="home-quick-desc">визиты и оценки</span>
+          </button>
+        </div>
+
+        <div class="home-white-card profile-links-card">
+          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('rating')}>
+            <span class="priv-row-title">оценить последний визит</span>
+            <span class="priv-row-sub">как вам визит?</span>
+          </button>
+          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('privacy')}>
+            <span class="priv-row-title">настройки и приватность</span>
+            <span class="priv-row-sub">защита входа, пуши, 152-фз</span>
+          </button>
         </div>
       </div>
     `;
@@ -1125,13 +1368,13 @@ export class IstinaHome extends LitElement {
                   </div>
                 </div>
               `
-            : this._renderSecondaryTab()}
+            : this._renderProfileTab(data)}
         </div>
 
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
 
-      <!-- Нижний мягкий блюр и таббар строго по Figma 43:102 (без обводки, скролл внутри) -->
+      <!-- Нижний таббар MVP: только активная Главная и Профиль (закрытые разделы скрыты) -->
       <div class="home-bottom-fade" aria-hidden="true"></div>
       <nav class="home-nav-wrap" aria-label="разделы приложения">
         <div class="home-nav-pill">
@@ -1151,14 +1394,16 @@ export class IstinaHome extends LitElement {
               `,
             )}
           </div>
-          <div class="home-nav-edge-fade" aria-hidden="true"></div>
         </div>
 
         <button
           type="button"
-          class="home-profile-btn"
+          class="home-profile-btn ${this.activeTab === 'profile' ? 'is-active' : ''}"
           aria-label="профиль"
-          @click=${() => this._showToast('профиль откроется в следующем этапе')}
+          @click=${() => {
+            triggerStepHaptic();
+            this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
+          }}
         >
           ${initial}
         </button>
@@ -1169,6 +1414,20 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'loyalty' ? this._renderLoyaltySheet(data) : nothing}
       ${this.activeSheet === 'history' ? this._renderHistorySheet(data) : nothing}
       ${this.activeSheet === 'hint' ? this._renderHintFlow() : nothing}
+      ${this.activeSheet === 'rating' ? this._renderVisitRatingSheet() : nothing}
+      ${this.activeSheet === 'privacy' ? this._renderPrivacySheet() : nothing}
+      ${this.activeSheet === 'rider'
+        ? html`
+            <istina-rider-flow
+              .steps=${this.studioConfig?.riderTemplate}
+              @istina:rider-close=${this._closeSheet}
+              @istina:rider-saved=${() => {
+                this._closeSheet();
+                this._showToast('райдер сохранён');
+              }}
+            ></istina-rider-flow>
+          `
+        : nothing}
 
       ${this._isLocalhost
         ? html`

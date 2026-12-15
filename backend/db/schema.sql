@@ -184,3 +184,68 @@ CREATE TABLE IF NOT EXISTS ai_recommendations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_recommendations_client_profile ON ai_recommendations (client_id, profile_type, score DESC);
+
+-- Настройки студии (DIKIDI URL, адрес, уровни лояльности, шаблон райдера).
+CREATE TABLE IF NOT EXISTS studio_settings (
+  key TEXT PRIMARY KEY,
+  value_json JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Расширение мастеров под видеовизитки и предпросмотр.
+ALTER TABLE masters ADD COLUMN IF NOT EXISTS experience_years INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE masters ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '';
+
+-- Входящие намёки на подарки (ПДн получателя зашифрованы).
+CREATE TABLE IF NOT EXISTS gift_hints (
+  id BIGSERIAL PRIMARY KEY,
+  sender_client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  service_title TEXT NOT NULL,
+  recipient_name_enc TEXT,
+  recipient_phone_enc TEXT NOT NULL,
+  recipient_phone_bidx TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'contacted', 'completed', 'archived')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Абонементы и сертификаты двух видов (deposit / service) с одноразовой claim-ссылкой.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  total_visits INTEGER NOT NULL CHECK (total_visits > 0),
+  used_visits INTEGER NOT NULL DEFAULT 0 CHECK (used_visits >= 0),
+  claim_token_hash TEXT UNIQUE,
+  claimed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS certificates (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('deposit', 'service')),
+  amount_rub INTEGER NOT NULL DEFAULT 0,
+  balance_rub INTEGER NOT NULL DEFAULT 0,
+  service_title TEXT NOT NULL DEFAULT '',
+  claim_token_hash TEXT UNIQUE,
+  claimed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Карта лояльности и оценки визитов («как вам визит?»).
+CREATE TABLE IF NOT EXISTS loyalty_accounts (
+  client_id BIGINT PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+  card_number TEXT NOT NULL UNIQUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS visit_ratings (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  appointment_id BIGINT REFERENCES appointments(id) ON DELETE SET NULL,
+  score INTEGER NOT NULL CHECK (score >= 0 AND score <= 100),
+  comment_enc TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

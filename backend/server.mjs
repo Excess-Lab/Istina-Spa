@@ -17,6 +17,7 @@ import { createRateLimiter } from './auth/rate-limit.mjs';
 import { createYandexOAuth } from './auth/yandex-oauth.mjs';
 import { createMemoryStore } from './store/memory-store.mjs';
 import { createPostgresStore } from './store/postgres-store.mjs';
+import { createMvpExtension } from './store/mvp-extension.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -113,6 +114,7 @@ export function createApp({
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
+  const mvp = createMvpExtension({ keyRing: ring });
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -125,6 +127,58 @@ export function createApp({
     try {
       if (method === 'GET' && path === '/api/health') {
         return sendJson(res, 200, { ok: true, service: 'istina-spa-backend', kid: ring.currentKid });
+      }
+
+      if (method === 'GET' && path === '/api/public/config') {
+        const settings = mvp.getSettings();
+        return sendJson(res, 200, {
+          ...settings,
+          masters: mvp.listMasters().filter((m) => m.isActive),
+        });
+      }
+
+      if (method === 'POST' && path === '/api/client/hints') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const hint = mvp.createGiftHint({
+          senderClientId: clientSession?.clientId || null,
+          senderName: body.senderName || '',
+          serviceTitle: body.serviceTitle,
+          recipientName: body.recipientName || '',
+          recipientPhone: body.recipientPhone,
+        });
+        return sendJson(res, 201, { ok: true, id: hint.id });
+      }
+
+      if (method === 'POST' && path === '/api/client/visit-rating') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const rating = mvp.createVisitRating({
+          clientId: clientSession?.clientId || null,
+          appointmentId: body.appointmentId || null,
+          score: body.score,
+          comment: body.comment || '',
+        });
+        return sendJson(res, 201, { ok: true, rating });
+      }
+
+      if (method === 'POST' && path === '/api/client/rider') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
+          answers: body.answers || {},
+          masseurNotes: body.masseurNotes || '',
+        });
+        return sendJson(res, 200, { ok: true, rider: saved });
       }
 
       if (method === 'GET' && path === '/api/auth/yandex/url') {
@@ -456,21 +510,110 @@ export function createApp({
           return sendJson(res, 200, { appointment });
         }
 
-        // Masters
+        // Masters (расширенные: имя, стаж, описание, видеовизитка)
         if (method === 'GET' && path === '/api/istina/masters') {
-          return sendJson(res, 200, { masters: await dataStore.listMasters() });
+          return sendJson(res, 200, { masters: mvp.listMasters() });
         }
         if (method === 'POST' && path === '/api/istina/masters') {
           const body = await readJsonBody(req);
-          const master = await dataStore.createMaster(body);
+          const master = mvp.upsertMaster(null, body);
           await audit('masters.create', 'master', master.id, Object.keys(body));
           return sendJson(res, 201, { master });
         }
         const masterMatch = /^\/api\/istina\/masters\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && masterMatch) {
+          const body = await readJsonBody(req);
+          const master = mvp.upsertMaster(Number(masterMatch[1]), body);
+          await audit('masters.update', 'master', master.id, Object.keys(body));
+          return sendJson(res, 200, { master });
+        }
         if (method === 'DELETE' && masterMatch) {
-          const deleted = await dataStore.deleteMaster(Number(masterMatch[1]));
+          const deleted = mvp.deleteMaster(Number(masterMatch[1]));
           await audit('masters.delete', 'master', masterMatch[1]);
           return sendJson(res, deleted ? 200 : 404, { deleted });
+        }
+
+        // Studio settings (DIKIDI URL, адрес, детали, названия уровней лояльности, шаблон райдера)
+        if (method === 'GET' && path === '/api/istina/settings') {
+          return sendJson(res, 200, { settings: mvp.getSettings() });
+        }
+        if (method === 'PATCH' && path === '/api/istina/settings') {
+          const body = await readJsonBody(req);
+          const settings = mvp.updateSettings(body);
+          await audit('settings.update', 'settings', 'studio', Object.keys(body));
+          return sendJson(res, 200, { settings });
+        }
+
+        // Gift Hints («Намекнуть»)
+        if (method === 'GET' && path === '/api/istina/hints') {
+          return sendJson(res, 200, { hints: mvp.listGiftHints() });
+        }
+        const hintMatch = /^\/api\/istina\/hints\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && hintMatch) {
+          const body = await readJsonBody(req);
+          const hint = mvp.updateGiftHintStatus(Number(hintMatch[1]), body.status);
+          if (!hint) return sendJson(res, 404, { error: 'Hint not found.' });
+          await audit('hints.update', 'gift_hint', hint.id, ['status']);
+          return sendJson(res, 200, { hint });
+        }
+
+        // Subscriptions (выпуск + быстрое списание 1 визита)
+        if (method === 'GET' && path === '/api/istina/subscriptions') {
+          return sendJson(res, 200, { subscriptions: mvp.listSubscriptions() });
+        }
+        if (method === 'POST' && path === '/api/istina/subscriptions') {
+          const body = await readJsonBody(req);
+          const created = mvp.createSubscription(body);
+          await audit('subscriptions.create', 'subscription', created.subscription.id, Object.keys(body));
+          return sendJson(res, 201, created);
+        }
+        const subConsumeMatch = /^\/api\/istina\/subscriptions\/(\d+)\/consume$/.exec(path);
+        if (method === 'POST' && subConsumeMatch) {
+          const sub = mvp.consumeSubscriptionVisit(Number(subConsumeMatch[1]));
+          if (!sub) return sendJson(res, 404, { error: 'Subscription not found.' });
+          await audit('subscriptions.consume', 'subscription', sub.id, ['usedVisits']);
+          return sendJson(res, 200, { subscription: sub });
+        }
+
+        // Certificates (deposit / service + claim-ссылка)
+        if (method === 'GET' && path === '/api/istina/certificates') {
+          return sendJson(res, 200, { certificates: mvp.listCertificates() });
+        }
+        if (method === 'POST' && path === '/api/istina/certificates') {
+          const body = await readJsonBody(req);
+          const created = mvp.createCertificate(body);
+          await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
+          return sendJson(res, 201, created);
+        }
+
+        // Loyalty (карта, баллы, списание по 6-значному коду)
+        if (method === 'GET' && path === '/api/istina/loyalty') {
+          return sendJson(res, 200, {
+            accounts: mvp.listLoyaltyAccounts(),
+            tiers: mvp.getSettings().loyaltyTiers,
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/adjust') {
+          const body = await readJsonBody(req);
+          const account = mvp.adjustLoyaltyPoints(body.clientId, body.deltaPoints, body.deltaVisits);
+          await audit('loyalty.adjust', 'loyalty', body.clientId, ['points', 'visitsCount']);
+          return sendJson(res, 200, { account });
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/issue-code') {
+          const body = await readJsonBody(req);
+          const issued = mvp.issueLoyaltyCode(body.clientId, body.serviceTitle);
+          return sendJson(res, 201, issued);
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/redeem') {
+          const body = await readJsonBody(req);
+          const result = mvp.redeemLoyaltyCode(body.code, body.pointsToSpend);
+          await audit('loyalty.redeem', 'loyalty', result.clientId, ['points']);
+          return sendJson(res, 200, result);
+        }
+
+        // Visit ratings («как вам визит?»)
+        if (method === 'GET' && path === '/api/istina/ratings') {
+          return sendJson(res, 200, { ratings: mvp.listVisitRatings() });
         }
 
         // Services

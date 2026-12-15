@@ -1,0 +1,838 @@
+/*
+  Админ-панель Istina-Spa на Lit + JS в стилистике клиентского приложения.
+
+  Разделы:
+  - клиенты (поиск по имени и телефону, история посещений, райдер и заметки
+    массажисту; без «Здоровья» и без аватарок гостей);
+  - намёки на подарки;
+  - карта лояльности (списание по 6-значному коду, баланс, редактирование уровней);
+  - абонементы (быстрое списание визита в 1 клик) и сертификаты (депозит / услуга + claim-ссылка);
+  - мастера и видеовизитки (загрузка видео и живой предпросмотр карточки);
+  - настройки студии (ссылка DIKIDI «записаться», адрес/3D-карта, детали, шаблон райдера).
+*/
+import { LitElement, html, nothing } from 'lit';
+
+const ADMIN_TABS = Object.freeze([
+  { id: 'clients', label: 'клиенты' },
+  { id: 'hints', label: 'намёки' },
+  { id: 'loyalty', label: 'лояльность' },
+  { id: 'passes', label: 'абонементы и серт.' },
+  { id: 'masters', label: 'мастера' },
+  { id: 'settings', label: 'настройки' },
+]);
+
+function readCookie(name) {
+  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+export class IstinaAdmin extends LitElement {
+  static properties = {
+    authenticated: { type: Boolean },
+    activeTab: { type: String },
+    loginEmail: { type: String },
+    loginPassword: { type: String },
+    loginTotp: { type: String },
+    errorText: { type: String },
+    toastText: { type: String },
+    searchQuery: { type: String },
+    clients: { type: Array },
+    hints: { type: Array },
+    loyaltyAccounts: { type: Array },
+    subscriptions: { type: Array },
+    certificates: { type: Array },
+    masters: { type: Array },
+    ratings: { type: Array },
+    settings: { type: Object },
+    redeemCode: { type: String },
+    redeemPoints: { type: Number },
+    newSubTitle: { type: String },
+    newSubTotal: { type: Number },
+    newCertKind: { type: String },
+    newCertAmount: { type: Number },
+    newCertService: { type: String },
+    lastClaimUrl: { type: String },
+    editMasterId: { type: Number },
+    editMasterName: { type: String },
+    editMasterExp: { type: Number },
+    editMasterBio: { type: String },
+    editMasterVideoUrl: { type: String },
+  };
+
+  constructor() {
+    super();
+    this.authenticated = false;
+    this.activeTab = 'clients';
+    this.loginEmail = '';
+    this.loginPassword = '';
+    this.loginTotp = '';
+    this.errorText = '';
+    this.toastText = '';
+    this.searchQuery = '';
+    this.clients = [];
+    this.hints = [];
+    this.loyaltyAccounts = [];
+    this.subscriptions = [];
+    this.certificates = [];
+    this.masters = [];
+    this.ratings = [];
+    this.settings = {
+      bookingUrl: 'https://dikidi.net/',
+      address: 'ул. 40 лет Победы, 1, Волжский',
+      addressHint: '',
+      detailsNote: '',
+      loyaltyTiers: [
+        { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
+        { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
+        { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
+      ],
+      riderTemplate: [],
+    };
+    this.redeemCode = '';
+    this.redeemPoints = 0;
+    this.newSubTitle = 'абонемент на 5 визитов';
+    this.newSubTotal = 5;
+    this.newCertKind = 'deposit';
+    this.newCertAmount = 5000;
+    this.newCertService = 'тайга и тёплые камни';
+    this.lastClaimUrl = '';
+    this.editMasterId = 0;
+    this.editMasterName = 'валерия';
+    this.editMasterExp = 10;
+    this.editMasterBio = 'глубокий расслабляющий массаж';
+    this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+    this._toastTimer = null;
+  }
+
+  createRenderRoot() {
+    return this;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._checkSession();
+  }
+
+  _notify(msg) {
+    clearTimeout(this._toastTimer);
+    this.toastText = msg;
+    this._toastTimer = setTimeout(() => {
+      this.toastText = '';
+    }, 2600);
+  }
+
+  async _api(path, { method = 'GET', body = null } = {}) {
+    const headers = { 'content-type': 'application/json' };
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
+      const csrf = readCookie('istina_csrf');
+      if (csrf) headers['x-istina-csrf'] = csrf;
+    }
+    const res = await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Ошибка ${res.status}`);
+    }
+    return data;
+  }
+
+  async _checkSession() {
+    try {
+      const data = await this._api('/api/auth/me');
+      if (data.authenticated) {
+        this.authenticated = true;
+        await this._loadAll();
+      }
+    } catch {
+      this.authenticated = false;
+    }
+  }
+
+  async _handleLogin(e) {
+    e.preventDefault();
+    this.errorText = '';
+    try {
+      await this._api('/api/auth/login', {
+        method: 'POST',
+        body: {
+          email: this.loginEmail,
+          password: this.loginPassword,
+          totpCode: this.loginTotp,
+        },
+      });
+      this.authenticated = true;
+      await this._loadAll();
+    } catch (err) {
+      this.errorText = err.message || 'Не удалось войти';
+    }
+  }
+
+  async _loadAll() {
+    try {
+      const [clientsRes, hintsRes, loyaltyRes, subsRes, certsRes, mastersRes, settingsRes, ratingsRes] =
+        await Promise.all([
+          this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
+          this._api('/api/istina/hints'),
+          this._api('/api/istina/loyalty'),
+          this._api('/api/istina/subscriptions'),
+          this._api('/api/istina/certificates'),
+          this._api('/api/istina/masters'),
+          this._api('/api/istina/settings'),
+          this._api('/api/istina/ratings'),
+        ]);
+      this.clients = clientsRes.clients || [];
+      this.hints = hintsRes.hints || [];
+      this.loyaltyAccounts = loyaltyRes.accounts || [];
+      this.subscriptions = subsRes.subscriptions || [];
+      this.certificates = certsRes.certificates || [];
+      this.masters = mastersRes.masters || [];
+      this.ratings = ratingsRes.ratings || [];
+      if (settingsRes.settings) this.settings = settingsRes.settings;
+      if (this.masters.length && !this.editMasterId) {
+        this._selectMaster(this.masters[0]);
+      }
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _searchClients(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/clients/search', {
+        method: 'POST',
+        body: { query: this.searchQuery },
+      });
+      this.clients = res.clients || [];
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _setHintStatus(id, status) {
+    try {
+      await this._api(`/api/istina/hints/${id}`, { method: 'PATCH', body: { status } });
+      await this._loadAll();
+      this._notify('статус намёка обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleRedeemCode(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/loyalty/redeem', {
+        method: 'POST',
+        body: { code: this.redeemCode, pointsToSpend: Number(this.redeemPoints) || 0 },
+      });
+      this.redeemCode = '';
+      this.redeemPoints = 0;
+      await this._loadAll();
+      this._notify(`код принят, процедура: ${res.serviceTitle}`);
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateSub(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/subscriptions', {
+        method: 'POST',
+        body: { title: this.newSubTitle, totalVisits: Number(this.newSubTotal) || 5 },
+      });
+      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      await this._loadAll();
+      this._notify('абонемент создан');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleConsumeSub(id) {
+    try {
+      await this._api(`/api/istina/subscriptions/${id}/consume`, { method: 'POST', body: {} });
+      await this._loadAll();
+      this._notify('списано 1 посещение');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateCert(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/certificates', {
+        method: 'POST',
+        body: {
+          kind: this.newCertKind,
+          amountRub: Number(this.newCertAmount) || 0,
+          serviceTitle: this.newCertService,
+        },
+      });
+      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      await this._loadAll();
+      this._notify('сертификат выпущен');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _selectMaster(m) {
+    this.editMasterId = m.id;
+    this.editMasterName = m.name;
+    this.editMasterExp = m.experienceYears || 0;
+    this.editMasterBio = m.bio || '';
+    this.editMasterVideoUrl = m.videoUrl || '/assets/hero-flower.mp4';
+  }
+
+  _onMasterVideoFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('video/')) {
+      this._notify('выберите видео-файл mp4 / webm / mov');
+      return;
+    }
+    this.editMasterVideoUrl = URL.createObjectURL(file);
+    this._notify('видео загружено в предпросмотр');
+  }
+
+  async _handleSaveMaster(e) {
+    e.preventDefault();
+    try {
+      const body = {
+        name: this.editMasterName,
+        experienceYears: Number(this.editMasterExp) || 0,
+        bio: this.editMasterBio,
+        videoUrl: this.editMasterVideoUrl,
+      };
+      if (this.editMasterId) {
+        await this._api(`/api/istina/masters/${this.editMasterId}`, { method: 'PATCH', body });
+      } else {
+        await this._api('/api/istina/masters', { method: 'POST', body });
+      }
+      await this._loadAll();
+      this._notify('профиль мастера сохранён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleSaveSettings(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/settings', {
+        method: 'PATCH',
+        body: this.settings,
+      });
+      this.settings = res.settings;
+      this._notify('настройки студии сохранены');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _updateTierField(index, field, value) {
+    const tiers = (this.settings.loyaltyTiers || []).map((t, idx) =>
+      idx === index ? { ...t, [field]: field === 'name' ? value : Number(value) || 0 } : t,
+    );
+    this.settings = { ...this.settings, loyaltyTiers: tiers };
+  }
+
+  _renderLogin() {
+    return html`
+      <div class="admin-login-shell">
+        <form class="admin-card admin-login-card" @submit=${this._handleLogin}>
+          <div class="admin-brand">ИСтИНа</div>
+          <h1 class="admin-h1">вход в админку</h1>
+          <p class="admin-sub">email, пароль и одноразовый код totp</p>
+
+          <label class="admin-field">
+            <span>email</span>
+            <input
+              type="email"
+              required
+              .value=${this.loginEmail}
+              @input=${(e) => {
+                this.loginEmail = e.target.value;
+              }}
+            />
+          </label>
+          <label class="admin-field">
+            <span>пароль</span>
+            <input
+              type="password"
+              required
+              .value=${this.loginPassword}
+              @input=${(e) => {
+                this.loginPassword = e.target.value;
+              }}
+            />
+          </label>
+          <label class="admin-field">
+            <span>код totp (6 цифр)</span>
+            <input
+              type="text"
+              inputmode="numeric"
+              .value=${this.loginTotp}
+              @input=${(e) => {
+                this.loginTotp = e.target.value;
+              }}
+            />
+          </label>
+
+          ${this.errorText ? html`<div class="admin-error">${this.errorText}</div>` : nothing}
+          <button type="submit" class="btn-primary home-cta-btn">войти</button>
+        </form>
+      </div>
+    `;
+  }
+
+  render() {
+    if (!this.authenticated) return this._renderLogin();
+
+    return html`
+      <div class="admin-layout">
+        <header class="admin-header">
+          <div class="admin-brand-row">
+            <span class="admin-brand">ИСтИНа</span>
+            <span class="admin-badge">админка</span>
+          </div>
+          <nav class="admin-tabs">
+            ${ADMIN_TABS.map(
+              (t) => html`
+                <button
+                  type="button"
+                  class="admin-tab ${this.activeTab === t.id ? 'is-active' : ''}"
+                  @click=${() => {
+                    this.activeTab = t.id;
+                  }}
+                >
+                  ${t.label}
+                </button>
+              `,
+            )}
+          </nav>
+        </header>
+
+        <main class="admin-main">
+          ${this.activeTab === 'clients'
+            ? html`
+                <div class="admin-card">
+                  <h2 class="admin-h2">клиенты и история посещений</h2>
+                  <p class="admin-sub">поиск по имени или номеру телефона, без раздела «здоровье» и аватарок</p>
+                  <form class="admin-inline-form" @submit=${this._searchClients}>
+                    <input
+                      class="admin-input"
+                      type="search"
+                      placeholder="имя или +7..."
+                      .value=${this.searchQuery}
+                      @input=${(e) => {
+                        this.searchQuery = e.target.value;
+                      }}
+                    />
+                    <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">найти</button>
+                  </form>
+
+                  <div class="admin-list">
+                    ${this.clients.length
+                      ? this.clients.map(
+                          (c) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${c.fullName || 'без имени'}</div>
+                                <div class="admin-row-meta">
+                                  ${c.phoneFormatted || 'телефон не указан'}, визитов: ${c.visitsCount || 0}
+                                </div>
+                              </div>
+                              <div class="admin-row-meta">
+                                ${c.birthDate ? `др ${c.birthDate}` : ''}
+                                ${c.metadata?.heightCm ? `, ${c.metadata.heightCm} см` : ''}
+                                ${c.metadata?.weightKg ? `, ${c.metadata.weightKg} кг` : ''}
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">пока нет клиентов по этому запросу</div>`}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'hints'
+            ? html`
+                <div class="admin-card">
+                  <h2 class="admin-h2">намёки на подарки</h2>
+                  <p class="admin-sub">кто и на какую процедуру попросил деликатно намекнуть близкому</p>
+                  <div class="admin-list">
+                    ${this.hints.length
+                      ? this.hints.map(
+                          (h) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${h.serviceTitle}</div>
+                                <div class="admin-row-meta">
+                                  получатель: ${h.recipientName || 'не указано'}, ${h.recipientPhone}
+                                </div>
+                              </div>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip ${h.status === 'contacted' ? 'is-on' : ''}"
+                                  @click=${() => this._setHintStatus(h.id, 'contacted')}
+                                >
+                                  связались
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip ${h.status === 'completed' ? 'is-on' : ''}"
+                                  @click=${() => this._setHintStatus(h.id, 'completed')}
+                                >
+                                  выполнено
+                                </button>
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">входящих намёков пока нет</div>`}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'loyalty'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card" @submit=${this._handleRedeemCode}>
+                    <h2 class="admin-h2">списать баллы по коду</h2>
+                    <p class="admin-sub">введите 6-значный код гостя, процедура подтянется автоматически</p>
+                    <label class="admin-field">
+                      <span>код гостя</span>
+                      <input
+                        type="text"
+                        placeholder="123 456"
+                        .value=${this.redeemCode}
+                        @input=${(e) => {
+                          this.redeemCode = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>списать баллов (до 10% от услуги)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        .value=${String(this.redeemPoints)}
+                        @input=${(e) => {
+                          this.redeemPoints = Number(e.target.value) || 0;
+                        }}
+                      />
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">подтвердить списание</button>
+                  </form>
+
+                  <form class="admin-card" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">названия уровней лояльности</h2>
+                    <p class="admin-sub">изменяются прямо здесь и сразу обновляются у гостей</p>
+                    ${(this.settings.loyaltyTiers || []).map(
+                      (tier, idx) => html`
+                        <div class="admin-tier-edit">
+                          <input
+                            type="text"
+                            .value=${tier.name}
+                            @input=${(e) => this._updateTierField(idx, 'name', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            class="admin-input-narrow"
+                            .value=${String(tier.percent)}
+                            @input=${(e) => this._updateTierField(idx, 'percent', e.target.value)}
+                          />
+                          <span class="admin-row-meta">%</span>
+                        </div>
+                      `,
+                    )}
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить уровни</button>
+                  </form>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'passes'
+            ? html`
+                ${this.lastClaimUrl
+                  ? html`
+                      <div class="admin-card admin-claim-banner">
+                        <div class="admin-row-title">одноразовая ссылка выдачи</div>
+                        <div class="admin-row-meta">${this.lastClaimUrl}</div>
+                      </div>
+                    `
+                  : nothing}
+
+                <div class="admin-grid-2">
+                  <div class="admin-card">
+                    <h2 class="admin-h2">абонементы (быстрое списание)</h2>
+                    <form class="admin-inline-form" @submit=${this._handleCreateSub}>
+                      <input
+                        class="admin-input"
+                        type="text"
+                        .value=${this.newSubTitle}
+                        @input=${(e) => {
+                          this.newSubTitle = e.target.value;
+                        }}
+                      />
+                      <input
+                        class="admin-input admin-input-narrow"
+                        type="number"
+                        min="1"
+                        max="30"
+                        .value=${String(this.newSubTotal)}
+                        @input=${(e) => {
+                          this.newSubTotal = Number(e.target.value) || 5;
+                        }}
+                      />
+                      <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">выпустить</button>
+                    </form>
+                    <div class="admin-list">
+                      ${this.subscriptions.length
+                        ? this.subscriptions.map(
+                            (s) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${s.title}</div>
+                                  <div class="admin-row-meta">
+                                    использовано ${s.usedVisits} из ${s.totalVisits}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  class="btn-primary home-cta-btn admin-btn-sm"
+                                  ?disabled=${s.usedVisits >= s.totalVisits}
+                                  @click=${() => this._handleConsumeSub(s.id)}
+                                >
+                                  списать 1 визит
+                                </button>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">абонементов пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card">
+                    <h2 class="admin-h2">сертификаты (депозит / услуга)</h2>
+                    <form class="admin-stack" @submit=${this._handleCreateCert}>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.newCertKind === 'deposit' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.newCertKind = 'deposit';
+                          }}
+                        >
+                          депозит
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.newCertKind === 'service' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.newCertKind = 'service';
+                          }}
+                        >
+                          на услугу
+                        </button>
+                      </div>
+                      ${this.newCertKind === 'deposit'
+                        ? html`
+                            <label class="admin-field">
+                              <span>номинал (₽)</span>
+                              <input
+                                type="number"
+                                min="500"
+                                step="500"
+                                .value=${String(this.newCertAmount)}
+                                @input=${(e) => {
+                                  this.newCertAmount = Number(e.target.value) || 0;
+                                }}
+                              />
+                            </label>
+                          `
+                        : html`
+                            <label class="admin-field">
+                              <span>название услуги</span>
+                              <input
+                                type="text"
+                                .value=${this.newCertService}
+                                @input=${(e) => {
+                                  this.newCertService = e.target.value;
+                                }}
+                              />
+                            </label>
+                          `}
+                      <button type="submit" class="btn-primary home-cta-btn">выпустить и получить ссылку</button>
+                    </form>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'masters'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card" @submit=${this._handleSaveMaster}>
+                    <h2 class="admin-h2">мастера и видеовизитки</h2>
+                    <div class="admin-row-actions">
+                      ${this.masters.map(
+                        (m) => html`
+                          <button
+                            type="button"
+                            class="admin-chip ${this.editMasterId === m.id ? 'is-on' : ''}"
+                            @click=${() => this._selectMaster(m)}
+                          >
+                            ${m.name}
+                          </button>
+                        `,
+                      )}
+                      <button
+                        type="button"
+                        class="admin-chip"
+                        @click=${() => {
+                          this.editMasterId = 0;
+                          this.editMasterName = '';
+                          this.editMasterExp = 5;
+                          this.editMasterBio = '';
+                          this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+                        }}
+                      >
+                        + новый мастер
+                      </button>
+                    </div>
+
+                    <label class="admin-field">
+                      <span>имя мастера</span>
+                      <input
+                        type="text"
+                        required
+                        .value=${this.editMasterName}
+                        @input=${(e) => {
+                          this.editMasterName = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>опыт (лет)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="60"
+                        .value=${String(this.editMasterExp)}
+                        @input=${(e) => {
+                          this.editMasterExp = Number(e.target.value) || 0;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>описание</span>
+                      <input
+                        type="text"
+                        .value=${this.editMasterBio}
+                        @input=${(e) => {
+                          this.editMasterBio = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>загрузить видеовизитку (mp4 / webm)</span>
+                      <input type="file" accept="video/*" @change=${this._onMasterVideoFile} />
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить мастера</button>
+                  </form>
+
+                  <div class="admin-card admin-preview-col">
+                    <div class="admin-sub">предпросмотр у клиента (как в 44:1382)</div>
+                    <div class="master-spotlight-card admin-master-preview">
+                      <video
+                        class="master-spotlight-video"
+                        src=${this.editMasterVideoUrl}
+                        autoplay
+                        loop
+                        muted
+                        playsinline
+                      ></video>
+                      <div class="master-spotlight-veil"></div>
+                      <span class="master-spotlight-close">закрыть</span>
+                      <div class="master-spotlight-info">
+                        <div class="master-spotlight-name">${this.editMasterName || 'имя мастера'}</div>
+                        <div class="master-spotlight-exp">${this.editMasterExp} лет опыта</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'settings'
+            ? html`
+                <form class="admin-card" @submit=${this._handleSaveSettings}>
+                  <h2 class="admin-h2">настройки студии и кнопки «записаться»</h2>
+                  <p class="admin-sub">все изменения сразу применяются в клиентском приложении</p>
+                  <label class="admin-field">
+                    <span>ссылка «записаться» (DIKIDI URL)</span>
+                    <input
+                      type="url"
+                      required
+                      .value=${this.settings.bookingUrl || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, bookingUrl: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>адрес студии</span>
+                    <input
+                      type="text"
+                      required
+                      .value=${this.settings.address || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, address: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>ориентир входа (в деталях)</span>
+                    <input
+                      type="text"
+                      .value=${this.settings.addressHint || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, addressHint: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>текст в деталях визита</span>
+                    <input
+                      type="text"
+                      .value=${this.settings.detailsNote || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, detailsNote: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <button type="submit" class="btn-primary home-cta-btn">сохранить настройки</button>
+                </form>
+              `
+            : nothing}
+        </main>
+
+        ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
+      </div>
+    `;
+  }
+}
+
+customElements.define('istina-admin', IstinaAdmin);

@@ -1,0 +1,258 @@
+/*
+  Стили админ-панели Istina-Spa в единой дизайн-системе клиентского приложения.
+*/
+.admin-body {
+  background: var(--sheet-bg);
+  color: var(--ink);
+  overflow: auto;
+  min-height: 100vh;
+}
+
+.admin-login-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.admin-login-card {
+  width: min(100%, 400px);
+}
+
+.admin-layout {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.admin-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.admin-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-brand {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--accent-brown);
+}
+
+.admin-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--white);
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--white);
+  padding: 4px;
+  border-radius: 50px;
+}
+
+.admin-tab {
+  border: none;
+  background: transparent;
+  padding: 10px 16px;
+  border-radius: 50px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink);
+  opacity: 0.52;
+  cursor: pointer;
+  transition: background 240ms var(--ease-organic), opacity 200ms var(--ease-soft);
+}
+
+.admin-tab.is-active {
+  background: var(--accent-brown);
+  color: var(--white);
+  opacity: 1;
+}
+
+.admin-card {
+  background: var(--white);
+  border-radius: 34px;
+  corner-shape: squircle;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-h1,
+.admin-h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--ink);
+}
+
+.admin-sub {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.5);
+}
+
+.admin-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.52);
+}
+
+.admin-field input,
+.admin-input {
+  border: none;
+  background: var(--sheet-bg);
+  border-radius: 18px;
+  padding: 13px 16px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--ink);
+  outline: none;
+}
+
+.admin-input-narrow {
+  width: 78px;
+}
+
+.admin-inline-form {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.admin-inline-form .admin-input {
+  flex: 1;
+}
+
+.admin-btn-sm {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 13px 18px;
+  min-height: 44px;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-list-row {
+  background: var(--sheet-bg);
+  border-radius: 22px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-row-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+.admin-row-meta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.52);
+}
+
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-chip {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: var(--sheet-bg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.admin-chip.is-on {
+  background: var(--accent-brown);
+  color: var(--white);
+}
+
+.admin-tier-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-tier-edit input[type='text'] {
+  flex: 1;
+  border: none;
+  background: var(--sheet-bg);
+  border-radius: 16px;
+  padding: 11px 14px;
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.admin-preview-col {
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-master-preview {
+  margin: 0;
+}
+
+.admin-claim-banner {
+  background: #f2ebe7;
+}
+
+.admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-empty {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.45);
+  padding: 12px 4px;
+}
+
+.admin-error {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #9e2a2b;
+}

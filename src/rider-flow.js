@@ -1,0 +1,222 @@
+/*
+  Универсальный движок типовых экранов райдера (Figma 82:281).
+  Рендерит шаги динамически по шаблону из настроек админки (/api/public/config):
+  - slider (ползунок, как сила массажа 82:282)
+  - multi (множественный выбор крупных плашек 82:326)
+  - cards (выбор одной из 2 крупных карточек 82:373)
+  - text (свободная заметка)
+  Один вопрос на экран, много воздуха, тактильная отдача, без прогресс-баров.
+*/
+import { LitElement, html, nothing } from 'lit';
+import { triggerStepHaptic } from './core/haptics.js';
+
+export const FALLBACK_RIDER_TEMPLATE = Object.freeze([
+  {
+    id: 'intensity',
+    type: 'slider',
+    title: 'какая сила\nмассажа?',
+    leftLabel: 'мягко',
+    rightLabel: 'глубоко',
+    options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+    defaultValue: 2,
+    skippable: true,
+  },
+  {
+    id: 'zones',
+    type: 'multi',
+    title: 'на чём сделать\nакцент?',
+    options: ['шея и плечи', 'спина', 'поясница', 'стопы и ноги'],
+    skippable: true,
+  },
+  {
+    id: 'silence',
+    type: 'cards',
+    title: 'как провести\nсеанс?',
+    options: [
+      { id: 'silence', title: 'в тишине', subtitle: 'минимум разговоров' },
+      { id: 'talk', title: 'можно пообщаться', subtitle: 'в спокойном темпе' },
+    ],
+    skippable: false,
+  },
+]);
+
+export class IstinaRiderFlow extends LitElement {
+  static properties = {
+    steps: { type: Array },
+    stepIndex: { type: Number },
+    answers: { type: Object },
+    saving: { type: Boolean },
+  };
+
+  constructor() {
+    super();
+    this.steps = FALLBACK_RIDER_TEMPLATE;
+    this.stepIndex = 0;
+    this.answers = { intensity: 2, zones: ['шея и плечи', 'спина'], silence: 'silence' };
+    this.saving = false;
+  }
+
+  createRenderRoot() {
+    return this;
+  }
+
+  _setAnswer(key, value) {
+    triggerStepHaptic();
+    this.answers = { ...this.answers, [key]: value };
+  }
+
+  _toggleMulti(key, option) {
+    triggerStepHaptic();
+    const current = Array.isArray(this.answers[key]) ? this.answers[key] : [];
+    const next = current.includes(option)
+      ? current.filter((item) => item !== option)
+      : [...current, option];
+    this.answers = { ...this.answers, [key]: next };
+  }
+
+  async _goNext() {
+    triggerStepHaptic();
+    const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
+    if (this.stepIndex < list.length - 1) {
+      this.stepIndex += 1;
+      return;
+    }
+    this.saving = true;
+    try {
+      await fetch('/api/client/rider', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ answers: this.answers }),
+      }).catch(() => {});
+    } finally {
+      this.saving = false;
+      this.dispatchEvent(
+        new CustomEvent('istina:rider-saved', {
+          bubbles: true,
+          detail: { answers: this.answers },
+        }),
+      );
+    }
+  }
+
+  _close() {
+    this.dispatchEvent(new CustomEvent('istina:rider-close', { bubbles: true }));
+  }
+
+  render() {
+    const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
+    const step = list[Math.min(this.stepIndex, list.length - 1)];
+    const isLast = this.stepIndex >= list.length - 1;
+
+    return html`
+      <div class="hint-overlay-screen rider-flow-screen">
+        <div class="sheet-handle hint-handle" @click=${this._close}></div>
+
+        <div class="rider-step-body">
+          <h2 class="rider-question-title">
+            ${String(step.title || '').split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
+          </h2>
+
+          <div class="rider-control-center">
+            ${step.type === 'slider'
+              ? html`
+                  <div class="rider-slider-wrap">
+                    <div class="rider-slider-readout">
+                      ${step.options?.[Number(this.answers[step.id] ?? step.defaultValue ?? 2)] || 'средняя'}
+                    </div>
+                    <input
+                      type="range"
+                      class="istina-range"
+                      min="0"
+                      max=${Math.max(1, (step.options?.length || 5) - 1)}
+                      step="1"
+                      .value=${String(this.answers[step.id] ?? step.defaultValue ?? 2)}
+                      @input=${(e) => this._setAnswer(step.id, Number(e.target.value))}
+                    />
+                    <div class="rider-slider-ends">
+                      <span>${step.leftLabel || 'мягко'}</span>
+                      <span>${step.rightLabel || 'глубоко'}</span>
+                    </div>
+                  </div>
+                `
+              : nothing}
+
+            ${step.type === 'multi'
+              ? html`
+                  <div class="rider-pills-col">
+                    ${(step.options || []).map((opt) => {
+                      const active = Array.isArray(this.answers[step.id]) && this.answers[step.id].includes(opt);
+                      return html`
+                        <button
+                          type="button"
+                          class="rider-pill-choice ${active ? 'is-selected' : ''}"
+                          @click=${() => this._toggleMulti(step.id, opt)}
+                        >
+                          ${opt}
+                        </button>
+                      `;
+                    })}
+                  </div>
+                `
+              : nothing}
+
+            ${step.type === 'cards'
+              ? html`
+                  <div class="rider-cards-col">
+                    ${(step.options || []).map((opt) => {
+                      const active = this.answers[step.id] === opt.id;
+                      return html`
+                        <button
+                          type="button"
+                          class="rider-big-card ${active ? 'is-selected' : ''}"
+                          @click=${() => this._setAnswer(step.id, opt.id)}
+                        >
+                          <span class="rider-big-title">${opt.title}</span>
+                          <span class="rider-big-sub">${opt.subtitle}</span>
+                        </button>
+                      `;
+                    })}
+                  </div>
+                `
+              : nothing}
+
+            ${step.type === 'text'
+              ? html`
+                  <label class="name-field-wrap">
+                    <span class="name-field-label">${step.placeholder || 'комментарий'}</span>
+                    <input
+                      class="name-field-input"
+                      type="text"
+                      .value=${String(this.answers[step.id] || '')}
+                      @input=${(e) => this._setAnswer(step.id, e.target.value)}
+                    />
+                  </label>
+                `
+              : nothing}
+          </div>
+
+          <div class="hint-actions">
+            <button
+              type="button"
+              class="btn-primary home-cta-btn"
+              ?disabled=${this.saving}
+              @click=${this._goNext}
+            >
+              ${isLast ? 'сохранить' : 'далее'}
+            </button>
+            ${step.skippable && !isLast
+              ? html`
+                  <button type="button" class="btn-secondary home-cta-btn" @click=${this._goNext}>
+                    пропустить
+                  </button>
+                `
+              : nothing}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+customElements.define('istina-rider-flow', IstinaRiderFlow);
