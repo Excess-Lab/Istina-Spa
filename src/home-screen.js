@@ -26,11 +26,16 @@ import {
   isValidRuPhone,
 } from './core/home-state.js';
 import { triggerStepHaptic } from './core/haptics.js';
-import './studio-map-3d.js';
+import { preloadStudioMap3d } from './studio-map-3d.js';
 import './rider-flow.js';
 
-// Закрытые разделы (здоровье, программы, ИИ) скрыты в MVP, чтобы не создавать когнитивный диссонанс
-const TABS = Object.freeze([{ id: 'home', label: 'главная' }]);
+// Вкладки нижнего таббара: все свёрстанные и работающие разделы MVP (неготовые скрыты)
+const TABS = Object.freeze([
+  { id: 'home', label: 'главная' },
+  { id: 'rider', label: 'райдер' },
+  { id: 'loyalty', label: 'лояльность' },
+  { id: 'history', label: 'визиты' },
+]);
 
 const HINT_SERVICES = Object.freeze([
   { id: 'taiga', title: 'тайга и тёплые камни', meta: '90 мин, глубокое расслабление', tone: 'warm' },
@@ -156,6 +161,13 @@ export class IstinaHome extends LitElement {
     super.connectedCallback();
     this._restartCarouselTimer();
     this._loadStudioConfig();
+    if (typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => preloadStudioMap3d(), { timeout: 1500 });
+      } else {
+        setTimeout(() => preloadStudioMap3d(), 700);
+      }
+    }
   }
 
   async _loadStudioConfig() {
@@ -1445,25 +1457,35 @@ export class IstinaHome extends LitElement {
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
 
-      <!-- Нижний таббар MVP: только активная Главная и Профиль (закрытые разделы скрыты) -->
+      <!-- Нижний таббар: все свёрстанные разделы и Профиль -->
       <div class="home-bottom-fade" aria-hidden="true"></div>
       <nav class="home-nav-wrap" aria-label="разделы приложения">
         <div class="home-nav-pill">
           <div class="home-nav-scroll">
-            ${TABS.map(
-              (tab) => html`
+            ${TABS.map((tab) => {
+              const isActive =
+                tab.id === 'home'
+                  ? this.activeTab === 'home' && !this.activeSheet
+                  : this.activeSheet === tab.id;
+              return html`
                 <button
                   type="button"
-                  class="home-nav-tab ${this.activeTab === tab.id ? 'is-active' : ''}"
+                  class="home-nav-tab ${isActive ? 'is-active' : ''}"
                   @click=${() => {
                     triggerStepHaptic();
-                    this.activeTab = tab.id;
+                    if (tab.id === 'home') {
+                      if (this.activeSheet) this._closeSheet();
+                      this.activeTab = 'home';
+                    } else {
+                      this.activeTab = 'home';
+                      this._openSheet(tab.id);
+                    }
                   }}
                 >
                   ${tab.label}
                 </button>
-              `,
-            )}
+              `;
+            })}
           </div>
         </div>
 
