@@ -791,3 +791,184 @@
   height: 100%;
   border-radius: 36px;
 }
+
+/* ==========================================================================
+   МОБИЛЬНАЯ АДАПТАЦИЯ АДМИНКИ (iPhone / Android, <= 640px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .admin-body {
+    overflow-x: hidden;
+  }
+
+  .admin-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 12px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .admin-brand-row {
+    padding: 0 2px;
+  }
+
+  .admin-brand {
+    font-size: 20px;
+  }
+
+  .admin-nav {
+    margin-top: 12px;
+    gap: 6px;
+    padding-bottom: 2px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-tab {
+    min-height: 38px;
+    padding: 0 13px;
+    font-size: 12px;
+    border-radius: 999px;
+    scroll-snap-align: start;
+    flex-shrink: 0;
+  }
+
+  .admin-workspace {
+    padding: 16px 14px calc(env(safe-area-inset-bottom, 0px) + 32px);
+  }
+
+  .admin-workspace-head {
+    gap: 12px;
+  }
+
+  .admin-hero-title {
+    font-size: 24px;
+  }
+
+  .admin-head-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .admin-pill-btn {
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  .admin-quickbar {
+    margin-top: 14px;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .admin-quick-code-form {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-quick-code-input {
+    max-width: none;
+    font-size: 16px;
+    padding: 10px 14px;
+  }
+
+  .admin-quick-actions {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-quick-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-quick-actions .admin-chip {
+    flex-shrink: 0;
+  }
+
+  .admin-kpi-grid {
+    margin-top: 14px;
+    gap: 8px;
+  }
+
+  .admin-kpi-card {
+    padding: 12px;
+  }
+
+  .admin-kpi-val {
+    font-size: 20px;
+  }
+
+  .admin-panel {
+    margin-top: 14px;
+    padding: 12px;
+    border-radius: 18px;
+  }
+
+  .admin-card {
+    padding: 16px 14px;
+    border-radius: 14px;
+  }
+
+  .admin-field input,
+  .admin-field textarea,
+  .admin-field select,
+  .admin-input,
+  .admin-tier-edit input[type='text'] {
+    font-size: 16px;
+  }
+
+  .admin-inline-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-inline-form .admin-input,
+  .admin-inline-form .admin-input-narrow,
+  .admin-inline-form .admin-btn-sm,
+  .admin-inline-form .admin-field {
+    width: 100% !important;
+    min-width: 0;
+  }
+
+  .admin-cal-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-cal-strip {
+    gap: 4px;
+  }
+
+  .admin-cal-day {
+    padding: 8px 2px;
+  }
+
+  .admin-cal-num {
+    font-size: 13px;
+  }
+
+  .admin-list-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+  }
+
+  .admin-row-actions {
+    width: 100%;
+  }
+
+  .admin-rider-phone {
+    max-width: 100%;
+    height: 520px;
+    margin: 0 auto;
+  }
+}
