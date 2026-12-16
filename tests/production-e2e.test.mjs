@@ -345,3 +345,44 @@ test('E2E Production Guards: блокировка анонимных уведо�
   assert.ok(env2.startsWith('enc:v2gost:v2:'));
   assert.equal(decryptField(ring2, env2, { aad: 'riders:data:99' }), longText);
 });
+
+test('setup-env: генерирует валидный production .env для сервера и админки', async () => {
+  const { buildProductionEnvContent } = await import('../scripts/setup-env.mjs');
+  const out = buildProductionEnvContent({
+    domain: 'istina.nevarliki.ru',
+    adminEmail: 'boss@istina.nevarliki.ru',
+    adminPassword: 'SuperStrongPassword!2026',
+    yandexClientId: 'ya-client-id',
+    yandexClientSecret: 'ya-client-secret',
+  });
+
+  const parsedEnv = {};
+  for (const line of out.envText.split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq > 0) parsedEnv[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+
+  assert.equal(parsedEnv.NODE_ENV, 'production');
+  assert.equal(parsedEnv.ISTINA_ADMIN_MFA_REQUIRED, 'true');
+  assert.equal(parsedEnv.ISTINA_YANDEX_CLIENT_ID, 'ya-client-id');
+  assert.ok(parsedEnv.ISTINA_MASTER_KEY.startsWith('v1:'));
+  assert.ok(parsedEnv.ISTINA_VAPID_PUBLIC_KEY.length > 20);
+  assert.ok(parsedEnv.ISTINA_VAPID_PRIVATE_KEY.length > 20);
+
+  const srv = await startTestServer({ env: parsedEnv });
+  try {
+    const loginRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({
+        email: 'boss@istina.nevarliki.ru',
+        password: 'SuperStrongPassword!2026',
+        totpCode: generateTotpCode(out.totpSecret),
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+  } finally {
+    await srv.close();
+  }
+});
