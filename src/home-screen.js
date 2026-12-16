@@ -119,6 +119,8 @@ export class IstinaHome extends LitElement {
     slideCycleKey: { type: Number },
     activeSheet: { type: String },
     closingSheet: { type: Boolean },
+    bodyMetricTab: { type: String },
+    bodyMetricTick: { type: Boolean },
     masterCardOpen: { type: Boolean },
     masterCardClosing: { type: Boolean },
     previewHasVisit: { type: Boolean },
@@ -166,6 +168,10 @@ export class IstinaHome extends LitElement {
     this.slideCycleKey = 0;
     this.activeSheet = '';
     this.closingSheet = false;
+    this.bodyMetricTab = 'height';
+    this.bodyMetricTick = false;
+    this._metricHoldTimer = null;
+    this._metricHoldInterval = null;
     this.masterCardOpen = false;
     this.masterCardClosing = false;
     this.previewHasVisit = true;
@@ -492,18 +498,35 @@ export class IstinaHome extends LitElement {
     }
   }
 
-  _closeSheet() {
+  _closeSheet(fromDrag = false) {
     if (!this.activeSheet || this.closingSheet) return;
+    this._stopBodyMetricHold();
     this.closingSheet = true;
     this._isDraggingSheet = false;
-    if (this._dragSheetEl) {
-      this._dragSheetEl.style.transform = '';
-      this._dragSheetEl.style.transition = '';
+
+    if (fromDrag && this._dragSheetEl) {
+      // Уводим шторку вниз ровно из текущей позиции свайпа без отскока к 0
+      this._dragSheetEl.style.animation = 'none';
+      this._dragSheetEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease';
+      this._dragSheetEl.style.transform = 'translate3d(0, 108%, 0)';
+      this._dragSheetEl.style.opacity = '0';
+      if (this._dragHandleEl) {
+        this._dragHandleEl.style.animation = 'none';
+        this._dragHandleEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease';
+        this._dragHandleEl.style.transform = 'translate3d(0, 120px, 0)';
+        this._dragHandleEl.style.opacity = '0';
+      }
+    } else {
+      if (this._dragSheetEl) {
+        this._dragSheetEl.style.transform = '';
+        this._dragSheetEl.style.transition = '';
+      }
+      if (this._dragHandleEl) {
+        this._dragHandleEl.style.transform = '';
+        this._dragHandleEl.style.transition = '';
+      }
     }
-    if (this._dragHandleEl) {
-      this._dragHandleEl.style.transform = '';
-      this._dragHandleEl.style.transition = '';
-    }
+
     clearTimeout(this._closeTimer);
     this._closeTimer = setTimeout(() => {
       this.activeSheet = '';
@@ -511,7 +534,7 @@ export class IstinaHome extends LitElement {
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();
-    }, 390);
+    }, 460);
   }
 
   _closeMasterCard() {
@@ -571,9 +594,9 @@ export class IstinaHome extends LitElement {
     const handleEl = this._dragHandleEl;
     this._isDraggingSheet = false;
 
-    // Быстрый свайп вниз или перетаскивание > 76px — плавно закрываем
+    // Быстрый свайп вниз или перетаскивание > 76px — плавно закрываем из текущей точки
     if (dy > 76 || (dy > 32 && velocity > 0.45)) {
-      this._closeSheet();
+      this._closeSheet(true);
       return;
     }
 
@@ -1400,7 +1423,29 @@ export class IstinaHome extends LitElement {
       const next = clampWeight((this.guestWeightKg || 50) + delta);
       this.guestWeightKg = next;
     }
+    this.bodyMetricTick = false;
+    requestAnimationFrame(() => {
+      this.bodyMetricTick = true;
+    });
     this._emitBodyMetrics();
+  }
+
+  _startBodyMetricHold(kind, delta, event) {
+    event?.preventDefault?.();
+    this._stopBodyMetricHold();
+    this._adjustBodyMetric(kind, delta);
+    this._metricHoldTimer = setTimeout(() => {
+      this._metricHoldInterval = setInterval(() => {
+        this._adjustBodyMetric(kind, delta);
+      }, 80);
+    }, 340);
+  }
+
+  _stopBodyMetricHold() {
+    clearTimeout(this._metricHoldTimer);
+    clearInterval(this._metricHoldInterval);
+    this._metricHoldTimer = null;
+    this._metricHoldInterval = null;
   }
 
   _onBodyMetricInput(kind, event) {
@@ -1521,9 +1566,15 @@ export class IstinaHome extends LitElement {
   }
 
   _renderBodyMetricsSheet() {
+    const isHeight = this.bodyMetricTab !== 'weight';
+    const currentValue = isHeight ? this.guestHeightCm || 150 : this.guestWeightKg || 50;
+    const currentUnit = isHeight ? 'см' : 'кг';
+    const currentTitle = isHeight ? 'какой у вас рост?' : 'какой у вас вес?';
+    const currentKind = isHeight ? 'height' : 'weight';
+
     return html`
-      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
-        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${() => this._closeSheet(false)}>
+        <div class="sheet-handle-outer" @click=${() => this._closeSheet(false)}></div>
         <div
           class="home-bottom-sheet body-metrics-sheet"
           @click=${(e) => e.stopPropagation()}
@@ -1534,74 +1585,63 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="privacy-sheet-title">параметры<br />тела</div>
-
-          <div class="body-metric-card">
-            <div class="body-metric-label">рост</div>
-            <div class="body-metric-controls">
-              <button
-                type="button"
-                class="body-metric-btn"
-                aria-label="уменьшить рост"
-                @click=${() => this._adjustBodyMetric('height', -1)}
-              >−</button>
-              <label class="body-metric-readout">
-                <input
-                  type="text"
-                  inputmode="numeric"
-                  class="body-metric-input"
-                  .value=${String(this.guestHeightCm || 150)}
-                  @change=${(e) => this._onBodyMetricInput('height', e)}
-                />
-                <span>см</span>
-              </label>
-              <button
-                type="button"
-                class="body-metric-btn"
-                aria-label="увеличить рост"
-                @click=${() => this._adjustBodyMetric('height', 1)}
-              >+</button>
-            </div>
+          <div class="body-metric-switch" role="tablist" aria-label="параметры тела">
+            <button
+              type="button"
+              role="tab"
+              class="body-metric-tab ${isHeight ? 'is-active' : ''}"
+              @click=${() => {
+                triggerStepHaptic();
+                this.bodyMetricTab = 'height';
+              }}
+            >
+              рост
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="body-metric-tab ${!isHeight ? 'is-active' : ''}"
+              @click=${() => {
+                triggerStepHaptic();
+                this.bodyMetricTab = 'weight';
+              }}
+            >
+              вес
+            </button>
           </div>
 
-          <div class="body-metric-card">
-            <div class="body-metric-label">вес</div>
-            <div class="body-metric-controls">
+          <h2 class="stage-title question-title body-metric-question">${currentTitle}</h2>
+
+          <div class="metric-picker body-metric-picker">
+            <div class="metric-readout ${this.bodyMetricTick ? 'is-tick' : ''}">
+              <span class="metric-value">${currentValue}</span>
+              <span class="metric-unit">${currentUnit}</span>
+            </div>
+            <div class="stepper-pills">
               <button
                 type="button"
-                class="body-metric-btn"
-                aria-label="уменьшить вес"
-                @click=${() => this._adjustBodyMetric('weight', -1)}
-              >−</button>
-              <label class="body-metric-readout">
-                <input
-                  type="text"
-                  inputmode="numeric"
-                  class="body-metric-input"
-                  .value=${String(this.guestWeightKg || 50)}
-                  @change=${(e) => this._onBodyMetricInput('weight', e)}
-                />
-                <span>кг</span>
-              </label>
+                class="stepper-btn"
+                aria-label=${isHeight ? 'Уменьшить рост' : 'Уменьшить вес'}
+                @pointerdown=${(e) => this._startBodyMetricHold(currentKind, -1, e)}
+                @pointerup=${() => this._stopBodyMetricHold()}
+                @pointerleave=${() => this._stopBodyMetricHold()}
+                @pointercancel=${() => this._stopBodyMetricHold()}
+              >
+                -
+              </button>
               <button
                 type="button"
-                class="body-metric-btn"
-                aria-label="увеличить вес"
-                @click=${() => this._adjustBodyMetric('weight', 1)}
-              >+</button>
+                class="stepper-btn"
+                aria-label=${isHeight ? 'Увеличить рост' : 'Увеличить вес'}
+                @pointerdown=${(e) => this._startBodyMetricHold(currentKind, 1, e)}
+                @pointerup=${() => this._stopBodyMetricHold()}
+                @pointerleave=${() => this._stopBodyMetricHold()}
+                @pointercancel=${() => this._stopBodyMetricHold()}
+              >
+                +
+              </button>
             </div>
           </div>
-
-          <button
-            type="button"
-            class="btn-primary home-cta-btn"
-            @click=${() => {
-              triggerStepHaptic();
-              this._closeSheet();
-            }}
-          >
-            готово
-          </button>
         </div>
       </div>
     `;

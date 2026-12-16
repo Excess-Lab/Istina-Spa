@@ -299,7 +299,7 @@ export class IstinaApp extends LitElement {
     this._notifCloseTimer = setTimeout(() => {
       this.notifDrawerOpen = false;
       this.notifDrawerClosing = false;
-    }, 360);
+    }, 450);
   }
 
   async _markAllNotificationsRead() {
@@ -878,7 +878,7 @@ export class IstinaApp extends LitElement {
         </span>
 
         <div
-          class="brand-logo-wrap ${(this.notifBannerVisible && !this.notifBannerLeaving) || this.topNotice ? 'is-notifying' : ''} ${this._getUnreadNotifications().length ? 'has-unread' : ''}"
+          class="brand-logo-wrap ${this.stage === 'home' && ((this.notifBannerVisible && !this.notifBannerLeaving) || this.topNotice) ? 'is-notifying' : ''} ${this.stage === 'home' && this._getUnreadNotifications().length ? 'has-unread' : ''}"
           @click=${() => {
             if (this.stage !== 'home') return;
             if (this.notifDrawerOpen) {
@@ -922,9 +922,9 @@ export class IstinaApp extends LitElement {
             </g>
           </svg>
 
-          ${this.topNotice
+          ${this.stage === 'home' && this.topNotice
             ? html`<div class="top-wave-notice top-wave-notice--passive" role="status">${this.topNotice}</div>`
-            : this.notifBannerVisible && this._getUnreadNotifications().length
+            : this.stage === 'home' && this.notifBannerVisible && this._getUnreadNotifications().length
               ? html`
                   <button
                     type="button"
@@ -940,7 +940,7 @@ export class IstinaApp extends LitElement {
               : nothing}
         </div>
 
-        ${this.notifDrawerOpen
+        ${this.stage === 'home' && this.notifDrawerOpen
           ? html`
               <div
                 class="top-notif-backdrop ${this.notifDrawerClosing ? 'is-closing' : ''}"
@@ -975,7 +975,7 @@ export class IstinaApp extends LitElement {
             `
           : nothing}
 
-        ${this.waveActive
+        ${this.stage === 'home' && this.waveActive
           ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey} .direction=${this.waveDirection}></istina-aura-wave>`
           : nothing}
 

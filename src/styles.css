@@ -1220,16 +1220,16 @@ istina-home {
 
 .home-sheet-backdrop.is-closing {
   pointer-events: none;
-  animation: backdrop-fade-out 360ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: backdrop-fade-out 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .home-sheet-backdrop.is-closing .home-bottom-sheet,
 .home-sheet-backdrop.is-closing .sheet-handle-outer {
-  animation: sheet-drop-down 380ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: sheet-drop-down 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .home-sheet-backdrop.is-closing .master-spotlight-card {
-  animation: master-pop-out 320ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: master-pop-out 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes backdrop-fade-in {
@@ -2933,7 +2933,7 @@ istina-studio-map-3d {
   line-height: 1.1;
   letter-spacing: -0.01em;
   color: #ffffff;
-  text-shadow: 0 2px 14px rgba(42, 24, 20, 0.52);
+  text-shadow: 0 1px 10px rgba(42, 24, 20, 0.22);
   pointer-events: auto;
   cursor: pointer;
   z-index: 6;
@@ -3031,11 +3031,11 @@ istina-studio-map-3d {
 
 .top-notif-backdrop.is-closing {
   pointer-events: none;
-  animation: backdrop-fade-out 360ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: backdrop-fade-out 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .top-notif-backdrop.is-closing .top-notif-sheet {
-  animation: topNotifDropOut 360ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: topNotifDropOut 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .top-notif-sheet {
@@ -3161,14 +3161,14 @@ istina-studio-map-3d {
 @keyframes istinaUnreadDotBlink {
   0%,
   100% {
-    opacity: 1;
+    opacity: 0.92;
     transform: translate3d(0, -50%, 0) scale(1);
-    box-shadow: 0 0 10px rgba(255, 250, 244, 0.92);
+    box-shadow: 0 0 6px rgba(255, 250, 244, 0.55);
   }
   50% {
-    opacity: 0.36;
-    transform: translate3d(0, -50%, 0) scale(0.8);
-    box-shadow: 0 0 3px rgba(255, 250, 244, 0.35);
+    opacity: 0.56;
+    transform: translate3d(0, -50%, 0) scale(0.9);
+    box-shadow: 0 0 2px rgba(255, 250, 244, 0.25);
   }
 }
 
@@ -3181,9 +3181,9 @@ istina-studio-map-3d {
   height: 6px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 0 10px rgba(255, 250, 244, 0.92);
+  box-shadow: 0 0 6px rgba(255, 250, 244, 0.55);
   transform: translate3d(0, -50%, 0) scale(1);
-  animation: istinaUnreadDotBlink 2.3s ease-in-out infinite;
+  animation: istinaUnreadDotBlink 3.4s ease-in-out infinite;
   transition:
     opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -3611,87 +3611,49 @@ istina-aura-wave,
   cursor: pointer;
 }
 
-/* Шторка «параметры тела» (рост и вес) */
+/* Шторка «параметры тела» в стилистике статической шторки онбординга (без нижней кнопки — закрывается свайпом) */
 .body-metrics-sheet {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px 14px calc(env(safe-area-inset-bottom, 0px) + 24px);
-}
-
-.body-metric-card {
-  background: var(--white);
-  border-radius: 32px;
-  corner-shape: squircle;
-  padding: 18px 20px 20px;
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 20px;
+  padding: 24px 20px calc(env(safe-area-inset-bottom, 0px) + 36px);
 }
 
-.body-metric-label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: rgba(81, 51, 46, 0.55);
-  letter-spacing: 0.02em;
-}
-
-.body-metric-controls {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.body-metric-btn {
-  width: 52px;
-  height: 52px;
-  border: none;
-  border-radius: 20px;
-  corner-shape: squircle;
-  background: #f5f2ee;
-  color: #51332e;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 24px;
-  line-height: 1;
+.body-metric-switch {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 180ms var(--ease-spring), background 180ms ease;
+  padding: 4px;
+  border-radius: 18px;
+  background: #ffffff;
+  gap: 4px;
 }
 
-.body-metric-btn:active {
-  transform: scale(0.9);
-  background: #eae2da;
-}
-
-.body-metric-readout {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: rgba(81, 51, 46, 0.56);
-}
-
-.body-metric-input {
-  width: 78px;
+.body-metric-tab {
   border: none;
   background: transparent;
-  text-align: center;
+  padding: 8px 20px;
+  border-radius: 14px;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 34px;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  outline: none;
-  padding: 0;
+  font-size: 13px;
+  color: rgba(81, 51, 46, 0.56);
+  cursor: pointer;
+  transition: background 240ms var(--ease-soft), color 240ms var(--ease-soft);
+}
+
+.body-metric-tab.is-active {
+  background: #51332e;
+  color: #ffffff;
+}
+
+.body-metric-question {
+  margin: 4px 0 0;
+  text-align: center;
+}
+
+.body-metric-picker {
+  width: 100%;
+  margin: 8px 0 6px;
 }
 
 /* ==========================================================================

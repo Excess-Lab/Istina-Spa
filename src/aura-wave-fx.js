@@ -236,13 +236,12 @@ export class IstinaAuraWave extends LitElement {
           const b = edgeBlobs[i];
           const u = b.offset + (elapsed / 1000) * b.speed;
           const pt = pointOnPerimeter(u);
-          const pulse = 0.82 + 0.18 * Math.sin(elapsed * 0.004 + b.phase);
-          const rad = b.size * pulse;
+          const rad = b.size;
           const [rCol, gCol, bCol] = b.color;
 
           const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, rad);
-          g.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.52 * edgeEnv).toFixed(3)})`);
-          g.addColorStop(0.45, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.22 * edgeEnv).toFixed(3)})`);
+          g.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.38 * edgeEnv).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.16 * edgeEnv).toFixed(3)})`);
           g.addColorStop(1, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
 
           ctx.fillStyle = g;
@@ -254,15 +253,15 @@ export class IstinaAuraWave extends LitElement {
           );
         }
 
-        // Тонкий шёлковый световой контур по внутреннему краю экрана
+        // Тонкий мягкий шёлковый контур без резкой тени и мерцания
         const rimGrad = ctx.createLinearGradient(0, 0, w, h);
-        rimGrad.addColorStop(0, `rgba(244, 202, 160, ${(0.58 * edgeEnv).toFixed(3)})`);
-        rimGrad.addColorStop(0.35, `rgba(214, 138, 108, ${(0.48 * edgeEnv).toFixed(3)})`);
-        rimGrad.addColorStop(0.7, `rgba(255, 248, 240, ${(0.64 * edgeEnv).toFixed(3)})`);
-        rimGrad.addColorStop(1, `rgba(148, 88, 70, ${(0.45 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(0, `rgba(244, 202, 160, ${(0.32 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(0.35, `rgba(214, 138, 108, ${(0.26 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(0.7, `rgba(255, 248, 240, ${(0.38 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(1, `rgba(148, 88, 70, ${(0.24 * edgeEnv).toFixed(3)})`);
         ctx.strokeStyle = rimGrad;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, w - 2, h - 2);
         ctx.restore();
       }
 
