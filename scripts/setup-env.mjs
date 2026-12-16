@@ -52,6 +52,8 @@ export function buildProductionEnvContent({
   ]);
 
   const origin = `https://${cleanDomain}`;
+  const adminDomain = `admin.${cleanDomain}`;
+  const adminOrigin = `https://${adminDomain}`;
   const redirectUri = `${origin}/api/auth/yandex/callback`;
   const otpauthUri = `otpauth://totp/Istina-Spa:${encodeURIComponent(cleanEmail)}?secret=${totpSecret}&issuer=Istina-Spa`;
 
@@ -75,8 +77,8 @@ export function buildProductionEnvContent({
     'ISTINA_ADMIN_MFA_REQUIRED=true',
     'ISTINA_ADMIN_SESSION_TTL_HOURS=12',
     `ISTINA_ADMIN_USERS=${adminUsersJson}`,
-    `ISTINA_ADMIN_RP_ID=${cleanDomain}`,
-    `ISTINA_ADMIN_ORIGIN=${origin}`,
+    `ISTINA_ADMIN_RP_ID=${adminDomain}`,
+    `ISTINA_ADMIN_ORIGIN=${adminOrigin}`,
     '',
     '# Яндекс ID (OAuth 2.0)',
     `ISTINA_YANDEX_CLIENT_ID=${String(yandexClientId || '').trim()}`,
