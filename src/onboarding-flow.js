@@ -72,6 +72,7 @@ export class IstinaApp extends LitElement {
     notifDrawerClosing: { type: Boolean },
     waveActive: { type: Boolean },
     waveDirection: { type: String },
+    homeMorphActive: { type: Boolean },
   };
 
   constructor() {
@@ -99,6 +100,8 @@ export class IstinaApp extends LitElement {
     this.notifDrawerClosing = false;
     this.waveActive = false;
     this.waveDirection = 'down';
+    this.homeMorphActive = false;
+    this._homeMorphTimer = null;
     this._notificationsLoaded = false;
     this._bannerLeaveTimer = null;
     this._metricsSaveTimer = null;
@@ -453,8 +456,16 @@ export class IstinaApp extends LitElement {
     }
 
     this.leaving = true;
+    const fromFullGreeting = this.stage === 'farewell' || this.stage === 'returning';
     this._stageTimer = setTimeout(() => {
       this.leaving = false;
+      if (nextStage === 'home' && fromFullGreeting) {
+        clearTimeout(this._homeMorphTimer);
+        this.homeMorphActive = true;
+        this._homeMorphTimer = setTimeout(() => {
+          this.homeMorphActive = false;
+        }, 780);
+      }
       this.stage = nextStage;
 
       if (nextStage === 'intro') {
@@ -1040,6 +1051,7 @@ export class IstinaApp extends LitElement {
                 @istina:toast=${this._handleQuickToast}
                 @istina:metrics=${this._handleMetricsUpdate}
               ></istina-home>
+              ${this.homeMorphActive ? html`<div class="home-morph-curtain" aria-hidden="true"></div>` : nothing}
             `
           : html`
               <section class="onboarding-sheet" aria-live="polite">

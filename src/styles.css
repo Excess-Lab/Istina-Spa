@@ -219,6 +219,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='farewell'] .brand-logo-wrap,
+.istina-viewport[data-stage='returning'] .brand-logo-wrap,
 .istina-viewport[data-stage='done'] .brand-logo-wrap {
   opacity: 0;
   transform: translate3d(-50%, -18px, 0) scale(0.92);
@@ -337,6 +338,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='farewell'] .onboarding-sheet,
+.istina-viewport[data-stage='returning'] .onboarding-sheet,
 .istina-viewport[data-stage='done'] .onboarding-sheet {
   width: 100%;
   max-width: 100%;
@@ -3710,6 +3712,43 @@ istina-aura-wave,
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+@keyframes istinaHomeMorphCurtain {
+  0% {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 0;
+    opacity: 1;
+  }
+  58% {
+    top: var(--sheet-expanded-y);
+    left: 15px;
+    right: 15px;
+    bottom: 0;
+    border-radius: 50px 50px 0 0;
+    opacity: 0.92;
+  }
+  100% {
+    top: var(--sheet-expanded-y);
+    left: 15px;
+    right: 15px;
+    bottom: 0;
+    border-radius: 50px 50px 0 0;
+    opacity: 0;
+  }
+}
+
+.home-morph-curtain {
+  position: absolute;
+  z-index: 35;
+  pointer-events: none;
+  background: var(--sheet-bg);
+  corner-shape: squircle;
+  animation: istinaHomeMorphCurtain 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: top, left, right, border-radius, opacity;
 }
 
 .home-sheet {
