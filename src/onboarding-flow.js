@@ -20,6 +20,7 @@ import {
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
 import './home-screen.js';
+import './aura-wave-fx.js';
 
 const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'home'];
 
@@ -116,7 +117,7 @@ export class IstinaApp extends LitElement {
     });
     this._waveTimer = setTimeout(() => {
       this.waveActive = false;
-    }, 1900);
+    }, 2350);
   }
 
   _showNotifBannerTemporarily() {
@@ -823,14 +824,7 @@ export class IstinaApp extends LitElement {
           : nothing}
 
         ${this.waveActive
-          ? html`
-              <div class="istina-aura-wave" aria-hidden="true" data-key=${this.topNoticeKey}>
-                <div class="istina-aura-edge"></div>
-                <div class="istina-aura-sweep">
-                  <div class="istina-aura-sparkles"></div>
-                </div>
-              </div>
-            `
+          ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey}></istina-aura-wave>`
           : nothing}
 
         ${this.stage === 'home'
