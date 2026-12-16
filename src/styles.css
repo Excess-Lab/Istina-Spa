@@ -3570,6 +3570,77 @@ istina-aura-wave,
   cursor: pointer;
 }
 
+/* Редактирование роста и веса в шторке «настройки и приватность» */
+.priv-metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(81, 51, 46, 0.07);
+}
+
+.priv-metric-row:first-of-type {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.priv-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f6f4f1;
+}
+
+.priv-step-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #51332e;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-spring), background 160ms ease;
+}
+
+.priv-step-btn:active {
+  transform: scale(0.9);
+  background: #ede6de;
+}
+
+.priv-step-val {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  min-width: 62px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(81, 51, 46, 0.6);
+}
+
+.priv-step-input {
+  width: 38px;
+  border: none;
+  background: transparent;
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: #1a1210;
+  outline: none;
+  padding: 0;
+}
+
 /* ==========================================================================
    Плавное появление любых элементов интерфейса (мягкий iOS spring + blur-in)
    ========================================================================== */

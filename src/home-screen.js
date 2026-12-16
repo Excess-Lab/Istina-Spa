@@ -26,6 +26,14 @@ import {
   isValidRuPhone,
 } from './core/home-state.js';
 import { triggerStepHaptic } from './core/haptics.js';
+import {
+  clampHeight,
+  clampWeight,
+  MIN_HEIGHT_CM,
+  MAX_HEIGHT_CM,
+  MIN_WEIGHT_KG,
+  MAX_WEIGHT_KG,
+} from './core/greeting.js';
 import { preloadStudioMap3d } from './studio-map-3d.js';
 import './rider-flow.js';
 
@@ -1383,6 +1391,44 @@ export class IstinaHome extends LitElement {
     `;
   }
 
+  _adjustBodyMetric(kind, delta) {
+    triggerStepHaptic();
+    if (kind === 'height') {
+      const next = clampHeight((this.guestHeightCm || 150) + delta);
+      this.guestHeightCm = next;
+    } else {
+      const next = clampWeight((this.guestWeightKg || 50) + delta);
+      this.guestWeightKg = next;
+    }
+    this._emitBodyMetrics();
+  }
+
+  _onBodyMetricInput(kind, event) {
+    const raw = String(event?.target?.value || '').replace(/\D+/g, '');
+    if (!raw) return;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return;
+    if (kind === 'height') {
+      this.guestHeightCm = clampHeight(num);
+    } else {
+      this.guestWeightKg = clampWeight(num);
+    }
+    this._emitBodyMetrics();
+  }
+
+  _emitBodyMetrics() {
+    this.dispatchEvent(
+      new CustomEvent('istina:metrics', {
+        detail: {
+          heightCm: this.guestHeightCm,
+          weightKg: this.guestWeightKg,
+        },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   _renderPrivacySheet() {
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
@@ -1412,6 +1458,72 @@ export class IstinaHome extends LitElement {
               >
                 <span></span>
               </button>
+            </div>
+          </div>
+
+          <div class="privacy-white-card">
+            <div class="privacy-card-heading">параметры тела</div>
+
+            <div class="priv-metric-row">
+              <div class="priv-row-col">
+                <div class="priv-row-title">рост</div>
+                <div class="priv-row-sub">от ${MIN_HEIGHT_CM} до ${MAX_HEIGHT_CM} см</div>
+              </div>
+              <div class="priv-stepper">
+                <button
+                  type="button"
+                  class="priv-step-btn"
+                  aria-label="уменьшить рост"
+                  @click=${() => this._adjustBodyMetric('height', -1)}
+                >−</button>
+                <label class="priv-step-val">
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    class="priv-step-input"
+                    .value=${String(this.guestHeightCm || 150)}
+                    @change=${(e) => this._onBodyMetricInput('height', e)}
+                  />
+                  <span>см</span>
+                </label>
+                <button
+                  type="button"
+                  class="priv-step-btn"
+                  aria-label="увеличить рост"
+                  @click=${() => this._adjustBodyMetric('height', 1)}
+                >+</button>
+              </div>
+            </div>
+
+            <div class="priv-metric-row">
+              <div class="priv-row-col">
+                <div class="priv-row-title">вес</div>
+                <div class="priv-row-sub">от ${MIN_WEIGHT_KG} до ${MAX_WEIGHT_KG} кг</div>
+              </div>
+              <div class="priv-stepper">
+                <button
+                  type="button"
+                  class="priv-step-btn"
+                  aria-label="уменьшить вес"
+                  @click=${() => this._adjustBodyMetric('weight', -1)}
+                >−</button>
+                <label class="priv-step-val">
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    class="priv-step-input"
+                    .value=${String(this.guestWeightKg || 50)}
+                    @change=${(e) => this._onBodyMetricInput('weight', e)}
+                  />
+                  <span>кг</span>
+                </label>
+                <button
+                  type="button"
+                  class="priv-step-btn"
+                  aria-label="увеличить вес"
+                  @click=${() => this._adjustBodyMetric('weight', 1)}
+                >+</button>
+              </div>
             </div>
           </div>
 

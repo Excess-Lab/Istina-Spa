@@ -101,6 +101,18 @@ export class IstinaApp extends LitElement {
     this.waveDirection = 'down';
     this._notificationsLoaded = false;
     this._bannerLeaveTimer = null;
+    this._metricsSaveTimer = null;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('istina_body_metrics') || 'null');
+      if (saved && Number.isFinite(Number(saved.heightCm))) {
+        this.heightCm = clampHeight(saved.heightCm);
+      }
+      if (saved && Number.isFinite(Number(saved.weightKg))) {
+        this.weightKg = clampWeight(saved.weightKg);
+      }
+    } catch {
+      // ignore storage errors
+    }
     this._noticeTimer = null;
     this._bannerHideTimer = null;
     this._waveTimer = null;
@@ -204,6 +216,31 @@ export class IstinaApp extends LitElement {
     this._noticeTimer = setTimeout(() => {
       this.topNotice = '';
     }, 2200);
+  }
+
+  _handleMetricsUpdate(event) {
+    const nextH = clampHeight(event?.detail?.heightCm ?? this.heightCm);
+    const nextW = clampWeight(event?.detail?.weightKg ?? this.weightKg);
+    this.heightCm = nextH;
+    this.weightKg = nextW;
+    try {
+      window.localStorage.setItem('istina_body_metrics', JSON.stringify({ heightCm: nextH, weightKg: nextW }));
+    } catch {
+      // ignore storage errors
+    }
+    clearTimeout(this._metricsSaveTimer);
+    this._metricsSaveTimer = setTimeout(() => {
+      fetch('/api/client/onboarding', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          heightCm: nextH,
+          weightKg: nextW,
+          fullName: this.guestName || undefined,
+        }),
+      }).catch(() => {});
+    }, 450);
   }
 
   _formatNotifCount(count) {
@@ -951,6 +988,7 @@ export class IstinaApp extends LitElement {
                 .guestWeightKg=${this.weightKg}
                 @istina:notify=${this._handleTopNotify}
                 @istina:toast=${this._handleQuickToast}
+                @istina:metrics=${this._handleMetricsUpdate}
               ></istina-home>
             `
           : html`
