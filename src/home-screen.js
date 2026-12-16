@@ -260,6 +260,18 @@ export class IstinaHome extends LitElement {
       if (res.ok) {
         const cfg = await res.json();
         this.studioConfig = { ...this.studioConfig, ...cfg };
+        if (typeof document !== 'undefined') {
+          if (cfg.siteTitle) {
+            document.title = cfg.siteTitle;
+            document.querySelector('meta[property="og:title"]')?.setAttribute('content', cfg.siteTitle);
+          }
+          if (cfg.siteDescription) {
+            document.querySelector('meta[name="description"]')?.setAttribute('content', cfg.siteDescription);
+            document
+              .querySelector('meta[property="og:description"]')
+              ?.setAttribute('content', cfg.siteDescription);
+          }
+        }
       }
     } catch {
       // Используем дефолтные значения при офлайне

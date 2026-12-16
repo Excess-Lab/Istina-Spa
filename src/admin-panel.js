@@ -158,6 +158,9 @@ export class IstinaAdmin extends LitElement {
     this.masters = [];
     this.ratings = [];
     this.settings = {
+      siteTitle: 'Истина — студия спа и массажа',
+      siteDescription:
+        'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
       bookingUrl: 'https://dikidi.net/',
       address: 'ул. 40 лет Победы, 1, Волжский',
       addressHint: '',
@@ -1973,7 +1976,54 @@ export class IstinaAdmin extends LitElement {
 
           ${this.activeTab === 'settings'
             ? html`
-                <form class="admin-card" @submit=${this._handleSaveSettings}>
+                <div class="admin-grid-2">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">описание сайта и предпросмотр (SEO / Telegram)</h2>
+                    <p class="admin-sub">текст из существующей Истины, можно менять прямо здесь</p>
+                    <label class="admin-field">
+                      <span>заголовок сайта (${(this.settings.siteTitle || '').length}/120)</span>
+                      <input
+                        type="text"
+                        maxlength="120"
+                        .value=${this.settings.siteTitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, siteTitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>описание сайта (${(this.settings.siteDescription || '').length}/320)</span>
+                      <textarea
+                        rows="4"
+                        maxlength="320"
+                        .value=${this.settings.siteDescription || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, siteDescription: e.target.value };
+                        }}
+                      ></textarea>
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить описание</button>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">предпросмотр ссылки</h2>
+                    <p class="admin-sub">так сайт выглядит в поиске и при отправке в Telegram</p>
+                    <div class="admin-push-preview">
+                      <div class="admin-push-preview-head">
+                        <span class="admin-push-preview-app">istina.nevarliki.ru</span>
+                        <span class="admin-push-preview-time">https</span>
+                      </div>
+                      <div class="admin-push-preview-title">
+                        ${this.settings.siteTitle || 'Истина — студия спа и массажа'}
+                      </div>
+                      <div class="admin-push-preview-body">
+                        ${this.settings.siteDescription || 'Описание студии'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <form class="admin-card" style="margin-top: 16px" @submit=${this._handleSaveSettings}>
                   <h2 class="admin-h2">настройки студии и кнопки «записаться»</h2>
                   <p class="admin-sub">все изменения сразу применяются в клиентском приложении</p>
                   <label class="admin-field">

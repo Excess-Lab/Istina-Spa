@@ -53,6 +53,9 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
 ]);
 
 export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
+  siteTitle: 'Истина — студия спа и массажа',
+  siteDescription:
+    'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
   bookingUrl: 'https://dikidi.net/',
   address: 'ул. 40 лет Победы, 1, Волжский',
   addressHint: 'вход со стороны проспекта, домофон 1',
@@ -105,6 +108,12 @@ export function createMvpExtension({ keyRing }) {
   }
 
   function updateSettings(patch = {}) {
+    if (typeof patch.siteTitle === 'string' && patch.siteTitle.trim()) {
+      settings.siteTitle = patch.siteTitle.trim().slice(0, 120);
+    }
+    if (typeof patch.siteDescription === 'string' && patch.siteDescription.trim()) {
+      settings.siteDescription = patch.siteDescription.trim().slice(0, 320);
+    }
     if (typeof patch.bookingUrl === 'string' && patch.bookingUrl.trim()) {
       const url = patch.bookingUrl.trim();
       if (/^https?:\/\//i.test(url)) settings.bookingUrl = url;
