@@ -342,14 +342,26 @@ export class IstinaHome extends LitElement {
     }
 
     const now = Date.now();
+    const liveMaster = Array.isArray(this.studioConfig?.masters) && this.studioConfig.masters[0]
+      ? this.studioConfig.masters[0]
+      : null;
+    const masterName = liveMaster?.name || 'валерия';
+    const masterExperience = liveMaster?.experienceYears ? `${liveMaster.experienceYears} лет опыта` : '10 лет опыта';
+    const masterVideoUrl = liveMaster ? String(liveMaster.videoUrl || '').trim() : '';
+
     return {
+      master: {
+        name: masterName,
+        experience: masterExperience,
+        videoUrl: masterVideoUrl,
+      },
       appointment: this.previewHasVisit
         ? {
             title: 'тайга и тёплые камни',
-            subtitle: 'завтра в 18:30, мастер анна',
-            masterName: 'валерия',
-            masterExperience: '10 лет опыта',
-            masterVideoUrl: '/assets/hero-flower.mp4',
+            subtitle: `завтра в 18:30, мастер ${masterName}`,
+            masterName,
+            masterExperience,
+            masterVideoUrl,
           }
         : null,
       subscription: {
@@ -805,17 +817,21 @@ export class IstinaHome extends LitElement {
           <div class="sheet-white-card">
             <div class="carousel-title">${visit.title}</div>
             <div class="carousel-subtitle">${visit.subtitle}</div>
-            <button
-              type="button"
-              class="btn-primary home-cta-btn sheet-master-btn"
-              @click=${() => {
-                triggerStepHaptic();
-                this.masterCardClosing = false;
-                this.masterCardOpen = true;
-              }}
-            >
-              познакомиться с мастером
-            </button>
+            ${data.appointment.masterVideoUrl
+              ? html`
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-master-btn"
+                    @click=${() => {
+                      triggerStepHaptic();
+                      this.masterCardClosing = false;
+                      this.masterCardOpen = true;
+                    }}
+                  >
+                    познакомиться с мастером
+                  </button>
+                `
+              : nothing}
           </div>
 
           ${this._renderAddressBlock()}
@@ -1730,8 +1746,13 @@ export class IstinaHome extends LitElement {
       : [...cur, id];
   }
 
+  _openMasterCard() {
+    this.masterCardClosing = false;
+    this.masterCardOpen = true;
+  }
+
   _renderProgramsTab(data) {
-    const master = data.master || { name: 'валерия', experience: '10 лет опыта' };
+    const master = data.master || { name: 'валерия', experience: '10 лет опыта', videoUrl: '' };
     return html`
       <div class="programs-stack">
         <!-- Карточка «собрать программу» (Figma 85:282) -->
@@ -1750,29 +1771,33 @@ export class IstinaHome extends LitElement {
           </button>
         </div>
 
-        <!-- Видеовизитка мастера (Figma 85:322) -->
-        <button
-          type="button"
-          class="program-visual-card"
-          @click=${() => {
-            triggerStepHaptic();
-            this._openMasterCard();
-          }}
-        >
-          <video
-            class="program-visual-video"
-            src="/assets/hero-flower.mp4"
-            autoplay
-            loop
-            muted
-            playsinline
-          ></video>
-          <div class="program-visual-scrim" aria-hidden="true"></div>
-          <div class="program-visual-info">
-            <div class="program-visual-title">${master.name}</div>
-            <div class="program-visual-sub">${master.experience}</div>
-          </div>
-        </button>
+        <!-- Видеовизитка мастера показывается только если у мастера загружено видео -->
+        ${master.videoUrl
+          ? html`
+              <button
+                type="button"
+                class="program-visual-card"
+                @click=${() => {
+                  triggerStepHaptic();
+                  this._openMasterCard();
+                }}
+              >
+                <video
+                  class="program-visual-video"
+                  .src=${master.videoUrl}
+                  autoplay
+                  loop
+                  muted
+                  playsinline
+                ></video>
+                <div class="program-visual-scrim" aria-hidden="true"></div>
+                <div class="program-visual-info">
+                  <div class="program-visual-title">${master.name}</div>
+                  <div class="program-visual-sub">${master.experience}</div>
+                </div>
+              </button>
+            `
+          : nothing}
 
         <!-- Секция «вам подходит» (Figma 95:437) -->
         <div class="programs-section-title">вам подходит</div>

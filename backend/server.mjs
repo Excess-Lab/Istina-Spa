@@ -9,6 +9,8 @@
 */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createKeyRingFromEnv } from './crypto/index.mjs';
 import { createAdminAuth } from './auth/admin-auth.mjs';
@@ -22,6 +24,27 @@ import { createPushService } from './services/push-service.mjs';
 import { createVkBackupService } from './services/vk-backup-service.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const MASTER_UPLOADS_DIR = join(process.cwd(), 'uploads', 'masters');
+const SAFE_UPLOAD_FILE_RE = /^[a-zA-Z0-9._-]+$/;
+const VIDEO_MIME_TO_EXT = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+async function readBinaryBody(req, maxBytes = MAX_VIDEO_BYTES) {
+  let total = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error('Видео превышает лимит 25 МБ.'), { statusCode: 413 });
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
 
 function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
@@ -158,6 +181,47 @@ export function createApp({
           ...settings,
           masters: mvp.listMasters().filter((m) => m.isActive),
         });
+      }
+
+      // Раздача загруженных видеовизиток мастеров (с поддержкой Range для Safari/iOS)
+      const uploadMatch = /^\/api\/uploads\/masters\/([a-zA-Z0-9._-]+)$/.exec(path);
+      if (method === 'GET' && uploadMatch) {
+        const fileName = uploadMatch[1];
+        if (!SAFE_UPLOAD_FILE_RE.test(fileName) || fileName.includes('..')) {
+          return sendJson(res, 400, { error: 'Invalid filename.' });
+        }
+        const fullPath = join(MASTER_UPLOADS_DIR, fileName);
+        try {
+          const st = statSync(fullPath);
+          const ext = fileName.split('.').pop()?.toLowerCase();
+          const mime =
+            ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4';
+          const buf = readFileSync(fullPath);
+          const range = req.headers.range;
+          if (range) {
+            const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+            const start = match && match[1] ? Number(match[1]) : 0;
+            const end = match && match[2] ? Math.min(Number(match[2]), st.size - 1) : st.size - 1;
+            const slice = buf.subarray(start, end + 1);
+            res.writeHead(206, {
+              'content-type': mime,
+              'content-range': `bytes ${start}-${end}/${st.size}`,
+              'accept-ranges': 'bytes',
+              'content-length': slice.length,
+              'cache-control': 'public, max-age=86400',
+            });
+            return res.end(slice);
+          }
+          res.writeHead(200, {
+            'content-type': mime,
+            'accept-ranges': 'bytes',
+            'content-length': st.size,
+            'cache-control': 'public, max-age=86400',
+          });
+          return res.end(buf);
+        } catch {
+          return sendJson(res, 404, { error: 'Video not found.' });
+        }
       }
 
       if (method === 'POST' && path === '/api/client/hints') {
@@ -566,6 +630,23 @@ export function createApp({
         }
 
         // Masters (расширенные: имя, стаж, описание, видеовизитка)
+        if (method === 'POST' && path === '/api/istina/masters/upload-video') {
+          const rawType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          const ext = VIDEO_MIME_TO_EXT[rawType];
+          if (!ext) {
+            return sendJson(res, 400, { error: 'Поддерживаются только mp4, webm или mov.' });
+          }
+          const buf = await readBinaryBody(req, MAX_VIDEO_BYTES);
+          if (!buf.length) {
+            return sendJson(res, 400, { error: 'Пустой файл видео.' });
+          }
+          mkdirSync(MASTER_UPLOADS_DIR, { recursive: true });
+          const fileName = `master-${randomUUID()}.${ext}`;
+          writeFileSync(join(MASTER_UPLOADS_DIR, fileName), buf);
+          const videoUrl = `/api/uploads/masters/${fileName}`;
+          await audit('masters.upload_video', 'master', null, ['videoUrl']);
+          return sendJson(res, 201, { videoUrl, bytes: buf.length });
+        }
         if (method === 'GET' && path === '/api/istina/masters') {
           return sendJson(res, 200, { masters: mvp.listMasters() });
         }

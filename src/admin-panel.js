@@ -539,18 +539,35 @@ export class IstinaAdmin extends LitElement {
     this.editMasterName = m.name;
     this.editMasterExp = m.experienceYears || 0;
     this.editMasterBio = m.bio || '';
-    this.editMasterVideoUrl = m.videoUrl || '/assets/hero-flower.mp4';
+    this.editMasterVideoUrl = m.videoUrl || '';
   }
 
-  _onMasterVideoFile(e) {
+  async _onMasterVideoFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('video/')) {
       this._notify('выберите видео-файл mp4 / webm / mov');
       return;
     }
-    this.editMasterVideoUrl = URL.createObjectURL(file);
-    this._notify('видео загружено в предпросмотр');
+    this._notify('загружаем видео на сервер...');
+    try {
+      const csrf = readCookie('istina_admin_csrf') || readCookie('istina_csrf');
+      const res = await fetch('/api/istina/masters/upload-video', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': file.type || 'video/mp4',
+          ...(csrf ? { 'x-istina-csrf': csrf } : {}),
+        },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить видео');
+      this.editMasterVideoUrl = data.videoUrl;
+      this._notify('видео загружено — нажмите «сохранить мастера»');
+    } catch (err) {
+      this._notify(err.message);
+    }
   }
 
   async _handleSaveMaster(e) {
@@ -1849,30 +1866,54 @@ export class IstinaAdmin extends LitElement {
                       />
                     </label>
                     <label class="admin-field">
-                      <span>загрузить видеовизитку (mp4 / webm)</span>
-                      <input type="file" accept="video/*" @change=${this._onMasterVideoFile} />
+                      <span>загрузить видеовизитку (mp4 / webm / mov, до 25 мб)</span>
+                      <input type="file" accept="video/mp4,video/webm,video/quicktime" @change=${this._onMasterVideoFile} />
                     </label>
-                    <button type="submit" class="btn-primary home-cta-btn">сохранить мастера</button>
+                    <div class="admin-row-actions">
+                      <button type="submit" class="btn-primary home-cta-btn">сохранить мастера</button>
+                      ${this.editMasterVideoUrl
+                        ? html`
+                            <button
+                              type="button"
+                              class="btn-secondary home-cta-btn"
+                              @click=${() => {
+                                this.editMasterVideoUrl = '';
+                                this._notify('видео убрано — нажмите «сохранить мастера»');
+                              }}
+                            >
+                              убрать видео
+                            </button>
+                          `
+                        : nothing}
+                    </div>
                   </form>
 
                   <div class="admin-card admin-preview-col">
                     <div class="admin-sub">предпросмотр у клиента (как в 44:1382)</div>
-                    <div class="master-spotlight-card admin-master-preview">
-                      <video
-                        class="master-spotlight-video"
-                        src=${this.editMasterVideoUrl}
-                        autoplay
-                        loop
-                        muted
-                        playsinline
-                      ></video>
-                      <div class="master-spotlight-veil"></div>
-                      <span class="master-spotlight-close">закрыть</span>
-                      <div class="master-spotlight-info">
-                        <div class="master-spotlight-name">${this.editMasterName || 'имя мастера'}</div>
-                        <div class="master-spotlight-exp">${this.editMasterExp} лет опыта</div>
-                      </div>
-                    </div>
+                    ${this.editMasterVideoUrl
+                      ? html`
+                          <div class="master-spotlight-card admin-master-preview">
+                            <video
+                              class="master-spotlight-video"
+                              src=${this.editMasterVideoUrl}
+                              autoplay
+                              loop
+                              muted
+                              playsinline
+                            ></video>
+                            <div class="master-spotlight-veil"></div>
+                            <span class="master-spotlight-close">закрыть</span>
+                            <div class="master-spotlight-info">
+                              <div class="master-spotlight-name">${this.editMasterName || 'имя мастера'}</div>
+                              <div class="master-spotlight-exp">${this.editMasterExp} лет опыта</div>
+                            </div>
+                          </div>
+                        `
+                      : html`
+                          <div class="admin-empty">
+                            видео не загружено — кнопка «познакомиться с мастером» у клиента скрыта
+                          </div>
+                        `}
                   </div>
                 </div>
               `

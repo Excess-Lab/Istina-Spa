@@ -2819,6 +2819,66 @@ istina-studio-map-3d {
   margin-bottom: 6px;
 }
 
+/* ==========================================================================
+   ПЛАВНЫЕ APPLE-АНИМАЦИИ ПЕРЕХОДОВ И МИКРО-ОТКЛИК (60/120Hz)
+   ========================================================================== */
+
+@keyframes istinaTabReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.profile-stack,
+.health-stack,
+.programs-stack,
+.home-blocks-stack {
+  animation: istinaTabReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.home-cta-btn,
+.home-quick-card,
+.home-nav-tab,
+.home-profile-btn,
+.profile-rider-single,
+.profile-link-tile,
+.profile-inner-row,
+.program-visual-card,
+.program-builder-item,
+.health-ritual-card,
+.rider-pill-choice,
+.rider-big-card {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.home-cta-btn:active,
+.home-quick-card:active,
+.profile-rider-single:active,
+.profile-link-tile:active,
+.profile-inner-row:active,
+.program-visual-card:active,
+.program-builder-item:active,
+.health-ritual-card:active,
+.rider-pill-choice:active,
+.rider-big-card:active {
+  transform: scale(0.976);
+}
+
+.home-nav-tab:active,
+.home-profile-btn:active {
+  transform: scale(0.94);
+}
+
 /* Шторка «настройки и приватность» 1:1 по Figma 91:370 */
 .privacy-sheet-91 {
   padding: 24px 20px calc(env(safe-area-inset-bottom, 0px) + 28px);
