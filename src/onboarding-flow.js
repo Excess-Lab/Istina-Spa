@@ -64,6 +64,7 @@ export class IstinaApp extends LitElement {
     topNotice: { type: String },
     topNoticeKey: { type: Number },
     notifications: { type: Array },
+    notifBannerVisible: { type: Boolean },
     notifDrawerOpen: { type: Boolean },
     notifDrawerClosing: { type: Boolean },
     waveActive: { type: Boolean },
@@ -87,10 +88,12 @@ export class IstinaApp extends LitElement {
     this.topNotice = '';
     this.topNoticeKey = 0;
     this.notifications = [];
+    this.notifBannerVisible = false;
     this.notifDrawerOpen = false;
     this.notifDrawerClosing = false;
     this.waveActive = false;
     this._noticeTimer = null;
+    this._bannerHideTimer = null;
     this._waveTimer = null;
     this._notifCloseTimer = null;
     this._idleTimer = null;
@@ -113,7 +116,22 @@ export class IstinaApp extends LitElement {
     });
     this._waveTimer = setTimeout(() => {
       this.waveActive = false;
-    }, 2250);
+    }, 1900);
+  }
+
+  _showNotifBannerTemporarily() {
+    clearTimeout(this._bannerHideTimer);
+    this.notifBannerVisible = true;
+    // Показываем текст «у вас N уведомлений» 18 секунд, затем мягко возвращаем логотип ИСТИНА
+    this._bannerHideTimer = setTimeout(() => {
+      this.notifBannerVisible = false;
+    }, 18000);
+  }
+
+  _openNotifDrawer() {
+    if (!this.notifications.length) return;
+    this.notifDrawerClosing = false;
+    this.notifDrawerOpen = true;
   }
 
   _handleQuickToast(event) {
@@ -146,6 +164,7 @@ export class IstinaApp extends LitElement {
       time: nowTime,
     };
     this.notifications = [item, ...(this.notifications || [])].slice(0, 10);
+    this._showNotifBannerTemporarily();
     this._triggerAuraWave();
   }
 
@@ -160,7 +179,9 @@ export class IstinaApp extends LitElement {
   }
 
   _markAllNotificationsRead() {
+    clearTimeout(this._bannerHideTimer);
     this._closeNotifDrawer();
+    this.notifBannerVisible = false;
     this.notifications = [];
     this._triggerAuraWave();
   }
@@ -705,7 +726,17 @@ export class IstinaApp extends LitElement {
           <i></i><i></i><i></i><i></i><i></i><i></i>
         </span>
 
-        <div class="brand-logo-wrap ${this.notifications.length || this.topNotice ? 'is-notifying' : ''}">
+        <div
+          class="brand-logo-wrap ${this.notifBannerVisible || this.topNotice ? 'is-notifying' : ''} ${this.notifications.length ? 'has-unread' : ''}"
+          @click=${() => {
+            if (this.stage !== 'home') return;
+            if (this.notifDrawerOpen) {
+              this._closeNotifDrawer();
+            } else if (this.notifications.length) {
+              this._openNotifDrawer();
+            }
+          }}
+        >
           <svg
             class="brand-logo-svg"
             viewBox="0 0 200.703 39.5"
@@ -742,21 +773,13 @@ export class IstinaApp extends LitElement {
 
           ${this.topNotice
             ? html`<div class="top-wave-notice top-wave-notice--passive" role="status">${this.topNotice}</div>`
-            : this.notifications.length
+            : this.notifBannerVisible && this.notifications.length
               ? html`
                   <button
                     type="button"
                     class="top-wave-notice"
                     role="status"
                     aria-live="polite"
-                    @click=${() => {
-                      if (this.notifDrawerOpen) {
-                        this._closeNotifDrawer();
-                      } else {
-                        this.notifDrawerClosing = false;
-                        this.notifDrawerOpen = true;
-                      }
-                    }}
                   >
                     ${this._formatNotifCount(this.notifications.length)}
                   </button>

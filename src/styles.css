@@ -3096,12 +3096,34 @@ istina-studio-map-3d {
   cursor: pointer;
 }
 
+.brand-logo-wrap.has-unread {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.brand-logo-wrap.has-unread::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.85);
+  transition: opacity 320ms ease;
+}
+
+.brand-logo-wrap.is-notifying::after {
+  opacity: 0;
+}
+
 .top-wave-notice--passive {
   pointer-events: none;
   cursor: default;
 }
 
-/* Локальная световая волна-линза 1:1 по Swift-референсу (DistortionWavesKit) в палитре Истины */
+/* Чистый хрустальный световой импульс (без коричневой грязи на светлом фоне) */
 .istina-aura-wave {
   position: absolute;
   inset: 0;
@@ -3111,94 +3133,71 @@ istina-studio-map-3d {
   border-radius: inherit;
 }
 
-/* Тонкое переливающееся свечение строго по периметру рамки (как на f_09 / f_10 в Swift) */
+/* Мягкий перламутровый ореол строго по тонкому краю экрана */
 .istina-aura-edge {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 5px;
+  padding: 3px;
   background: conic-gradient(
-    from 180deg at 50% 50%,
-    rgba(236, 198, 162, 0.78),
-    rgba(168, 108, 84, 0.72),
-    rgba(255, 245, 234, 0.85),
-    rgba(81, 51, 46, 0.55),
-    rgba(218, 168, 134, 0.76),
-    rgba(236, 198, 162, 0.78)
+    from 0deg at 50% 50%,
+    rgba(255, 250, 245, 0.9),
+    rgba(222, 188, 164, 0.55),
+    rgba(255, 255, 255, 0.95),
+    rgba(164, 118, 98, 0.45),
+    rgba(255, 250, 245, 0.9)
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  filter: blur(5px);
+  filter: blur(4px);
   opacity: 0;
-  animation: istinaAuraEdgeGlow 2200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: istinaAuraEdgeGlow 1800ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
-/* Изогнутая эллиптическая линза-волна (сверху вниз, без резких краёв, размытие строго внутри дуги) */
+/* Тонкий прозрачный световой луч-линза (blur 4px), мягко стекающий сверху вниз */
 .istina-aura-sweep {
   position: absolute;
-  left: -30%;
-  width: 160%;
-  height: 290px;
-  top: -290px;
-  background: radial-gradient(
-    ellipse 64% 48% at 50% 52%,
-    rgba(255, 250, 244, 0.42) 0%,
-    rgba(232, 188, 152, 0.34) 26%,
-    rgba(156, 98, 76, 0.24) 50%,
-    rgba(81, 51, 46, 0.08) 72%,
+  left: -10%;
+  width: 120%;
+  height: 110px;
+  top: -110px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 35%,
+    rgba(255, 252, 248, 0.42) 50%,
+    rgba(232, 204, 184, 0.14) 68%,
     transparent 100%
   );
-  backdrop-filter: blur(14px) saturate(1.28) contrast(1.04);
-  -webkit-backdrop-filter: blur(14px) saturate(1.28) contrast(1.04);
-  mask-image: radial-gradient(
-    ellipse 62% 46% at 50% 50%,
-    #000 0%,
-    rgba(0, 0, 0, 0.7) 36%,
-    rgba(0, 0, 0, 0.18) 68%,
-    transparent 96%
-  );
-  -webkit-mask-image: radial-gradient(
-    ellipse 62% 46% at 50% 50%,
-    #000 0%,
-    rgba(0, 0, 0, 0.7) 36%,
-    rgba(0, 0, 0, 0.18) 68%,
-    transparent 96%
-  );
+  backdrop-filter: blur(4px) brightness(1.03);
+  -webkit-backdrop-filter: blur(4px) brightness(1.03);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 45%, #000 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 45%, #000 55%, transparent 100%);
   will-change: transform, opacity;
-  animation: istinaAuraSweepDown 2150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: istinaAuraSweepDown 1800ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
-/* Мелкие светящиеся пылинки внутри дуги волны */
 .istina-aura-sparkles {
-  position: absolute;
-  inset: 20% 24%;
-  background-image:
-    radial-gradient(1.4px 1.4px at 14% 44%, rgba(255, 255, 255, 0.95), transparent),
-    radial-gradient(1.8px 1.8px at 26% 58%, rgba(255, 244, 232, 0.85), transparent),
-    radial-gradient(1.2px 1.2px at 39% 38%, rgba(255, 255, 255, 0.9), transparent),
-    radial-gradient(1.6px 1.6px at 54% 52%, rgba(255, 248, 240, 0.9), transparent),
-    radial-gradient(1.3px 1.3px at 69% 42%, rgba(255, 255, 255, 0.88), transparent),
-    radial-gradient(1.7px 1.7px at 82% 56%, rgba(255, 242, 226, 0.84), transparent);
-  opacity: 0.85;
+  display: none;
 }
 
 @keyframes istinaAuraSweepDown {
   0% {
     opacity: 0;
-    transform: translate3d(0, 0, 0) scaleX(0.92);
+    transform: translate3d(0, 0, 0);
   }
-  14% {
+  18% {
     opacity: 1;
   }
-  84% {
-    opacity: 0.92;
+  82% {
+    opacity: 0.75;
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, calc(100vh + 290px), 0) scaleX(1.06);
+    transform: translate3d(0, calc(100vh + 110px), 0);
   }
 }
 
@@ -3206,11 +3205,11 @@ istina-studio-map-3d {
   0% {
     opacity: 0;
   }
-  20% {
-    opacity: 0.92;
+  22% {
+    opacity: 0.85;
   }
-  72% {
-    opacity: 0.58;
+  70% {
+    opacity: 0.45;
   }
   100% {
     opacity: 0;
