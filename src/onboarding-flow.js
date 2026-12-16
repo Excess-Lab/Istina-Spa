@@ -103,14 +103,32 @@ export class IstinaApp extends LitElement {
 
   _triggerAuraWave() {
     clearTimeout(this._waveTimer);
+    cancelAnimationFrame(this._waveRaf);
     this.waveActive = false;
     this.topNoticeKey += 1;
     requestAnimationFrame(() => {
       this.waveActive = true;
+      const disp = this.querySelector('#istina-wave-disp');
+      const turb = this.querySelector('#istina-wave-turb');
+      const start = performance.now();
+      const duration = 2250;
+      const tick = (now) => {
+        const p = Math.min(1, (now - start) / duration);
+        const bell = Math.sin(p * Math.PI);
+        const smoothBell = bell * bell;
+        if (disp) disp.setAttribute('scale', (smoothBell * 18).toFixed(2));
+        if (turb) turb.setAttribute('baseFrequency', `0.008 ${(0.018 + p * 0.012).toFixed(4)}`);
+        if (p < 1) {
+          this._waveRaf = requestAnimationFrame(tick);
+        } else if (disp) {
+          disp.setAttribute('scale', '0');
+        }
+      };
+      this._waveRaf = requestAnimationFrame(tick);
     });
     this._waveTimer = setTimeout(() => {
       this.waveActive = false;
-    }, 1800);
+    }, 2350);
   }
 
   _formatNotifCount(count) {
@@ -666,7 +684,29 @@ export class IstinaApp extends LitElement {
 
   render() {
     return html`
-      <main class="istina-viewport" data-stage=${this.stage}>
+      <main class="istina-viewport ${this.waveActive ? 'is-wave-distorting' : ''}" data-stage=${this.stage}>
+        <svg width="0" height="0" style="position: absolute; pointer-events: none" aria-hidden="true">
+          <defs>
+            <filter id="istina-wave-displace" x="-6%" y="-6%" width="112%" height="112%">
+              <feTurbulence
+                id="istina-wave-turb"
+                type="fractalNoise"
+                baseFrequency="0.008 0.018"
+                numOctaves="2"
+                seed="3"
+                result="noise"
+              />
+              <feDisplacementMap
+                id="istina-wave-disp"
+                in="SourceGraphic"
+                in2="noise"
+                scale="0"
+                xChannelSelector="R"
+                yChannelSelector="G"
+              />
+            </filter>
+          </defs>
+        </svg>
         <div class="hero-media">
           <video
             class="hero-video"
@@ -785,7 +825,6 @@ export class IstinaApp extends LitElement {
               <div class="istina-aura-wave" aria-hidden="true" data-key=${this.topNoticeKey}>
                 <div class="istina-aura-edge"></div>
                 <div class="istina-aura-sweep">
-                  <div class="istina-aura-rim"></div>
                   <div class="istina-aura-sparkles"></div>
                 </div>
               </div>
