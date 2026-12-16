@@ -2677,6 +2677,143 @@ istina-studio-map-3d {
   max-width: 260px;
 }
 
+/* Раздел «Программы и видеовизитки» (Figma 85:282, 85:382) */
+.programs-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.programs-section-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--ink);
+  padding: 6px 6px 0;
+}
+
+.program-visual-card {
+  position: relative;
+  border: none;
+  border-radius: 34px;
+  corner-shape: squircle;
+  height: 148px;
+  width: 100%;
+  overflow: hidden;
+  background: #3f2a26;
+  padding: 18px 20px;
+  display: flex;
+  align-items: flex-end;
+  text-align: left;
+  cursor: pointer;
+}
+
+.program-visual-card--soft {
+  background: var(--white);
+}
+
+.program-visual-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.program-visual-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(42, 26, 23, 0.08) 0%, rgba(42, 26, 23, 0.72) 100%);
+  pointer-events: none;
+}
+
+.program-visual-info {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.program-visual-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.15;
+  color: var(--white);
+}
+
+.program-visual-title--dark {
+  color: var(--ink);
+}
+
+.program-visual-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.program-visual-sub--dark {
+  color: rgba(0, 0, 0, 0.48);
+}
+
+.program-builder-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.program-builder-item {
+  width: 100%;
+  border: none;
+  border-radius: 22px;
+  corner-shape: squircle;
+  background: var(--white);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.program-builder-item.is-selected {
+  background: var(--accent-brown);
+}
+
+.program-builder-item-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.program-builder-item.is-selected .program-builder-item-title {
+  color: var(--white);
+}
+
+.program-builder-item-meta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.48);
+}
+
+.program-builder-item.is-selected .program-builder-item-meta {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.program-builder-summary {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.56);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
 /* Шторка «настройки и приватность» 1:1 по Figma 91:370 */
 .privacy-sheet-91 {
   padding: 24px 20px calc(env(safe-area-inset-bottom, 0px) + 28px);

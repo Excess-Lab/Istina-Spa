@@ -33,9 +33,32 @@ import './rider-flow.js';
 const TABS = Object.freeze([
   { id: 'home', label: 'главная' },
   { id: 'health', label: 'здоровье' },
+  { id: 'programs', label: 'программы' },
   { id: 'rider', label: 'райдер' },
   { id: 'loyalty', label: 'лояльность' },
   { id: 'history', label: 'визиты' },
+]);
+
+const PROGRAM_BUILDER_ITEMS = Object.freeze([
+  { id: 'body-massage', title: 'массаж тела', minutes: 60, price: 4500, meta: '60 мин, 4 500 ₽' },
+  { id: 'warm-stones', title: 'тёплые камни', minutes: 30, price: 2300, meta: '30 мин, 2 300 ₽' },
+  { id: 'face-care', title: 'уход лица', minutes: 30, price: 2600, meta: '30 мин, 2 600 ₽' },
+  { id: 'cedar-oil', title: 'аромамасло кедра', minutes: 0, price: 600, meta: '600 ₽' },
+]);
+
+const RECOMMENDED_PROGRAMS = Object.freeze([
+  {
+    id: 'taiga',
+    title: 'тайга и тёплые камни',
+    subtitle: '90 мин, глубокое расслабление',
+    preset: ['body-massage', 'warm-stones'],
+  },
+  {
+    id: 'evening-istina',
+    title: 'вечер в истине',
+    subtitle: '120 мин, комплексная программа',
+    preset: ['body-massage', 'warm-stones', 'face-care'],
+  },
 ]);
 
 const HEALTH_PRACTICES = Object.freeze([
@@ -130,6 +153,7 @@ export class IstinaHome extends LitElement {
     feelTension: { type: Number },
     practiceRunning: { type: Boolean },
     practiceSecondsLeft: { type: Number },
+    selectedProgramItems: { type: Array },
   };
 
   constructor() {
@@ -189,6 +213,7 @@ export class IstinaHome extends LitElement {
     this.feelTension = 28;
     this.practiceRunning = false;
     this.practiceSecondsLeft = 7 * 60;
+    this.selectedProgramItems = ['body-massage', 'warm-stones'];
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -1701,6 +1726,138 @@ export class IstinaHome extends LitElement {
     `;
   }
 
+  _toggleProgramItem(id) {
+    triggerStepHaptic();
+    const cur = Array.isArray(this.selectedProgramItems) ? this.selectedProgramItems : [];
+    this.selectedProgramItems = cur.includes(id)
+      ? cur.filter((x) => x !== id)
+      : [...cur, id];
+  }
+
+  _renderProgramsTab(data) {
+    const master = data.master || { name: 'валерия', experience: '10 лет опыта' };
+    return html`
+      <div class="programs-stack">
+        <!-- Карточка «собрать программу» (Figma 85:282) -->
+        <div class="home-hint-card">
+          <div class="home-card-title">собрать программу</div>
+          <div class="home-card-desc">выберите основу и дополнения под ваше состояние</div>
+          <button
+            type="button"
+            class="btn-primary home-cta-btn"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('program-builder');
+            }}
+          >
+            собрать
+          </button>
+        </div>
+
+        <!-- Видеовизитка мастера (Figma 85:322) -->
+        <button
+          type="button"
+          class="program-visual-card"
+          @click=${() => {
+            triggerStepHaptic();
+            this._openMasterCard();
+          }}
+        >
+          <video
+            class="program-visual-video"
+            src="/assets/hero-flower.mp4"
+            autoplay
+            loop
+            muted
+            playsinline
+          ></video>
+          <div class="program-visual-scrim" aria-hidden="true"></div>
+          <div class="program-visual-info">
+            <div class="program-visual-title">${master.name}</div>
+            <div class="program-visual-sub">${master.experience}</div>
+          </div>
+        </button>
+
+        <!-- Секция «вам подходит» (Figma 95:437) -->
+        <div class="programs-section-title">вам подходит</div>
+
+        ${RECOMMENDED_PROGRAMS.map(
+          (prog) => html`
+            <button
+              type="button"
+              class="program-visual-card program-visual-card--soft"
+              @click=${() => {
+                triggerStepHaptic();
+                this.selectedProgramItems = [...prog.preset];
+                this._openSheet('program-builder');
+              }}
+            >
+              <div class="program-visual-info">
+                <div class="program-visual-title program-visual-title--dark">${prog.title}</div>
+                <div class="program-visual-sub program-visual-sub--dark">${prog.subtitle}</div>
+              </div>
+            </button>
+          `,
+        )}
+      </div>
+    `;
+  }
+
+  _renderProgramBuilderSheet() {
+    const selectedSet = new Set(this.selectedProgramItems || []);
+    const chosen = PROGRAM_BUILDER_ITEMS.filter((i) => selectedSet.has(i.id));
+    const totalMinutes = chosen.reduce((s, i) => s + i.minutes, 0);
+    const totalPrice = chosen.reduce((s, i) => s + i.price, 0);
+    const priceFormatted = totalPrice.toLocaleString('ru-RU');
+    const summaryText = chosen.length
+      ? `${totalMinutes > 0 ? `${totalMinutes} мин, ` : ''}${priceFormatted} ₽`
+      : 'выберите хотя бы одну услугу';
+
+    return html`
+      <div class="hint-overlay-screen rider-flow-screen">
+        <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
+
+        <div class="rider-step-body">
+          <h2 class="rider-question-title">собрать<br />программу</h2>
+
+          <div class="rider-control-center">
+            <div class="program-builder-list">
+              ${PROGRAM_BUILDER_ITEMS.map((item) => {
+                const active = selectedSet.has(item.id);
+                return html`
+                  <button
+                    type="button"
+                    class="program-builder-item ${active ? 'is-selected' : ''}"
+                    @click=${() => this._toggleProgramItem(item.id)}
+                  >
+                    <span class="program-builder-item-title">${item.title}</span>
+                    <span class="program-builder-item-meta">${item.meta}</span>
+                  </button>
+                `;
+              })}
+            </div>
+          </div>
+
+          <div class="hint-actions">
+            <div class="program-builder-summary">${summaryText}</div>
+            <button
+              type="button"
+              class="btn-primary home-cta-btn"
+              ?disabled=${chosen.length === 0}
+              @click=${() => {
+                triggerStepHaptic();
+                this._handleBookClick({ type: 'appointment' });
+                this._closeSheet();
+              }}
+            >
+              записаться
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   _renderProfileTab(data) {
     const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
     const displayBirth = this.guestBirthDate || (this._isLocalhost ? '14.05' : 'не указана');
@@ -1889,7 +2046,9 @@ export class IstinaHome extends LitElement {
               `
             : this.activeTab === 'health'
               ? this._renderHealthTab()
-              : this._renderProfileTab(data)}
+              : this.activeTab === 'programs'
+                ? this._renderProgramsTab(data)
+                : this._renderProfileTab(data)}
         </div>
 
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
@@ -1901,17 +2060,17 @@ export class IstinaHome extends LitElement {
         <div class="home-nav-pill">
           <div class="home-nav-scroll">
             ${TABS.map((tab) => {
-              const isActive =
-                tab.id === 'home' || tab.id === 'health'
-                  ? this.activeTab === tab.id && !this.activeSheet
-                  : this.activeSheet === tab.id;
+              const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
+              const isActive = isInlineTab
+                ? this.activeTab === tab.id && !this.activeSheet
+                : this.activeSheet === tab.id;
               return html`
                 <button
                   type="button"
                   class="home-nav-tab ${isActive ? 'is-active' : ''}"
                   @click=${() => {
                     triggerStepHaptic();
-                    if (tab.id === 'home' || tab.id === 'health') {
+                    if (isInlineTab) {
                       if (this.activeSheet) this._closeSheet();
                       this.activeTab = tab.id;
                     } else {
@@ -1951,6 +2110,7 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-feeling' ? this._renderHealthFeelingSheet() : nothing}
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
+      ${this.activeSheet === 'program-builder' ? this._renderProgramBuilderSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow
