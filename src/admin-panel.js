@@ -28,6 +28,37 @@ const ADMIN_TABS = Object.freeze([
 
 const QUICK_SLOTS = Object.freeze(['10:00', '11:30', '13:00', '15:00', '17:00', '19:00', '20:30']);
 
+const PUSH_PRESETS = Object.freeze([
+  {
+    id: 'slot',
+    label: 'свободное окно',
+    title: 'свободное окно в истине',
+    body: 'освободилось время на тёплый массаж сегодня, ждём вас',
+    url: '/',
+  },
+  {
+    id: 'visit',
+    label: 'напоминание о визите',
+    title: 'до встречи в истине',
+    body: 'напоминаем о вашей записи, детали и маршрут уже в приложении',
+    url: '/',
+  },
+  {
+    id: 'program',
+    label: 'новая программа',
+    title: 'новый тёплый ритуал',
+    body: 'появилась сезонная программа с камнями и аромамаслом кедра',
+    url: '/',
+  },
+  {
+    id: 'loyalty',
+    label: 'баллы лояльности',
+    title: 'ваши баллы ждут',
+    body: 'можно списать до 10% от следующей процедуры по 6-значному коду',
+    url: '/',
+  },
+]);
+
 function toLocalDateKey(date) {
   const d = date instanceof Date ? date : new Date(date);
   const y = d.getFullYear();
@@ -77,6 +108,8 @@ export class IstinaAdmin extends LitElement {
     pushTitle: { type: String },
     pushBody: { type: String },
     pushUrl: { type: String },
+    pushTargetMode: { type: String },
+    pushTargetClientIds: { type: Array },
     backupStatus: { type: Object },
     backupRuns: { type: Array },
     backupBusy: { type: Boolean },
@@ -151,9 +184,11 @@ export class IstinaAdmin extends LitElement {
     this.editMasterVideoUrl = '/assets/hero-flower.mp4';
     this.pushStatus = { configured: false, ephemeral: true, subscribersCount: 0, campaignsCount: 0 };
     this.pushCampaigns = [];
-    this.pushTitle = 'истина ждёт вас';
-    this.pushBody = 'напоминаем о свободном окошке на тёплый массаж на этой неделе';
+    this.pushTitle = 'свободное окно в истине';
+    this.pushBody = 'освободилось время на тёплый массаж сегодня, ждём вас';
     this.pushUrl = '/';
+    this.pushTargetMode = 'all';
+    this.pushTargetClientIds = [];
     this.backupStatus = { vkConfigured: false, peerIdMasked: '', runsCount: 0 };
     this.backupRuns = [];
     this.backupBusy = false;
@@ -309,8 +344,24 @@ export class IstinaAdmin extends LitElement {
     }
   }
 
+  _applyPushPreset(preset) {
+    this.pushTitle = preset.title;
+    this.pushBody = preset.body;
+    this.pushUrl = preset.url || '/';
+    this._notify(`шаблон «${preset.label}» подставлен`);
+  }
+
+  _togglePushClient(id) {
+    const cur = Array.isArray(this.pushTargetClientIds) ? this.pushTargetClientIds : [];
+    this.pushTargetClientIds = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+  }
+
   async _handleSendPush(e, dryRun = false) {
     if (e) e.preventDefault();
+    if (this.pushTargetMode === 'selected' && !this.pushTargetClientIds.length) {
+      this._notify('выберите хотя бы одного гостя');
+      return;
+    }
     try {
       const res = await this._api('/api/istina/push/send', {
         method: 'POST',
@@ -318,6 +369,7 @@ export class IstinaAdmin extends LitElement {
           title: this.pushTitle,
           body: this.pushBody,
           url: this.pushUrl || '/',
+          clientIds: this.pushTargetMode === 'selected' ? this.pushTargetClientIds : null,
           dryRun,
         },
       });
@@ -2091,13 +2143,75 @@ export class IstinaAdmin extends LitElement {
             ? html`
                 <div class="admin-grid">
                   <form class="admin-card admin-stack" @submit=${(e) => this._handleSendPush(e, false)}>
-                    <h2 class="admin-h2">конструктор push</h2>
+                    <h2 class="admin-h2">быстрая отправка push</h2>
                     <p class="admin-sub">
                       подписчиков: ${this.pushStatus?.subscribersCount ?? 0},
                       vapid: ${this.pushStatus?.configured ? 'настроен' : 'временный dev-ключ'}
                     </p>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">готовые шаблоны в 1 клик</span>
+                      <div class="admin-row-actions">
+                        ${PUSH_PRESETS.map(
+                          (p) => html`
+                            <button
+                              type="button"
+                              class="admin-chip"
+                              @click=${() => this._applyPushPreset(p)}
+                            >
+                              ${p.label}
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    </div>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">кому отправить</span>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushTargetMode === 'all' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushTargetMode = 'all';
+                          }}
+                        >
+                          всем подписчикам
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushTargetMode === 'selected' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushTargetMode = 'selected';
+                          }}
+                        >
+                          выбранным гостям
+                        </button>
+                      </div>
+                      ${this.pushTargetMode === 'selected'
+                        ? html`
+                            <div class="admin-row-actions">
+                              ${this.clients.length
+                                ? this.clients.map((c) => {
+                                    const active = (this.pushTargetClientIds || []).includes(c.id);
+                                    return html`
+                                      <button
+                                        type="button"
+                                        class="admin-chip ${active ? 'is-on' : ''}"
+                                        @click=${() => this._togglePushClient(c.id)}
+                                      >
+                                        ${c.fullName || `клиент #${c.id}`}
+                                      </button>
+                                    `;
+                                  })
+                                : html`<span class="admin-row-meta">список клиентов пуст</span>`}
+                            </div>
+                          `
+                        : nothing}
+                    </div>
+
                     <label class="admin-field">
-                      <span>заголовок</span>
+                      <span>заголовок (${(this.pushTitle || '').length}/80)</span>
                       <input
                         type="text"
                         maxlength="80"
@@ -2109,7 +2223,7 @@ export class IstinaAdmin extends LitElement {
                       />
                     </label>
                     <label class="admin-field">
-                      <span>текст уведомления</span>
+                      <span>текст уведомления (${(this.pushBody || '').length}/220)</span>
                       <textarea
                         rows="3"
                         maxlength="220"
@@ -2120,16 +2234,31 @@ export class IstinaAdmin extends LitElement {
                         required
                       ></textarea>
                     </label>
-                    <label class="admin-field">
-                      <span>куда открыть при нажатии</span>
-                      <input
-                        type="text"
-                        .value=${this.pushUrl}
-                        @input=${(e) => {
-                          this.pushUrl = e.target.value;
-                        }}
-                      />
-                    </label>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">экран при нажатии</span>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushUrl === '/' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushUrl = '/';
+                          }}
+                        >
+                          главная
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushUrl === '/?stage=home' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushUrl = '/?stage=home';
+                          }}
+                        >
+                          личный кабинет
+                        </button>
+                      </div>
+                    </div>
+
                     <div class="admin-row-actions">
                       <button type="submit" class="btn-primary home-cta-btn">отправить пуш</button>
                       <button
@@ -2166,6 +2295,18 @@ export class IstinaAdmin extends LitElement {
                                     ошибок ${c.failed}
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => {
+                                    this.pushTitle = c.title;
+                                    this.pushBody = c.body;
+                                    this.pushUrl = c.url || '/';
+                                    this._notify('рассылка загружена в конструктор');
+                                  }}
+                                >
+                                  повторить
+                                </button>
                               </div>
                             `,
                           )}
