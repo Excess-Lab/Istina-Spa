@@ -1462,69 +1462,17 @@ export class IstinaHome extends LitElement {
           </div>
 
           <div class="privacy-white-card">
-            <div class="privacy-card-heading">параметры тела</div>
-
-            <div class="priv-metric-row">
-              <div class="priv-row-col">
-                <div class="priv-row-title">рост</div>
-                <div class="priv-row-sub">от ${MIN_HEIGHT_CM} до ${MAX_HEIGHT_CM} см</div>
-              </div>
-              <div class="priv-stepper">
-                <button
-                  type="button"
-                  class="priv-step-btn"
-                  aria-label="уменьшить рост"
-                  @click=${() => this._adjustBodyMetric('height', -1)}
-                >−</button>
-                <label class="priv-step-val">
-                  <input
-                    type="text"
-                    inputmode="numeric"
-                    class="priv-step-input"
-                    .value=${String(this.guestHeightCm || 150)}
-                    @change=${(e) => this._onBodyMetricInput('height', e)}
-                  />
-                  <span>см</span>
-                </label>
-                <button
-                  type="button"
-                  class="priv-step-btn"
-                  aria-label="увеличить рост"
-                  @click=${() => this._adjustBodyMetric('height', 1)}
-                >+</button>
-              </div>
-            </div>
-
-            <div class="priv-metric-row">
-              <div class="priv-row-col">
-                <div class="priv-row-title">вес</div>
-                <div class="priv-row-sub">от ${MIN_WEIGHT_KG} до ${MAX_WEIGHT_KG} кг</div>
-              </div>
-              <div class="priv-stepper">
-                <button
-                  type="button"
-                  class="priv-step-btn"
-                  aria-label="уменьшить вес"
-                  @click=${() => this._adjustBodyMetric('weight', -1)}
-                >−</button>
-                <label class="priv-step-val">
-                  <input
-                    type="text"
-                    inputmode="numeric"
-                    class="priv-step-input"
-                    .value=${String(this.guestWeightKg || 50)}
-                    @change=${(e) => this._onBodyMetricInput('weight', e)}
-                  />
-                  <span>кг</span>
-                </label>
-                <button
-                  type="button"
-                  class="priv-step-btn"
-                  aria-label="увеличить вес"
-                  @click=${() => this._adjustBodyMetric('weight', 1)}
-                >+</button>
-              </div>
-            </div>
+            <button
+              type="button"
+              class="profile-inner-row"
+              @click=${() => {
+                triggerStepHaptic();
+                this._openSheet('body-metrics');
+              }}
+            >
+              <span class="priv-row-title">параметры тела</span>
+              <span class="priv-row-sub">изменить рост, вес</span>
+            </button>
           </div>
 
           <div class="privacy-white-card">
@@ -1566,6 +1514,93 @@ export class IstinaHome extends LitElement {
             }}
           >
             выйти из аккаунта
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderBodyMetricsSheet() {
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet body-metrics-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="privacy-sheet-title">параметры<br />тела</div>
+
+          <div class="body-metric-card">
+            <div class="body-metric-label">рост</div>
+            <div class="body-metric-controls">
+              <button
+                type="button"
+                class="body-metric-btn"
+                aria-label="уменьшить рост"
+                @click=${() => this._adjustBodyMetric('height', -1)}
+              >−</button>
+              <label class="body-metric-readout">
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  class="body-metric-input"
+                  .value=${String(this.guestHeightCm || 150)}
+                  @change=${(e) => this._onBodyMetricInput('height', e)}
+                />
+                <span>см</span>
+              </label>
+              <button
+                type="button"
+                class="body-metric-btn"
+                aria-label="увеличить рост"
+                @click=${() => this._adjustBodyMetric('height', 1)}
+              >+</button>
+            </div>
+          </div>
+
+          <div class="body-metric-card">
+            <div class="body-metric-label">вес</div>
+            <div class="body-metric-controls">
+              <button
+                type="button"
+                class="body-metric-btn"
+                aria-label="уменьшить вес"
+                @click=${() => this._adjustBodyMetric('weight', -1)}
+              >−</button>
+              <label class="body-metric-readout">
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  class="body-metric-input"
+                  .value=${String(this.guestWeightKg || 50)}
+                  @change=${(e) => this._onBodyMetricInput('weight', e)}
+                />
+                <span>кг</span>
+              </label>
+              <button
+                type="button"
+                class="body-metric-btn"
+                aria-label="увеличить вес"
+                @click=${() => this._adjustBodyMetric('weight', 1)}
+              >+</button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="btn-primary home-cta-btn"
+            @click=${() => {
+              triggerStepHaptic();
+              this._closeSheet();
+            }}
+          >
+            готово
           </button>
         </div>
       </div>
@@ -2277,6 +2312,7 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'hint' ? this._renderHintFlow() : nothing}
       ${this.activeSheet === 'rating' ? this._renderVisitRatingSheet() : nothing}
       ${this.activeSheet === 'privacy' ? this._renderPrivacySheet() : nothing}
+      ${this.activeSheet === 'body-metrics' ? this._renderBodyMetricsSheet() : nothing}
       ${this.activeSheet === 'health-ritual' ? this._renderHealthRitualSheet() : nothing}
       ${this.activeSheet === 'health-feeling' ? this._renderHealthFeelingSheet() : nothing}
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
