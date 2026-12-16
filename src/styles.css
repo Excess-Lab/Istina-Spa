@@ -2903,16 +2903,17 @@ istina-studio-map-3d {
 
 /* Верхние уведомления на месте логотипа (Figma 98:281) + волновая анимация (waves) */
 .brand-logo-wrap .brand-logo-svg {
+  transform-origin: -11px 50%;
   transition:
-    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand-logo-wrap.is-notifying .brand-logo-svg {
   opacity: 0;
-  transform: translate3d(0, -6px, 0) scale(0.94);
-  filter: blur(5px);
+  transform: translate3d(-12px, 0, 0) scale(0.32);
+  filter: blur(6px);
 }
 
 .top-wave-notice {
@@ -2920,6 +2921,7 @@ istina-studio-map-3d {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+  transform-origin: left center;
   border: none;
   background: transparent;
   padding: 6px 14px;
@@ -2937,7 +2939,7 @@ istina-studio-map-3d {
   pointer-events: auto;
   cursor: pointer;
   z-index: 6;
-  animation: istinaTopNoticeIn 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: istinaTopNoticeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .top-wave-notice:active {
@@ -2948,12 +2950,12 @@ istina-studio-map-3d {
   0% {
     opacity: 0;
     filter: blur(8px);
-    transform: translate(-50%, -32%) scale(0.94);
+    transform: translate(-50%, -50%) translate3d(-34px, 0, 0) scale(0.28);
   }
   100% {
     opacity: 1;
     filter: blur(0px);
-    transform: translate(-50%, -50%) scale(1);
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -2961,12 +2963,12 @@ istina-studio-map-3d {
   0% {
     opacity: 1;
     filter: blur(0px);
-    transform: translate(-50%, -50%) scale(1);
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
   }
   100% {
     opacity: 0;
-    filter: blur(8px);
-    transform: translate(-50%, -62%) scale(0.94);
+    filter: blur(7px);
+    transform: translate(-50%, -50%) translate3d(-38px, 0, 0) scale(0.22);
   }
 }
 
@@ -3156,21 +3158,41 @@ istina-studio-map-3d {
   cursor: pointer;
 }
 
+@keyframes istinaUnreadDotBlink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translate3d(0, -50%, 0) scale(1);
+    box-shadow: 0 0 10px rgba(255, 250, 244, 0.92);
+  }
+  50% {
+    opacity: 0.36;
+    transform: translate3d(0, -50%, 0) scale(0.8);
+    box-shadow: 0 0 3px rgba(255, 250, 244, 0.35);
+  }
+}
+
 .brand-logo-wrap.has-unread::after {
   content: '';
   position: absolute;
-  top: -2px;
-  right: -8px;
+  top: 50%;
+  left: -14px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.85);
-  transition: opacity 320ms ease;
+  box-shadow: 0 0 10px rgba(255, 250, 244, 0.92);
+  transform: translate3d(0, -50%, 0) scale(1);
+  animation: istinaUnreadDotBlink 2.3s ease-in-out infinite;
+  transition:
+    opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand-logo-wrap.is-notifying::after {
   opacity: 0;
+  animation: none;
+  transform: translate3d(0, -50%, 0) scale(0.35);
 }
 
 /* Когда открыта нижняя шторка, текст уведомления (не лого) размывается вместе с фоном под шторкой */
