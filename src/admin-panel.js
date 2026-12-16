@@ -11,10 +11,12 @@
   - настройки студии (ссылка DIKIDI «записаться», адрес/3D-карта, детали, шаблон райдера).
 */
 import { LitElement, html, nothing } from 'lit';
+import './rider-flow.js';
 
 const ADMIN_TABS = Object.freeze([
   { id: 'calendar', label: 'календарь' },
   { id: 'clients', label: 'клиенты' },
+  { id: 'rider', label: 'райдер' },
   { id: 'hints', label: 'намёки' },
   { id: 'loyalty', label: 'лояльность' },
   { id: 'passes', label: 'абонементы и серт.' },
@@ -598,11 +600,48 @@ export class IstinaAdmin extends LitElement {
     const id = `step_${Date.now()}`;
     const nextStep =
       type === 'text'
-        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', skippable: true }
+        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', skippable: false }
         : type === 'slider'
-          ? { id, type: 'slider', title: 'насколько комфортно?', leftLabel: 'мягко', rightLabel: 'сильно', options: ['мягко', 'средне', 'сильно'], defaultValue: 1, skippable: true }
-          : { id, type: 'multi', title: 'выберите варианты', options: ['вариант 1', 'вариант 2'], skippable: true };
+          ? {
+              id,
+              type: 'slider',
+              title: 'насколько комфортно?',
+              leftLabel: 'мягко',
+              rightLabel: 'глубоко',
+              options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+              defaultValue: 2,
+              skippable: false,
+            }
+          : type === 'cards'
+            ? {
+                id,
+                type: 'cards',
+                title: 'как провести\nсеанс?',
+                options: [
+                  { id: 'opt_1', title: 'в тишине', subtitle: 'минимум разговоров' },
+                  { id: 'opt_2', title: 'можно пообщаться', subtitle: 'в спокойном темпе' },
+                ],
+                skippable: false,
+              }
+            : { id, type: 'multi', title: 'выберите варианты', options: ['вариант 1', 'вариант 2'], skippable: false };
     this.settings = { ...this.settings, riderTemplate: [...current, nextStep] };
+  }
+
+  _moveRiderStep(index, delta) {
+    const list = [...(this.settings.riderTemplate || [])];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _updateRiderCardOption(stepIdx, optIdx, key, value) {
+    const list = (this.settings.riderTemplate || []).map((s, idx) => {
+      if (idx !== stepIdx) return s;
+      const opts = (s.options || []).map((o, oi) => (oi === optIdx ? { ...o, [key]: value } : o));
+      return { ...s, options: opts };
+    });
+    this.settings = { ...this.settings, riderTemplate: list };
   }
 
   _updateRiderStep(index, field, value) {
@@ -804,6 +843,7 @@ export class IstinaAdmin extends LitElement {
     const tabCounts = {
       calendar: todayApptsCount || this.appointments.length,
       clients: this.clients.length,
+      rider: (this.settings.riderTemplate || []).length,
       hints: this.hints.filter((h) => h.status === 'new').length || this.hints.length,
       loyalty: this.loyaltyAccounts.length,
       passes: this.subscriptions.length + this.certificates.length,
@@ -1314,6 +1354,168 @@ export class IstinaAdmin extends LitElement {
                       <button type="button" class="admin-chip" @click=${() => this._handlePrivacyAction('delete')}>
                         удалить пдн
                       </button>
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'rider'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">конструктор райдера гостя</h2>
+                    <p class="admin-sub">
+                      добавляйте вопросы, меняйте порядок и сохраняйте — изменения сразу появятся у клиентов
+                    </p>
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
+                        + ползунок
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('multi')}>
+                        + выбор плашек
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('cards')}>
+                        + 2 карточки
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('text')}>
+                        + свободный текст
+                      </button>
+                    </div>
+
+                    <div class="admin-list">
+                      ${(this.settings.riderTemplate || []).map(
+                        (step, idx, arr) => html`
+                          <div class="admin-list-row" style="align-items: flex-start">
+                            <div class="admin-stack" style="flex: 1; min-width: 200px">
+                              <div class="admin-row-meta">
+                                шаг ${idx + 1}:
+                                ${step.type === 'text'
+                                  ? 'свободный текст'
+                                  : step.type === 'slider'
+                                    ? 'ползунок'
+                                    : step.type === 'cards'
+                                      ? '2 карточки'
+                                      : 'выбор плашек'}
+                              </div>
+                              <input
+                                class="admin-input"
+                                type="text"
+                                placeholder="вопрос"
+                                .value=${step.title || ''}
+                                @input=${(e) => this._updateRiderStep(idx, 'title', e.target.value)}
+                              />
+                              ${step.type === 'text'
+                                ? html`
+                                    <input
+                                      class="admin-input"
+                                      type="text"
+                                      placeholder="подсказка в поле ввода"
+                                      .value=${step.placeholder || ''}
+                                      @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
+                                    />
+                                  `
+                                : step.type === 'multi'
+                                  ? html`
+                                      <input
+                                        class="admin-input"
+                                        type="text"
+                                        placeholder="варианты через запятую"
+                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                      />
+                                    `
+                                  : step.type === 'slider'
+                                    ? html`
+                                        <div class="admin-inline-form">
+                                          <input
+                                            class="admin-input"
+                                            type="text"
+                                            placeholder="левая подпись"
+                                            .value=${step.leftLabel || ''}
+                                            @input=${(e) => this._updateRiderStep(idx, 'leftLabel', e.target.value)}
+                                          />
+                                          <input
+                                            class="admin-input"
+                                            type="text"
+                                            placeholder="правая подпись"
+                                            .value=${step.rightLabel || ''}
+                                            @input=${(e) => this._updateRiderStep(idx, 'rightLabel', e.target.value)}
+                                          />
+                                        </div>
+                                        <input
+                                          class="admin-input"
+                                          type="text"
+                                          placeholder="значения ползунка через запятую"
+                                          .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                          @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                        />
+                                      `
+                                    : step.type === 'cards'
+                                      ? html`
+                                          ${(step.options || []).map(
+                                            (opt, oi) => html`
+                                              <div class="admin-inline-form">
+                                                <input
+                                                  class="admin-input"
+                                                  type="text"
+                                                  placeholder="заголовок карточки"
+                                                  .value=${opt.title || ''}
+                                                  @input=${(e) =>
+                                                    this._updateRiderCardOption(idx, oi, 'title', e.target.value)}
+                                                />
+                                                <input
+                                                  class="admin-input"
+                                                  type="text"
+                                                  placeholder="подпись"
+                                                  .value=${opt.subtitle || ''}
+                                                  @input=${(e) =>
+                                                    this._updateRiderCardOption(idx, oi, 'subtitle', e.target.value)}
+                                                />
+                                              </div>
+                                            `,
+                                          )}
+                                        `
+                                      : nothing}
+                            </div>
+                            <div class="admin-row-actions">
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                ?disabled=${idx === 0}
+                                @click=${() => this._moveRiderStep(idx, -1)}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                ?disabled=${idx === arr.length - 1}
+                                @click=${() => this._moveRiderStep(idx, 1)}
+                              >
+                                ↓
+                              </button>
+                              <button type="button" class="admin-chip" @click=${() => this._removeRiderStep(idx)}>
+                                удалить
+                              </button>
+                            </div>
+                          </div>
+                        `,
+                      )}
+                    </div>
+
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить шаблон райдера</button>
+                  </form>
+
+                  <div class="admin-card admin-preview-col">
+                    <h2 class="admin-h2">живой предпросмотр у гостя</h2>
+                    <p class="admin-sub">можно кликать шаги «далее» и «назад» прямо здесь</p>
+                    <div class="admin-rider-phone">
+                      <istina-rider-flow
+                        .steps=${this.settings.riderTemplate?.length ? this.settings.riderTemplate : undefined}
+                        @istina:rider-saved=${() => this._notify('предпросмотр райдера пройден до конца')}
+                        @istina:rider-close=${() => {}}
+                      ></istina-rider-flow>
                     </div>
                   </div>
                 </div>
