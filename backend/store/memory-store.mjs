@@ -369,12 +369,13 @@ export function createMemoryStore({ keyRing }) {
     return { found: true, clientId: client.id, revokedCount: count };
   }
 
-  async function anonymizeSubjectByPhone(rawPhone) {
-    const client = await findClientByPhone(rawPhone);
-    if (!client) return { found: false };
-    const row = rawClients.get(client.id);
+  async function anonymizeClientById(id) {
+    const row = rawClients.get(Number(id));
+    if (!row) return { found: false };
     const now = new Date().toISOString();
     const anonTag = `deleted-${row.id}`;
+    row.yandex_id_bidx = null;
+    row.yandex_id_enc = null;
     row.phone_bidx = computeBlindIndex(keyRing, anonTag, { context: 'clients:phone' });
     row.phone_enc = encryptField(keyRing, anonTag, { aad: `clients:phone:${row.id}` });
     row.full_name_enc = encryptField(keyRing, 'Удалённый профиль', { aad: `clients:full_name:${row.id}` });
@@ -384,7 +385,18 @@ export function createMemoryStore({ keyRing }) {
     row.metadata_enc = null;
     row.anonymized_at = now;
     row.updated_at = now;
+    for (const sub of rawSubmissions.values()) {
+      if (sub.client_id === row.id && !sub.consent_revoked_at) {
+        sub.consent_revoked_at = now;
+      }
+    }
     return { found: true, clientId: row.id, anonymizedAt: now };
+  }
+
+  async function anonymizeSubjectByPhone(rawPhone) {
+    const client = await findClientByPhone(rawPhone);
+    if (!client) return { found: false };
+    return anonymizeClientById(client.id);
   }
 
   async function writeAuditLog({ actorEmail, sessionId, ip, userAgent, requestId, action, entityType, entityId = null, fieldNames = [], status = 'ok' }) {
@@ -457,6 +469,7 @@ export function createMemoryStore({ keyRing }) {
     exportSubjectByPhone,
     revokeConsentByPhone,
     anonymizeSubjectByPhone,
+    anonymizeClientById,
     writeAuditLog,
     listAuditLogs,
     getStats,

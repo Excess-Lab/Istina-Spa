@@ -16,6 +16,7 @@ import { createServer } from 'node:http';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../backend/server.mjs';
+import { createYandexOAuth } from '../backend/auth/yandex-oauth.mjs';
 import {
   createKeyRing,
   decryptField,
@@ -49,12 +50,13 @@ function makeAdminEnv(extra = {}) {
 }
 
 async function startTestServer(options = {}) {
-  const { handleRequest } = createApp(options);
-  const server = createServer(handleRequest);
+  const app = createApp(options);
+  const server = createServer(app.handleRequest);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   return {
+    app,
     baseUrl,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -382,6 +384,75 @@ test('setup-env: генерирует валидный production .env для с
       }),
     });
     assert.equal(loginRes.status, 200);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/export и /api/client/privacy/delete', async () => {
+  const { env } = makeAdminEnv();
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    // Без сессии экспорт и удаление возвращают 401
+    const unauthExport = await fetch(`${srv.baseUrl}/api/client/privacy/export`);
+    assert.equal(unauthExport.status, 401);
+    const unauthDel = await fetch(`${srv.baseUrl}/api/client/privacy/delete`, {
+      method: 'POST',
+      headers: { origin: srv.baseUrl },
+    });
+    assert.equal(unauthDel.status, 401);
+
+    // Создаём клиента через store и выдаём ему клиентскую сессию
+    const { client } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-privacy-test-1',
+      fullName: 'Елена Тестова',
+      email: 'elena@example.com',
+      phone: '+79991112233',
+    });
+    await srv.app.store.saveClientOnboarding(client.id, {
+      name: 'Елена',
+      birthDate: '12.05',
+      heightCm: 166,
+      weightKg: 54,
+    });
+    const clientCookie = yandexOAuth.createClientSessionCookie(client.id).split(';')[0];
+
+    // Экспорт данных клиента
+    const expRes = await fetch(`${srv.baseUrl}/api/client/privacy/export`, {
+      headers: { cookie: clientCookie },
+    });
+    assert.equal(expRes.status, 200);
+    assert.match(expRes.headers.get('content-disposition') || '', /istina-my-data\.json/);
+    const exported = await expRes.json();
+    assert.equal(exported.profile.fullName, 'Елена');
+    assert.equal(exported.profile.heightCm, 166);
+    assert.equal(exported.profile.weightKg, 54);
+    assert.equal(exported.profile.onboardingCompleted, true);
+
+    // Выход из аккаунта сбрасывает клиентскую куку
+    const logoutRes = await fetch(`${srv.baseUrl}/api/client/logout`, {
+      method: 'POST',
+      headers: { cookie: clientCookie, origin: srv.baseUrl },
+    });
+    assert.equal(logoutRes.status, 200);
+    const setCookieLogout = logoutRes.headers.get('set-cookie') || '';
+    assert.match(setCookieLogout, /istina_client_session=.*Max-Age=0/i);
+
+    // Удаление и анонимизация профиля
+    const delRes = await fetch(`${srv.baseUrl}/api/client/privacy/delete`, {
+      method: 'POST',
+      headers: { cookie: clientCookie, origin: srv.baseUrl },
+    });
+    assert.equal(delRes.status, 200);
+    const delData = await delRes.json();
+    assert.equal(delData.ok, true);
+    assert.equal(delData.found, true);
+    const afterDel = await srv.app.store.getClientById(client.id);
+    assert.equal(afterDel.fullName, 'Удалённый профиль');
+    assert.equal(afterDel.email, null);
+    assert.ok(afterDel.anonymizedAt);
   } finally {
     await srv.close();
   }

@@ -1606,9 +1606,27 @@ export class IstinaHome extends LitElement {
             <button
               type="button"
               class="profile-inner-row"
-              @click=${() => {
+              @click=${async () => {
                 triggerStepHaptic();
-                this._showToast('запрос выгрузки данных отправлен');
+                try {
+                  const res = await fetch('/api/client/privacy/export', { credentials: 'include' });
+                  if (!res.ok) {
+                    this._showToast('войдите в аккаунт для выгрузки');
+                    return;
+                  }
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = 'istina-my-data.json';
+                  document.body.appendChild(link);
+                  link.click();
+                  link.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  this._showToast('файл с вашими данными скачан');
+                } catch {
+                  this._showToast('не удалось скачать данные');
+                }
               }}
             >
               <span class="priv-row-title">скачать мои данные</span>
@@ -1618,9 +1636,40 @@ export class IstinaHome extends LitElement {
             <button
               type="button"
               class="profile-inner-row"
-              @click=${() => {
+              @click=${async () => {
                 triggerStepHaptic();
-                this._showToast('запрос на отзыв согласия зафиксирован');
+                if (!this._deleteConfirmArmed) {
+                  this._deleteConfirmArmed = true;
+                  this._showToast('нажмите ещё раз, чтобы удалить профиль');
+                  clearTimeout(this._deleteConfirmTimer);
+                  this._deleteConfirmTimer = setTimeout(() => {
+                    this._deleteConfirmArmed = false;
+                  }, 5000);
+                  return;
+                }
+                this._deleteConfirmArmed = false;
+                try {
+                  const res = await fetch('/api/client/privacy/delete', {
+                    method: 'POST',
+                    credentials: 'include',
+                  });
+                  if (!res.ok) {
+                    this._showToast('войдите в аккаунт для удаления');
+                    return;
+                  }
+                  try {
+                    window.localStorage.removeItem('istina_body_metrics');
+                    window.localStorage.removeItem('istina_notif_wave_shown');
+                  } catch {
+                    // ignore storage errors
+                  }
+                  this._showToast('данные удалены');
+                  setTimeout(() => {
+                    window.location.href = '/';
+                  }, 600);
+                } catch {
+                  this._showToast('не удалось удалить данные');
+                }
               }}
             >
               <span class="priv-row-title">отозвать согласие и удалить данные</span>
@@ -1633,9 +1682,12 @@ export class IstinaHome extends LitElement {
             class="btn-secondary home-cta-btn"
             @click=${async () => {
               triggerStepHaptic();
-              await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+              await fetch('/api/client/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
               this._closeSheet();
               this._showToast('вы вышли из аккаунта');
+              setTimeout(() => {
+                window.location.href = '/';
+              }, 450);
             }}
           >
             выйти из аккаунта

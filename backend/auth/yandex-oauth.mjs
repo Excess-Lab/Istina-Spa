@@ -159,6 +159,16 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     });
   }
 
+  function clearClientSessionCookie() {
+    return serializeCookie(CLIENT_SESSION_COOKIE, '', {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isProduction(),
+      path: '/',
+      maxAge: 0,
+    });
+  }
+
   function readClientSessionFromHeaders(headers, nowMs = Date.now()) {
     const cookies = parseCookies(headers?.cookie || headers?.Cookie || '');
     const token = cookies[CLIENT_SESSION_COOKIE];
@@ -179,6 +189,7 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     verifyState,
     exchangeCodeForProfile,
     createClientSessionCookie,
+    clearClientSessionCookie,
     readClientSessionFromHeaders,
     endpoints: Object.freeze({
       authorize: YANDEX_AUTHORIZE_URL,

@@ -14,7 +14,7 @@ function endpointHash(endpoint) {
   return createHash('sha256').update(String(endpoint || '').trim()).digest('hex');
 }
 
-export function createPushService({ keyRing, env = process.env, senderFn = null } = {}) {
+export function createPushService({ keyRing, env = process.env, senderFn = null, pool = null } = {}) {
   let publicKey = String(env.ISTINA_VAPID_PUBLIC_KEY || '').trim();
   let privateKey = String(env.ISTINA_VAPID_PRIVATE_KEY || '').trim();
   const subject = String(env.ISTINA_VAPID_SUBJECT || 'mailto:admin@istinaspa.ru').trim();
@@ -35,11 +35,59 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
     configured = false;
   }
 
-  // Хранилище подписок (в памяти; endpoint и ключи шифруются)
-  const subscriptions = new Map(); // hash -> { id, clientId, endpointHash, subEnc, userAgent, createdAt }
+  // Хранилище подписок (кеш в памяти + write-through в PostgreSQL при наличии pool)
+  const subscriptions = new Map(); // hash -> { id, clientId, audience, endpointHash, subEnc, userAgent, createdAt }
   const campaigns = [];
   let seqSub = 1;
   let seqCamp = 1;
+
+  function pgExec(sql, params = []) {
+    if (!pool) return;
+    pool.query(sql, params).catch(() => {});
+  }
+
+  async function hydrateFromPostgres() {
+    if (!pool) return;
+    try {
+      const subsRes = await pool.query('SELECT * FROM push_subscriptions ORDER BY id ASC');
+      subscriptions.clear();
+      for (const r of subsRes.rows) {
+        const id = Number(r.id);
+        if (id >= seqSub) seqSub = id + 1;
+        subscriptions.set(r.endpoint_hash, {
+          id,
+          clientId: r.client_id ? Number(r.client_id) : null,
+          audience: r.audience === 'admin' ? 'admin' : 'client',
+          endpointHash: r.endpoint_hash,
+          subEnc: r.subscription_enc,
+          userAgent: r.user_agent || '',
+          createdAt: new Date(r.created_at).toISOString(),
+          updatedAt: new Date(r.updated_at).toISOString(),
+        });
+      }
+      const campRes = await pool.query('SELECT * FROM push_campaigns ORDER BY id ASC LIMIT 200');
+      campaigns.length = 0;
+      for (const r of campRes.rows) {
+        const id = Number(r.id);
+        if (id >= seqCamp) seqCamp = id + 1;
+        campaigns.push({
+          id,
+          title: r.title,
+          body: r.body,
+          url: r.target_url || '/',
+          tag: r.tag || 'istina-news',
+          targeted: Number(r.targeted_count || 0),
+          sent: Number(r.sent_count || 0),
+          failed: Number(r.failed_count || 0),
+          removed: Number(r.removed_count || 0),
+          dryRun: false,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+    } catch {
+      // Таблицы могут ещё инициализироваться — работаем с кешем в памяти
+    }
+  }
 
   function encryptSub(sub) {
     const raw = JSON.stringify(sub);
@@ -95,6 +143,17 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
       updatedAt: new Date().toISOString(),
     };
     subscriptions.set(hash, record);
+    pgExec(
+      `INSERT INTO push_subscriptions (client_id, audience, endpoint_hash, subscription_enc, user_agent, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (endpoint_hash) DO UPDATE
+       SET client_id = COALESCE(EXCLUDED.client_id, push_subscriptions.client_id),
+           audience = EXCLUDED.audience,
+           subscription_enc = EXCLUDED.subscription_enc,
+           user_agent = EXCLUDED.user_agent,
+           updated_at = NOW()`,
+      [record.clientId, record.audience, record.endpointHash, record.subEnc, record.userAgent],
+    );
     return {
       id: record.id,
       clientId: record.clientId,
@@ -106,6 +165,7 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
   function unsubscribe(endpoint) {
     const hash = endpointHash(endpoint);
     const existed = subscriptions.delete(hash);
+    pgExec('DELETE FROM push_subscriptions WHERE endpoint_hash = $1', [hash]);
     return { removed: existed, subscribersCount: subscriptions.size };
   }
 
@@ -184,6 +244,7 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
             const status = Number(err?.statusCode || err?.status || 0);
             if (status === 404 || status === 410) {
               subscriptions.delete(rec.endpointHash);
+              pgExec('DELETE FROM push_subscriptions WHERE endpoint_hash = $1', [rec.endpointHash]);
               removed += 1;
             }
           }
@@ -205,10 +266,18 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
       createdAt: new Date().toISOString(),
     };
     campaigns.push(campaign);
+    if (!dryRun) {
+      pgExec(
+        `INSERT INTO push_campaigns (title, body, target_url, tag, targeted_count, sent_count, failed_count, removed_count)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [campaign.title, campaign.body, campaign.url, campaign.tag, campaign.targeted, campaign.sent, campaign.failed, campaign.removed],
+      );
+    }
     return campaign;
   }
 
   return Object.freeze({
+    hydrateFromPostgres,
     getStatus,
     subscribe,
     unsubscribe,

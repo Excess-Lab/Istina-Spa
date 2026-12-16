@@ -394,8 +394,8 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     return { found: true, clientId: client.id, revokedCount: res.rowCount };
   }
 
-  async function anonymizeSubjectByPhone(rawPhone) {
-    const client = await findClientByPhone(rawPhone);
+  async function anonymizeClientById(id) {
+    const client = await getClientById(id);
     if (!client) return { found: false };
     const anonTag = `deleted-${client.id}`;
     const res = await db.query(
@@ -413,7 +413,16 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
         encryptField(keyRing, 'Удалённый профиль', { aad: `clients:full_name:${client.id}` }),
       ],
     );
+    await db.query('UPDATE submissions SET consent_revoked_at = NOW() WHERE client_id = $1 AND consent_revoked_at IS NULL', [client.id]);
+    await db.query('DELETE FROM client_riders WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM client_notifications WHERE client_id = $1', [client.id]).catch(() => {});
     return { found: true, clientId: client.id, anonymizedAt: new Date(res.rows[0].anonymized_at).toISOString() };
+  }
+
+  async function anonymizeSubjectByPhone(rawPhone) {
+    const client = await findClientByPhone(rawPhone);
+    if (!client) return { found: false };
+    return anonymizeClientById(client.id);
   }
 
   async function writeAuditLog({ actorEmail, sessionId, ip, userAgent, requestId, action, entityType, entityId = null, fieldNames = [], status = 'ok' }) {
@@ -511,6 +520,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     exportSubjectByPhone,
     revokeConsentByPhone,
     anonymizeSubjectByPhone,
+    anonymizeClientById,
     writeAuditLog,
     listAuditLogs,
     getStats,

@@ -174,7 +174,10 @@ export function createApp({
     }
     return false;
   }
-  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn });
+  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
+  if (pgPool) {
+    pushService.hydrateFromPostgres().catch(() => {});
+  }
   const vkBackupService = createVkBackupService({
     keyRing: ring,
     env,
@@ -481,6 +484,69 @@ export function createApp({
         const client = await dataStore.getClientById(clientSession.clientId);
         if (!client) return sendJson(res, 404, { error: 'Client not found.' });
         return sendJson(res, 200, { client });
+      }
+
+      if (method === 'POST' && path === '/api/client/logout') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        return sendJson(
+          res,
+          200,
+          { ok: true },
+          { 'set-cookie': yandexOAuth.clearClientSessionCookie() },
+        );
+      }
+
+      if (method === 'GET' && path === '/api/client/privacy/export') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const client = await dataStore.getClientById(clientSession.clientId);
+        if (!client) return sendJson(res, 404, { error: 'Client not found.' });
+        const appointments = (await dataStore.listAppointments()).filter((a) => a.clientId === client.id);
+        const submissions = await dataStore.listSubmissionsByClient(client.id);
+        const rider = mvp.getClientRider(client.id);
+        const loyalty = mvp.getOrCreateLoyaltyAccount(client.id);
+        const notifications = mvp.listClientNotifications(client.id).notifications;
+        return sendJson(
+          res,
+          200,
+          {
+            exportedAt: new Date().toISOString(),
+            profile: client,
+            appointments,
+            submissions,
+            rider,
+            loyalty,
+            notifications,
+          },
+          { 'content-disposition': 'attachment; filename="istina-my-data.json"' },
+        );
+      }
+
+      if (method === 'POST' && path === '/api/client/privacy/delete') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const result = await dataStore.anonymizeClientById(clientSession.clientId);
+        await dataStore.writeAuditLog({
+          actorEmail: `client:${clientSession.clientId}`,
+          ip,
+          userAgent,
+          requestId,
+          action: 'client.privacy.delete',
+          entityType: 'client',
+          entityId: clientSession.clientId,
+          status: result.found ? 'ok' : 'not_found',
+        });
+        return sendJson(
+          res,
+          200,
+          { ok: true, ...result },
+          { 'set-cookie': yandexOAuth.clearClientSessionCookie() },
+        );
       }
 
       if (method === 'POST' && path === '/api/client/onboarding') {
