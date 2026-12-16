@@ -6,7 +6,7 @@
 
 export const CAROUSEL_INTERVAL_MS = 5000;
 export const STUDIO_ADDRESS = 'ул. 40 лет Победы, 1, Волжский';
-export const STUDIO_COORDS = Object.freeze({ lat: 48.7867, lon: 44.7731 });
+export const STUDIO_COORDS = Object.freeze({ lat: 48.7501298, lon: 44.7961445 });
 
 // 8 разных живых рукописных штрихов для зачёркивания использованных визитов абонемента (Figma 42:1269)
 export const SCRIBBLE_PATHS = Object.freeze([

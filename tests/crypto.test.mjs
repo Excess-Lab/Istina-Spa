@@ -13,6 +13,7 @@ import {
   decryptJson,
   encryptField,
   encryptJson,
+  expandKuznyechikKey,
   formatPhone,
   generateMasterKey,
   generateTotpCode,
@@ -20,6 +21,7 @@ import {
   hashAuditValue,
   hashPassword,
   isScryptHash,
+  kuznyechikEncryptBlock,
   needsReencrypt,
   normalizePhone,
   reencryptField,
@@ -40,21 +42,21 @@ test('KeyRing разделяет ключи по доменам и поддер�
   assert.notEqual(kPii.toString('hex'), kSess.toString('hex'));
 
   const encryptedV1 = encryptField(ringV1, '+79061234567', { aad: 'clients:phone:42' });
-  assert.match(encryptedV1, /^enc:v1:v1:/);
+  assert.match(encryptedV1, /^enc:v2gost:v1:/);
 
   const ringV2 = createKeyRing({ masterKey: keyV2, previousKeys: [keyV1] });
   assert.equal(needsReencrypt(ringV2, encryptedV1), true);
   assert.equal(decryptField(ringV2, encryptedV1, { aad: 'clients:phone:42' }), '+79061234567');
 
   const reencrypted = reencryptField(ringV2, encryptedV1, { aad: 'clients:phone:42' });
-  assert.match(reencrypted, /^enc:v1:v2:/);
+  assert.match(reencrypted, /^enc:v2gost:v2:/);
   assert.equal(needsReencrypt(ringV2, reencrypted), false);
   assert.equal(decryptField(ringV2, reencrypted, { aad: 'clients:phone:42' }), '+79061234567');
 });
 
 test('AES-256-GCM отклоняет подмену AAD и повреждённый шифротекст', () => {
   const ring = createKeyRing({ masterKey: generateMasterKey('v1') });
-  const env = encryptJson(ring, { allergy: 'лаванда' }, { aad: 'submission_answers:1:q1' });
+  const env = encryptJson(ring, { allergy: 'лаванда' }, { aad: 'submission_answers:1:q1', cipherSuite: 'aes-256-gcm' });
   assert.deepEqual(decryptJson(ring, env, { aad: 'submission_answers:1:q1' }), { allergy: 'лаванда' });
 
   assert.throws(
@@ -124,4 +126,27 @@ test('подписанные токены проверяют подпись, pur
   assert.equal(verifyToken(ring, tok, { expectedPurpose: 'other_purpose', nowMs: now + 10_000 }), null);
   assert.equal(verifyToken(ring, tok, { expectedPurpose: 'admin_session', nowMs: now + 61_000 }), null);
   assert.equal(verifyToken(ring, `${tok}x`, { expectedPurpose: 'admin_session', nowMs: now + 10_000 }), null);
+});
+
+test('ГОСТ Р 34.12-2015 «Кузнечик» совпадает с официальным контрольным вектором RFC 7801 и защищает AAD', () => {
+  const key = Buffer.from(
+    '8899aabbccddeeff0011223344556677fedcba98765432100123456789abcdef',
+    'hex',
+  );
+  const pt = Buffer.from('1122334455667700ffeeddccbbaa9988', 'hex');
+  const expectedCt = '7f679d90bebc24305a468d42b9d4edcd';
+
+  const roundKeys = expandKuznyechikKey(key);
+  const ct = kuznyechikEncryptBlock(roundKeys, pt);
+  assert.equal(ct.toString('hex'), expectedCt);
+
+  const ring = createKeyRing({ masterKey: generateMasterKey('v1') });
+  const gostEnv = encryptField(ring, 'Истина СПА — +79991234567', { aad: 'clients:phone:7', cipherSuite: 'kuznyechik' });
+  assert.ok(gostEnv.startsWith('enc:v2gost:v1:'));
+  assert.equal(decryptField(ring, gostEnv, { aad: 'clients:phone:7' }), 'Истина СПА — +79991234567');
+  assert.throws(() => decryptField(ring, gostEnv, { aad: 'clients:phone:8' }));
+
+  const aesEnv = encryptField(ring, 'legacy-value', { aad: 'clients:note:1', cipherSuite: 'aes-256-gcm' });
+  assert.ok(aesEnv.startsWith('enc:v1:v1:'));
+  assert.equal(decryptField(ring, aesEnv, { aad: 'clients:note:1' }), 'legacy-value');
 });

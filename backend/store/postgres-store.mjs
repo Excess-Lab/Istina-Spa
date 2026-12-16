@@ -328,6 +328,10 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       params.push(String(patch.endAt));
       sets.push(`end_at = $${params.length}`);
     }
+    if (patch.masterId !== undefined) {
+      params.push(patch.masterId ? Number(patch.masterId) : null);
+      sets.push(`master_id = $${params.length}`);
+    }
     if (patch.notes !== undefined) {
       params.push(patch.notes ? encryptField(keyRing, String(patch.notes), { aad: `appointments:notes:${id}` }) : null);
       sets.push(`notes_enc = $${params.length}`);
@@ -482,6 +486,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
 
   return Object.freeze({
     close: () => db.end(),
+    getPool: () => db,
     createClient,
     upsertClientByYandexId,
     saveClientOnboarding,

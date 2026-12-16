@@ -286,6 +286,7 @@ export function createMemoryStore({ keyRing }) {
     if (patch.status) row.status = String(patch.status);
     if (patch.startAt) row.start_at = String(patch.startAt);
     if (patch.endAt) row.end_at = String(patch.endAt);
+    if (patch.masterId !== undefined) row.master_id = patch.masterId ? Number(patch.masterId) : null;
     if (patch.notes !== undefined) {
       row.notes_enc = patch.notes ? encryptField(keyRing, String(patch.notes), { aad: `appointments:notes:${row.id}` }) : null;
     }

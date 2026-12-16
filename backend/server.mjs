@@ -9,6 +9,8 @@
 */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createKeyRingFromEnv } from './crypto/index.mjs';
 import { createAdminAuth } from './auth/admin-auth.mjs';
@@ -17,8 +19,32 @@ import { createRateLimiter } from './auth/rate-limit.mjs';
 import { createYandexOAuth } from './auth/yandex-oauth.mjs';
 import { createMemoryStore } from './store/memory-store.mjs';
 import { createPostgresStore } from './store/postgres-store.mjs';
+import { createMvpExtension } from './store/mvp-extension.mjs';
+import { createPushService } from './services/push-service.mjs';
+import { createVkBackupService } from './services/vk-backup-service.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const MASTER_UPLOADS_DIR = join(process.cwd(), 'uploads', 'masters');
+const SAFE_UPLOAD_FILE_RE = /^[a-zA-Z0-9._-]+$/;
+const VIDEO_MIME_TO_EXT = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+async function readBinaryBody(req, maxBytes = MAX_VIDEO_BYTES) {
+  let total = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error('Видео превышает лимит 25 МБ.'), { statusCode: 413 });
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
 
 function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
@@ -99,6 +125,8 @@ export function createApp({
   passkeyChallenges,
   loginLimiter,
   yandexOAuth: providedYandexOAuth,
+  pushSenderFn = null,
+  vkFetchFn = null,
   env = process.env,
 } = {}) {
   const ring = keyRing || createKeyRingFromEnv(env);
@@ -112,7 +140,59 @@ export function createApp({
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
+  const hintLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
+  const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
+  const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
+  if (pgPool) {
+    mvp.hydrateFromPostgres().catch(() => {});
+  }
+  const SITE_UPLOADS_DIR = join(process.cwd(), 'uploads/site');
+  const ICON_MIME_TO_EXT = Object.freeze({
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+  });
+  const MAX_ICON_BYTES = 2 * 1024 * 1024;
+  function isValidVideoMagic(buf, ext) {
+    if (!buf || buf.length < 12) return false;
+    if (ext === 'webm') return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+    return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  function isValidIconMagic(buf, ext) {
+    if (!buf || buf.length < 4) return false;
+    if (ext === 'png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    if (ext === 'webp') return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (ext === 'ico') return buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00;
+    if (ext === 'svg') {
+      const txt = buf.toString('utf8');
+      if (!/<svg[\s>]/i.test(txt)) return false;
+      if (/<script[\s>]|on[a-z]+\s*=|javascript:/i.test(txt)) return false;
+      return true;
+    }
+    return false;
+  }
+  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn });
+  const vkBackupService = createVkBackupService({
+    keyRing: ring,
+    env,
+    fetchFn: vkFetchFn,
+    collectSnapshot: async () => ({
+      clients: await dataStore.searchClients({ query: '' }),
+      services: await dataStore.listServices(),
+      appointments: await dataStore.listAppointments(),
+      settings: mvp.getSettings(),
+      masters: mvp.listMasters(),
+      hints: mvp.listGiftHints(),
+      subscriptions: mvp.listSubscriptions(),
+      certificates: mvp.listCertificates(),
+      loyalty: mvp.listLoyaltyAccounts(),
+      ratings: mvp.listVisitRatings(),
+      pushCampaigns: pushService.listCampaigns(),
+    }),
+  });
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -125,6 +205,235 @@ export function createApp({
     try {
       if (method === 'GET' && path === '/api/health') {
         return sendJson(res, 200, { ok: true, service: 'istina-spa-backend', kid: ring.currentKid });
+      }
+
+      if (method === 'GET' && path === '/api/public/config') {
+        const settings = mvp.getSettings();
+        return sendJson(res, 200, {
+          ...settings,
+          masters: mvp.listMasters().filter((m) => m.isActive),
+        });
+      }
+
+      // Раздача загруженных видеовизиток мастеров (с поддержкой Range для Safari/iOS)
+      const siteIconMatch = /^\/api\/uploads\/site\/([a-zA-Z0-9._-]+)$/.exec(path);
+      if (method === 'GET' && siteIconMatch) {
+        const fileName = siteIconMatch[1];
+        if (!SAFE_UPLOAD_FILE_RE.test(fileName) || fileName.includes('..')) {
+          return sendJson(res, 400, { error: 'Invalid filename.' });
+        }
+        const filePath = join(SITE_UPLOADS_DIR, fileName);
+        try {
+          const buf = readFileSync(filePath);
+          const mime = fileName.endsWith('.svg')
+            ? 'image/svg+xml'
+            : fileName.endsWith('.webp')
+              ? 'image/webp'
+              : fileName.endsWith('.ico')
+                ? 'image/x-icon'
+                : 'image/png';
+          res.writeHead(200, {
+            'content-type': mime,
+            'content-length': buf.length,
+            'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'; sandbox",
+          });
+          return res.end(buf);
+        } catch {
+          return sendJson(res, 404, { error: 'Icon not found.' });
+        }
+      }
+
+      const uploadMatch = /^\/api\/uploads\/masters\/([a-zA-Z0-9._-]+)$/.exec(path);
+      if (method === 'GET' && uploadMatch) {
+        const fileName = uploadMatch[1];
+        if (!SAFE_UPLOAD_FILE_RE.test(fileName) || fileName.includes('..')) {
+          return sendJson(res, 400, { error: 'Invalid filename.' });
+        }
+        const fullPath = join(MASTER_UPLOADS_DIR, fileName);
+        try {
+          const st = statSync(fullPath);
+          const ext = fileName.split('.').pop()?.toLowerCase();
+          const mime =
+            ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4';
+          const buf = readFileSync(fullPath);
+          const range = req.headers.range;
+          if (range) {
+            const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+            const start = match && match[1] ? Number(match[1]) : 0;
+            const end = match && match[2] ? Math.min(Number(match[2]), st.size - 1) : st.size - 1;
+            const slice = buf.subarray(start, end + 1);
+            res.writeHead(206, {
+              'content-type': mime,
+              'content-range': `bytes ${start}-${end}/${st.size}`,
+              'accept-ranges': 'bytes',
+              'content-length': slice.length,
+              'cache-control': 'public, max-age=86400',
+            });
+            return res.end(slice);
+          }
+          res.writeHead(200, {
+            'content-type': mime,
+            'accept-ranges': 'bytes',
+            'content-length': st.size,
+            'cache-control': 'public, max-age=86400',
+          });
+          return res.end(buf);
+        } catch {
+          return sendJson(res, 404, { error: 'Video not found.' });
+        }
+      }
+
+      if (method === 'POST' && path === '/api/client/hints') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = hintLimiter.consume(`hint:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много намёков за короткое время. Попробуйте позже.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const hint = mvp.createGiftHint({
+          senderClientId: clientSession?.clientId || null,
+          senderName: body.senderName || '',
+          serviceTitle: body.serviceTitle,
+          recipientName: body.recipientName || '',
+          recipientPhone: body.recipientPhone,
+        });
+        // Намёк пушит СТРОГО подписанные устройства администраторов (audience: 'admin')
+        pushService
+          .sendCampaign({
+            title: 'новый намёк на подарок',
+            body: `${hint.serviceTitle}${hint.recipientName ? ` для ${hint.recipientName}` : ''}`,
+            url: '/admin.html',
+            tag: `istina-hint-${hint.id}`,
+            audience: 'admin',
+          })
+          .catch(() => {});
+        return sendJson(res, 201, { ok: true, id: hint.id });
+      }
+
+      if (method === 'POST' && path === '/api/client/visit-rating') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (isProd && !clientSession) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const body = await readJsonBody(req);
+        const rating = mvp.createVisitRating({
+          clientId: clientSession?.clientId || null,
+          appointmentId: body.appointmentId || null,
+          score: body.score,
+          comment: body.comment || '',
+        });
+        return sendJson(res, 201, { ok: true, rating });
+      }
+
+      if (method === 'POST' && path === '/api/client/rider') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (isProd && !clientSession) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const body = await readJsonBody(req);
+        const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
+          answers: body.answers || {},
+          masseurNotes: body.masseurNotes || '',
+        });
+        return sendJson(res, 200, { ok: true, rider: saved });
+      }
+
+      if (method === 'GET' && path === '/api/client/dashboard') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const client = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        const cid = client ? client.id : null;
+        const settings = mvp.getSettings();
+        const masters = mvp.listMasters().filter((m) => m.isActive);
+        const services = await dataStore.listServices();
+        const allAppointments = cid ? (await dataStore.listAppointments()).filter((a) => a.clientId === cid) : [];
+        const nowMs = Date.now();
+        const upcoming =
+          allAppointments
+            .filter((a) => a.status !== 'cancelled' && a.status !== 'completed' && Date.parse(a.endAt || a.startAt) >= nowMs - 15 * 60000)
+            .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0] || null;
+        const history = allAppointments
+          .filter((a) => a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs)
+          .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+        const subscription = cid ? mvp.listSubscriptions().find((s) => s.clientId === cid) || null : null;
+        const certificate = cid ? mvp.listCertificates().find((c) => c.clientId === cid) || null : null;
+        const loyaltyAcc = cid ? mvp.getOrCreateLoyaltyAccount(cid) : null;
+        const rider = cid ? mvp.getClientRider(cid) : null;
+
+        return sendJson(res, 200, {
+          authenticated: Boolean(client),
+          profile: client
+            ? {
+                id: client.id,
+                fullName: client.fullName || '',
+                birthDate: client.birthDate || '',
+                heightCm: client.heightCm || null,
+                weightKg: client.weightKg || null,
+                onboardingCompleted: Boolean(client.onboardingCompleted),
+              }
+            : null,
+          upcomingAppointment: upcoming,
+          history,
+          subscription,
+          certificate,
+          loyalty: {
+            points: loyaltyAcc?.points ?? 0,
+            visitsCount: loyaltyAcc?.visitsCount ?? history.length,
+            cardNumber: loyaltyAcc?.cardNumber ?? '',
+            tiers: settings.loyaltyTiers || [],
+          },
+          masters,
+          services,
+          rider,
+          settings,
+        });
+      }
+
+      if (method === 'GET' && path === '/api/client/notifications') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const result = mvp.listClientNotifications(clientSession?.clientId || 0);
+        return sendJson(res, 200, result);
+      }
+
+      if (method === 'POST' && path === '/api/client/notifications') {
+        if (isProd) {
+          return sendJson(res, 403, { error: 'Direct notification creation is disabled in production.' });
+        }
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const item = mvp.createClientNotification({
+          clientId: clientSession?.clientId || 0,
+          title: body.title || 'уведомление',
+          body: body.body || '',
+        });
+        const list = mvp.listClientNotifications(clientSession?.clientId || 0);
+        return sendJson(res, 201, { ok: true, notification: item, ...list });
+      }
+
+      if (method === 'POST' && path === '/api/client/notifications/read') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const result = mvp.markClientNotificationsRead(
+          clientSession?.clientId || 0,
+          Array.isArray(body?.ids) ? body.ids : null,
+        );
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (method === 'GET' && path === '/api/auth/yandex/url') {
@@ -221,6 +530,38 @@ export function createApp({
         });
         if (!client) return sendJson(res, 404, { error: 'Client not found.' });
         return sendJson(res, 200, { client });
+      }
+
+      if (method === 'GET' && path === '/api/public/push-key') {
+        const status = pushService.getStatus();
+        return sendJson(res, 200, {
+          publicKey: status.publicKey,
+          configured: status.configured,
+          ephemeral: status.ephemeral,
+        });
+      }
+
+      if (method === 'POST' && path === '/api/client/push/subscribe') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const saved = pushService.subscribe({
+          clientId: clientSession?.clientId || body.clientId || null,
+          subscription: body.subscription || body,
+          userAgent,
+        });
+        return sendJson(res, 201, { ok: true, subscription: saved });
+      }
+
+      if (method === 'POST' && path === '/api/client/push/unsubscribe') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const body = await readJsonBody(req);
+        const result = pushService.unsubscribe(body.endpoint);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (method === 'GET' && path === '/api/ai/status') {
@@ -452,25 +793,224 @@ export function createApp({
           const body = await readJsonBody(req);
           const appointment = await dataStore.updateAppointment(Number(apptMatch[1]), body);
           if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
+          if (body.status === 'completed' && appointment.clientId) {
+            mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+          }
           await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));
           return sendJson(res, 200, { appointment });
         }
 
-        // Masters
+        // Masters (расширенные: имя, стаж, описание, видеовизитка)
+        if (method === 'POST' && path === '/api/istina/masters/upload-video') {
+          const rawType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          const ext = VIDEO_MIME_TO_EXT[rawType];
+          if (!ext) {
+            return sendJson(res, 400, { error: 'Поддерживаются только mp4, webm или mov.' });
+          }
+          const buf = await readBinaryBody(req, MAX_VIDEO_BYTES);
+          if (!buf.length) {
+            return sendJson(res, 400, { error: 'Пустой файл видео.' });
+          }
+          if (!isValidVideoMagic(buf, ext)) {
+            return sendJson(res, 400, { error: 'Содержимое файла не соответствует mp4/webm/mov.' });
+          }
+          mkdirSync(MASTER_UPLOADS_DIR, { recursive: true });
+          const fileName = `master-${randomUUID()}.${ext}`;
+          writeFileSync(join(MASTER_UPLOADS_DIR, fileName), buf);
+          const videoUrl = `/api/uploads/masters/${fileName}`;
+          await audit('masters.upload_video', 'master', null, ['videoUrl']);
+          return sendJson(res, 201, { videoUrl, bytes: buf.length });
+        }
         if (method === 'GET' && path === '/api/istina/masters') {
-          return sendJson(res, 200, { masters: await dataStore.listMasters() });
+          return sendJson(res, 200, { masters: mvp.listMasters() });
         }
         if (method === 'POST' && path === '/api/istina/masters') {
           const body = await readJsonBody(req);
-          const master = await dataStore.createMaster(body);
+          const master = mvp.upsertMaster(null, body);
           await audit('masters.create', 'master', master.id, Object.keys(body));
           return sendJson(res, 201, { master });
         }
         const masterMatch = /^\/api\/istina\/masters\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && masterMatch) {
+          const body = await readJsonBody(req);
+          const master = mvp.upsertMaster(Number(masterMatch[1]), body);
+          await audit('masters.update', 'master', master.id, Object.keys(body));
+          return sendJson(res, 200, { master });
+        }
         if (method === 'DELETE' && masterMatch) {
-          const deleted = await dataStore.deleteMaster(Number(masterMatch[1]));
+          const deleted = mvp.deleteMaster(Number(masterMatch[1]));
           await audit('masters.delete', 'master', masterMatch[1]);
           return sendJson(res, deleted ? 200 : 404, { deleted });
+        }
+
+        // Studio settings (DIKIDI URL, адрес, детали, названия уровней лояльности, шаблон райдера)
+        if (method === 'GET' && path === '/api/istina/settings') {
+          return sendJson(res, 200, { settings: mvp.getSettings() });
+        }
+        if (method === 'PATCH' && path === '/api/istina/settings') {
+          const body = await readJsonBody(req);
+          const settings = mvp.updateSettings(body);
+          await audit('settings.update', 'settings', 'studio', Object.keys(body));
+          return sendJson(res, 200, { settings });
+        }
+        if (method === 'POST' && path === '/api/istina/settings/upload-icon') {
+          const rawType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          const ext = ICON_MIME_TO_EXT[rawType];
+          if (!ext) {
+            return sendJson(res, 400, { error: 'Поддерживаются только PNG, WebP, SVG или ICO.' });
+          }
+          const buf = await readBinaryBody(req, MAX_ICON_BYTES);
+          if (!buf.length || !isValidIconMagic(buf, ext)) {
+            return sendJson(res, 400, { error: 'Файл не прошёл проверку формата иконки.' });
+          }
+          mkdirSync(SITE_UPLOADS_DIR, { recursive: true });
+          const fileName = `icon-${randomUUID()}.${ext}`;
+          writeFileSync(join(SITE_UPLOADS_DIR, fileName), buf);
+          const siteIconUrl = `/api/uploads/site/${fileName}`;
+          const settings = mvp.updateSettings({ siteIconUrl });
+          await audit('settings.upload_icon', 'settings', 'studio', ['siteIconUrl']);
+          return sendJson(res, 201, { siteIconUrl, settings });
+        }
+        if (method === 'POST' && path === '/api/istina/push/subscribe-admin') {
+          const body = await readJsonBody(req);
+          const result = pushService.subscribe({
+            clientId: null,
+            audience: 'admin',
+            subscription: body.subscription || body,
+            userAgent,
+          });
+          await audit('push.subscribe_admin', 'push_subscription', result.id);
+          return sendJson(res, 201, { ok: true, ...result });
+        }
+
+        // Gift Hints («Намекнуть»)
+        if (method === 'GET' && path === '/api/istina/hints') {
+          return sendJson(res, 200, { hints: mvp.listGiftHints() });
+        }
+        const hintMatch = /^\/api\/istina\/hints\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && hintMatch) {
+          const body = await readJsonBody(req);
+          const hint = mvp.updateGiftHintStatus(Number(hintMatch[1]), body.status);
+          if (!hint) return sendJson(res, 404, { error: 'Hint not found.' });
+          await audit('hints.update', 'gift_hint', hint.id, ['status']);
+          return sendJson(res, 200, { hint });
+        }
+
+        // Subscriptions (выпуск + быстрое списание 1 визита)
+        if (method === 'GET' && path === '/api/istina/subscriptions') {
+          return sendJson(res, 200, { subscriptions: mvp.listSubscriptions() });
+        }
+        if (method === 'POST' && path === '/api/istina/subscriptions') {
+          const body = await readJsonBody(req);
+          const created = mvp.createSubscription(body);
+          await audit('subscriptions.create', 'subscription', created.subscription.id, Object.keys(body));
+          return sendJson(res, 201, created);
+        }
+        const subConsumeMatch = /^\/api\/istina\/subscriptions\/(\d+)\/consume$/.exec(path);
+        if (method === 'POST' && subConsumeMatch) {
+          const sub = mvp.consumeSubscriptionVisit(Number(subConsumeMatch[1]));
+          if (!sub) return sendJson(res, 404, { error: 'Subscription not found.' });
+          await audit('subscriptions.consume', 'subscription', sub.id, ['usedVisits']);
+          return sendJson(res, 200, { subscription: sub });
+        }
+
+        // Certificates (deposit / service + claim-ссылка)
+        if (method === 'GET' && path === '/api/istina/certificates') {
+          return sendJson(res, 200, { certificates: mvp.listCertificates() });
+        }
+        if (method === 'POST' && path === '/api/istina/certificates') {
+          const body = await readJsonBody(req);
+          const created = mvp.createCertificate(body);
+          await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
+          return sendJson(res, 201, created);
+        }
+
+        // Loyalty (карта, баллы, списание по 6-значному коду)
+        if (method === 'GET' && path === '/api/istina/loyalty') {
+          return sendJson(res, 200, {
+            accounts: mvp.listLoyaltyAccounts(),
+            tiers: mvp.getSettings().loyaltyTiers,
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/adjust') {
+          const body = await readJsonBody(req);
+          const account = mvp.adjustLoyaltyPoints(body.clientId, body.deltaPoints, body.deltaVisits);
+          await audit('loyalty.adjust', 'loyalty', body.clientId, ['points', 'visitsCount']);
+          return sendJson(res, 200, { account });
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/issue-code') {
+          const body = await readJsonBody(req);
+          const issued = mvp.issueLoyaltyCode(body.clientId, body.serviceTitle);
+          return sendJson(res, 201, issued);
+        }
+        if (method === 'POST' && path === '/api/istina/loyalty/redeem') {
+          const body = await readJsonBody(req);
+          const result = mvp.redeemLoyaltyCode(body.code, body.pointsToSpend);
+          await audit('loyalty.redeem', 'loyalty', result.clientId, ['points']);
+          return sendJson(res, 200, result);
+        }
+
+        // Visit ratings («как вам визит?»)
+        if (method === 'GET' && path === '/api/istina/ratings') {
+          return sendJson(res, 200, { ratings: mvp.listVisitRatings() });
+        }
+
+        // Push-конструктор и рассылки
+        if (method === 'GET' && path === '/api/istina/push') {
+          return sendJson(res, 200, {
+            status: pushService.getStatus(),
+            subscribers: pushService.listSubscribersMeta(),
+            campaigns: pushService.listCampaigns(),
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/push/send') {
+          const body = await readJsonBody(req);
+          const campaign = await pushService.sendCampaign(
+            {
+              title: body.title,
+              body: body.body,
+              url: body.url || '/',
+              tag: body.tag || 'istina-news',
+              clientIds: body.clientIds || null,
+            },
+            { dryRun: Boolean(body.dryRun) },
+          );
+          if (!body.dryRun && body.title) {
+            const targets = Array.isArray(body.clientIds) && body.clientIds.length > 0
+              ? body.clientIds
+              : [0];
+            for (const cid of targets) {
+              mvp.createClientNotification({
+                clientId: cid,
+                title: body.title,
+                body: body.body || '',
+              });
+            }
+          }
+          await audit('push.send', 'push_campaign', campaign.id, ['title', 'body', 'url']);
+          return sendJson(res, 201, { campaign });
+        }
+
+        // Зашифрованные VK-бэкапы и локальное скачивание архива
+        if (method === 'GET' && path === '/api/istina/backups') {
+          return sendJson(res, 200, {
+            status: vkBackupService.getStatus(),
+            runs: vkBackupService.listRuns(),
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/backups/vk') {
+          const result = await vkBackupService.runVkUpload({ actorEmail: session.email });
+          await audit('backups.vk_upload', 'backup', result.record.id, ['filename', 'sha256']);
+          return sendJson(res, 201, result);
+        }
+        if (method === 'POST' && path === '/api/istina/backups/download') {
+          const { record, archive } = await vkBackupService.runLocalDownload({ actorEmail: session.email });
+          await audit('backups.download', 'backup', record.id, ['filename', 'sha256']);
+          return sendJson(res, 201, {
+            record,
+            filename: archive.filename,
+            content: archive.fileBuffer.toString('utf8'),
+          });
         }
 
         // Services

@@ -1,0 +1,698 @@
+/*
+  Расширение хранилища Istina-Spa под MVP админки и клиентского приложения:
+  настройки студии (DIKIDI URL, адрес, уровни лояльности, шаблон райдера),
+  мастера с видеовизитками, намёки на подарки, быстрое списание абонементов,
+  сертификаты двух видов (deposit/service) с claim-ссылками, карта лояльности
+  и оценки визитов («как вам визит?»).
+
+  Все ПДн шифруются AES-256-GCM с AAD через KeyRing.
+*/
+import crypto from 'node:crypto';
+import {
+  computeBlindIndex,
+  decryptField,
+  encryptField,
+  normalizePhone,
+} from '../crypto/index.mjs';
+
+export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
+  {
+    id: 'intensity',
+    type: 'slider',
+    title: 'какая сила\nмассажа?',
+    leftLabel: 'мягко',
+    rightLabel: 'глубоко',
+    options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+    defaultValue: 2,
+    skippable: true,
+  },
+  {
+    id: 'zones',
+    type: 'multi',
+    title: 'на чём сделать\nакцент?',
+    options: ['шея и плечи', 'спина', 'поясница', 'стопы и ноги'],
+    skippable: true,
+  },
+  {
+    id: 'silence',
+    type: 'cards',
+    title: 'как провести\nсеанс?',
+    options: [
+      { id: 'silence', title: 'в тишине', subtitle: 'минимум разговоров' },
+      { id: 'talk', title: 'можно пообщаться', subtitle: 'в спокойном темпе' },
+    ],
+    skippable: false,
+  },
+  {
+    id: 'free_note',
+    type: 'text',
+    title: 'есть ли пожелания\nили ограничения?',
+    placeholder: 'напишите свободно, что важно знать мастеру',
+    skippable: true,
+  },
+]);
+
+export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
+  siteTitle: 'Истина — студия спа и массажа',
+  siteDescription:
+    'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
+  siteIconUrl: '',
+  bookingUrl: 'https://dikidi.net/',
+  address: 'ул. 40 лет Победы, 1, Волжский',
+  addressHint: 'вход со стороны проспекта, домофон 1',
+  coords: { lat: 48.7501298, lon: 44.7961445 },
+  detailsNote: 'приходите за 10 минут, чтобы спокойно переодеться и выпить чай',
+  loyaltyTiers: [
+    { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
+    { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
+    { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
+  ],
+  riderTemplate: DEFAULT_RIDER_TEMPLATE,
+});
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+export function createMvpExtension({ keyRing, pool = null }) {
+  let nextId = 100;
+  const genId = () => nextId++;
+  const bumpId = (id) => {
+    const n = Number(id);
+    if (Number.isFinite(n) && n >= nextId) nextId = n + 1;
+  };
+
+  function pgExec(sql, params = []) {
+    if (!pool) return;
+    pool.query(sql, params).catch((err) => {
+      console.error('[mvp-pg] query error:', err.message);
+    });
+  }
+
+  let settings = structuredClone(DEFAULT_STUDIO_SETTINGS);
+
+  // Никаких захардкоженных мастеров — всё настраивается в админке и хранится в PostgreSQL
+  const masters = new Map();
+
+  const rawHints = new Map();
+  const subscriptions = new Map();
+  const certificates = new Map();
+  const loyaltyAccounts = new Map();
+  const loyaltyCodes = new Map();
+  const ratings = new Map();
+  const clientRiders = new Map();
+  const notifications = new Map();
+
+  function getSettings() {
+    return structuredClone(settings);
+  }
+
+  function updateSettings(patch = {}) {
+    if (typeof patch.siteTitle === 'string' && patch.siteTitle.trim()) {
+      settings.siteTitle = patch.siteTitle.trim().slice(0, 120);
+    }
+    if (typeof patch.siteDescription === 'string' && patch.siteDescription.trim()) {
+      settings.siteDescription = patch.siteDescription.trim().slice(0, 320);
+    }
+    if (typeof patch.siteIconUrl === 'string') {
+      const iconUrl = patch.siteIconUrl.trim().slice(0, 300);
+      if (!iconUrl || /^(\/api\/uploads\/site\/|https?:\/\/)/i.test(iconUrl)) {
+        settings.siteIconUrl = iconUrl;
+      }
+    }
+    if (typeof patch.bookingUrl === 'string' && patch.bookingUrl.trim()) {
+      const url = patch.bookingUrl.trim();
+      if (/^https?:\/\//i.test(url)) settings.bookingUrl = url;
+    }
+    if (typeof patch.address === 'string' && patch.address.trim()) {
+      settings.address = patch.address.trim().slice(0, 180);
+    }
+    if (typeof patch.addressHint === 'string') {
+      settings.addressHint = patch.addressHint.trim().slice(0, 200);
+    }
+    if (typeof patch.detailsNote === 'string') {
+      settings.detailsNote = patch.detailsNote.trim().slice(0, 260);
+    }
+    if (patch.coords && Number.isFinite(Number(patch.coords.lat)) && Number.isFinite(Number(patch.coords.lon))) {
+      settings.coords = { lat: Number(patch.coords.lat), lon: Number(patch.coords.lon) };
+    }
+    if (Array.isArray(patch.loyaltyTiers) && patch.loyaltyTiers.length > 0) {
+      // Нормализуем и сортируем уровни, чтобы пороги визитов никогда не пересекались и не конфликтовали
+      const normalized = patch.loyaltyTiers
+        .slice(0, 5)
+        .map((t, idx) => ({
+          key: String(t.key || `tier_${idx}`),
+          name: String(t.name || '').trim().slice(0, 60) || `уровень ${idx + 1}`,
+          percent: Math.max(0, Math.min(50, Math.round(Number(t.percent) || 0))),
+          minVisits: Math.max(0, Math.round(Number(t.minVisits) || 0)),
+        }))
+        .sort((a, b) => a.minVisits - b.minVisits);
+
+      let prevMin = -1;
+      settings.loyaltyTiers = normalized.map((t, idx) => {
+        const minVisits = idx === 0 ? 0 : Math.max(prevMin + 1, t.minVisits);
+        prevMin = minVisits;
+        return { ...t, minVisits };
+      });
+    }
+    if (Array.isArray(patch.riderTemplate) && patch.riderTemplate.length > 0) {
+      settings.riderTemplate = patch.riderTemplate.slice(0, 12);
+    }
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('studio', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(settings)],
+    );
+    return getSettings();
+  }
+
+  // --- Masters with Video Business Cards ---
+  function listMasters() {
+    return [...masters.values()];
+  }
+
+  function upsertMaster(id, payload = {}) {
+    const cleanName = String(payload.name || '').trim();
+    if (!cleanName) {
+      throw Object.assign(new Error('Master name is required.'), { statusCode: 400 });
+    }
+    const years = Math.max(0, Math.min(60, Number(payload.experienceYears) || 0));
+    const existing = id ? masters.get(Number(id)) : null;
+    const masterId = existing ? existing.id : genId();
+    const record = {
+      id: masterId,
+      name: cleanName.slice(0, 80),
+      experienceYears: years,
+      experienceLabel: String(payload.experienceLabel || '').trim() || `${years} лет опыта`,
+      bio: String(payload.bio || '').trim().slice(0, 300),
+      videoUrl: payload.videoUrl !== undefined ? String(payload.videoUrl || '').trim() : String(existing?.videoUrl || '').trim(),
+      isActive: payload.isActive !== false,
+      updatedAt: new Date().toISOString(),
+    };
+    masters.set(masterId, record);
+    pgExec(
+      `INSERT INTO masters (id, name, specialty, experience_years, bio, video_url, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE
+       SET name = EXCLUDED.name, specialty = EXCLUDED.specialty, experience_years = EXCLUDED.experience_years,
+           bio = EXCLUDED.bio, video_url = EXCLUDED.video_url, is_active = EXCLUDED.is_active`,
+      [record.id, record.name, record.experienceLabel, record.experienceYears, record.bio, record.videoUrl, record.isActive],
+    );
+    return record;
+  }
+
+  function deleteMaster(id) {
+    pgExec('DELETE FROM masters WHERE id = $1', [Number(id)]);
+    return masters.delete(Number(id));
+  }
+
+  // --- Gift Hints («Намекнуть») ---
+  function createGiftHint({ senderClientId = null, senderName = '', serviceTitle, recipientName = '', recipientPhone }) {
+    const normalizedPhone = normalizePhone(recipientPhone);
+    if (!normalizedPhone) {
+      throw Object.assign(new Error('Valid recipient phone is required.'), { statusCode: 400 });
+    }
+    const id = genId();
+    const row = {
+      id,
+      senderClientId: senderClientId ? Number(senderClientId) : null,
+      senderNameEnc: senderName ? encryptField(keyRing, String(senderName).trim(), { aad: `gift_hints:sender:${id}` }) : null,
+      serviceTitle: String(serviceTitle || 'ритуал истины').trim().slice(0, 120),
+      recipientNameEnc: recipientName
+        ? encryptField(keyRing, String(recipientName).trim(), { aad: `gift_hints:recipient_name:${id}` })
+        : null,
+      recipientPhoneEnc: encryptField(keyRing, normalizedPhone, { aad: `gift_hints:recipient_phone:${id}` }),
+      recipientPhoneBidx: computeBlindIndex(keyRing, normalizedPhone, { context: 'gift_hints:phone' }),
+      status: 'new',
+      createdAt: new Date().toISOString(),
+    };
+    rawHints.set(id, row);
+    pgExec(
+      `INSERT INTO gift_hints (id, sender_client_id, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [row.id, row.senderClientId, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
+    );
+    return decryptHintRow(row);
+  }
+
+  function decryptHintRow(row) {
+    return {
+      id: row.id,
+      senderClientId: row.senderClientId,
+      senderName: row.senderNameEnc ? decryptField(keyRing, row.senderNameEnc, { aad: `gift_hints:sender:${row.id}` }) : '',
+      serviceTitle: row.serviceTitle,
+      recipientName: row.recipientNameEnc
+        ? decryptField(keyRing, row.recipientNameEnc, { aad: `gift_hints:recipient_name:${row.id}` })
+        : '',
+      recipientPhone: decryptField(keyRing, row.recipientPhoneEnc, { aad: `gift_hints:recipient_phone:${row.id}` }),
+      status: row.status,
+      createdAt: row.createdAt,
+    };
+  }
+
+  function listGiftHints() {
+    return [...rawHints.values()].map(decryptHintRow).reverse();
+  }
+
+  function updateGiftHintStatus(id, status) {
+    const row = rawHints.get(Number(id));
+    if (!row) return null;
+    if (!['new', 'contacted', 'completed', 'archived'].includes(status)) {
+      throw Object.assign(new Error('Invalid hint status.'), { statusCode: 400 });
+    }
+    row.status = status;
+    pgExec('UPDATE gift_hints SET status = $2 WHERE id = $1', [row.id, status]);
+    return decryptHintRow(row);
+  }
+
+  // --- Subscriptions (with 1-click visit write-off) ---
+  function listSubscriptions(clientId = null) {
+    const all = [...subscriptions.values()];
+    return clientId ? all.filter((s) => s.clientId === Number(clientId)) : all.reverse();
+  }
+
+  function createSubscription({ clientId = null, title = 'абонемент', totalVisits = 5 }) {
+    const total = Math.max(1, Math.min(30, Number(totalVisits) || 5));
+    const id = genId();
+    const claimToken = crypto.randomBytes(16).toString('base64url');
+    const sub = {
+      id,
+      clientId: clientId ? Number(clientId) : null,
+      title: String(title || 'абонемент').trim().slice(0, 100),
+      totalVisits: total,
+      usedVisits: 0,
+      claimTokenHash: hashToken(claimToken),
+      claimedAt: clientId ? new Date().toISOString() : null,
+      createdAt: new Date().toISOString(),
+    };
+    subscriptions.set(id, sub);
+    pgExec(
+      `INSERT INTO subscriptions (id, client_id, title, total_visits, used_visits, claim_token_hash, claimed_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sub.id, sub.clientId, sub.title, sub.totalVisits, sub.usedVisits, sub.claimTokenHash, sub.claimedAt, sub.createdAt],
+    );
+    return { subscription: sub, claimUrl: `/claim?type=subscription&token=${claimToken}` };
+  }
+
+  function consumeSubscriptionVisit(id) {
+    const sub = subscriptions.get(Number(id));
+    if (!sub) return null;
+    if (sub.usedVisits >= sub.totalVisits) {
+      throw Object.assign(new Error('No visits left on this subscription.'), { statusCode: 409 });
+    }
+    sub.usedVisits += 1;
+    sub.updatedAt = new Date().toISOString();
+    pgExec('UPDATE subscriptions SET used_visits = $2 WHERE id = $1', [sub.id, sub.usedVisits]);
+    return sub;
+  }
+
+  // --- Certificates (2 kinds: deposit / service + claim link) ---
+  function listCertificates(clientId = null) {
+    const all = [...certificates.values()];
+    return clientId ? all.filter((c) => c.clientId === Number(clientId)) : all.reverse();
+  }
+
+  function createCertificate({ clientId = null, kind = 'deposit', amountRub = 5000, serviceTitle = '' }) {
+    const safeKind = kind === 'service' ? 'service' : 'deposit';
+    const id = genId();
+    const claimToken = crypto.randomBytes(16).toString('base64url');
+    const amount = Math.max(0, Number(amountRub) || 0);
+    const cert = {
+      id,
+      clientId: clientId ? Number(clientId) : null,
+      kind: safeKind,
+      amountRub: safeKind === 'deposit' ? amount : 0,
+      balanceRub: safeKind === 'deposit' ? amount : 0,
+      serviceTitle: safeKind === 'service' ? String(serviceTitle || 'ритуал истины').trim().slice(0, 120) : '',
+      status: 'active',
+      claimTokenHash: hashToken(claimToken),
+      claimedAt: clientId ? new Date().toISOString() : null,
+      createdAt: new Date().toISOString(),
+    };
+    certificates.set(id, cert);
+    pgExec(
+      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.createdAt],
+    );
+    return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
+  }
+
+  // --- Loyalty Accounts & 6-digit Redemption Codes ---
+  function getOrCreateLoyaltyAccount(clientId) {
+    const cid = Number(clientId);
+    if (!loyaltyAccounts.has(cid)) {
+      const fresh = {
+        clientId: cid,
+        points: 0,
+        visitsCount: 0,
+        cardNumber: `ISTINA ${String(1000 + cid).slice(-4)} ${String(4800 + cid * 7).slice(-4)}`,
+        updatedAt: new Date().toISOString(),
+      };
+      loyaltyAccounts.set(cid, fresh);
+      pgExec(
+        `INSERT INTO loyalty_accounts (client_id, points, visits_count, card_number, updated_at)
+         VALUES ($1, $2, $3, $4, NOW()) ON CONFLICT (client_id) DO NOTHING`,
+        [fresh.clientId, fresh.points, fresh.visitsCount, fresh.cardNumber],
+      );
+    }
+    const acc = loyaltyAccounts.get(cid);
+    const tier = [...settings.loyaltyTiers]
+      .sort((a, b) => b.minVisits - a.minVisits)
+      .find((t) => acc.visitsCount >= t.minVisits) || settings.loyaltyTiers[0];
+    return { ...acc, tierName: tier.name, tierPercent: tier.percent };
+  }
+
+  function listLoyaltyAccounts() {
+    return [...loyaltyAccounts.keys()].map((cid) => getOrCreateLoyaltyAccount(cid));
+  }
+
+  function adjustLoyaltyPoints(clientId, deltaPoints, deltaVisits = 0) {
+    const acc = getOrCreateLoyaltyAccount(clientId);
+    const raw = loyaltyAccounts.get(Number(clientId));
+    raw.points = Math.max(0, raw.points + (Number(deltaPoints) || 0));
+    raw.visitsCount = Math.max(0, raw.visitsCount + (Number(deltaVisits) || 0));
+    raw.updatedAt = new Date().toISOString();
+    pgExec(
+      `INSERT INTO loyalty_accounts (client_id, points, visits_count, card_number, updated_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (client_id) DO UPDATE
+       SET points = EXCLUDED.points, visits_count = EXCLUDED.visits_count, updated_at = NOW()`,
+      [raw.clientId, raw.points, raw.visitsCount, raw.cardNumber],
+    );
+    return getOrCreateLoyaltyAccount(clientId);
+  }
+
+  function issueLoyaltyCode(clientId, serviceTitle = 'визит истины') {
+    const rawCode = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    loyaltyCodes.set(rawCode, {
+      clientId: Number(clientId),
+      serviceTitle: String(serviceTitle || 'визит истины'),
+      expiresAt,
+      usedAt: null,
+    });
+    return { code: `${rawCode.slice(0, 3)} ${rawCode.slice(3)}`, rawCode, expiresAt };
+  }
+
+  function redeemLoyaltyCode(codeInput, pointsToSpend = 0) {
+    const clean = String(codeInput || '').replace(/\D/g, '');
+    const rec = loyaltyCodes.get(clean);
+    if (!rec) {
+      throw Object.assign(new Error('Loyalty code not found.'), { statusCode: 404 });
+    }
+    if (rec.usedAt) {
+      throw Object.assign(new Error('Loyalty code already used.'), { statusCode: 409 });
+    }
+    if (Date.now() > Date.parse(rec.expiresAt)) {
+      throw Object.assign(new Error('Loyalty code expired.'), { statusCode: 410 });
+    }
+    const spend = Math.max(0, Number(pointsToSpend) || 0);
+    const acc = adjustLoyaltyPoints(rec.clientId, -spend, 0);
+    rec.usedAt = new Date().toISOString();
+    return {
+      redeemed: true,
+      clientId: rec.clientId,
+      serviceTitle: rec.serviceTitle,
+      spentPoints: spend,
+      account: acc,
+    };
+  }
+
+  // --- Visit Ratings («как вам визит?») ---
+  function createVisitRating({ clientId = null, appointmentId = null, score, comment = '' }) {
+    const numScore = Math.max(0, Math.min(100, Math.round(Number(score))));
+    if (!Number.isFinite(numScore)) {
+      throw Object.assign(new Error('Score 0..100 is required.'), { statusCode: 400 });
+    }
+    const id = genId();
+    const item = {
+      id,
+      clientId: clientId ? Number(clientId) : null,
+      appointmentId: appointmentId ? Number(appointmentId) : null,
+      score: numScore,
+      commentEnc: comment ? encryptField(keyRing, String(comment).trim().slice(0, 500), { aad: `ratings:comment:${id}` }) : null,
+      createdAt: new Date().toISOString(),
+    };
+    ratings.set(id, item);
+    pgExec(
+      `INSERT INTO visit_ratings (id, client_id, appointment_id, score, comment_enc, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [item.id, item.clientId, item.appointmentId, item.score, item.commentEnc, item.createdAt],
+    );
+    return {
+      id: item.id,
+      clientId: item.clientId,
+      appointmentId: item.appointmentId,
+      score: item.score,
+      comment: comment ? String(comment).trim().slice(0, 500) : '',
+      createdAt: item.createdAt,
+    };
+  }
+
+  function listVisitRatings() {
+    return [...ratings.values()]
+      .map((item) => ({
+        id: item.id,
+        clientId: item.clientId,
+        appointmentId: item.appointmentId,
+        score: item.score,
+        comment: item.commentEnc ? decryptField(keyRing, item.commentEnc, { aad: `ratings:comment:${item.id}` }) : '',
+        createdAt: item.createdAt,
+      }))
+      .reverse();
+  }
+
+  // --- Client Rider Answers & Masseur Notes ---
+  function saveClientRider(clientId, { answers = {}, masseurNotes = '' }) {
+    const cid = Number(clientId);
+    const payload = {
+      answers,
+      masseurNotes: String(masseurNotes || '').trim().slice(0, 500),
+      updatedAt: new Date().toISOString(),
+    };
+    const enc = encryptField(keyRing, JSON.stringify(payload), { aad: `riders:data:${cid}` });
+    clientRiders.set(cid, enc);
+    pgExec(
+      `INSERT INTO client_riders (client_id, data_enc, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (client_id) DO UPDATE SET data_enc = EXCLUDED.data_enc, updated_at = NOW()`,
+      [cid, enc],
+    );
+    return payload;
+  }
+
+  function getClientRider(clientId) {
+    const cid = Number(clientId);
+    const enc = clientRiders.get(cid);
+    if (!enc) return null;
+    return JSON.parse(decryptField(keyRing, enc, { aad: `riders:data:${cid}` }));
+  }
+
+  // --- Client Notifications (read / unread persistence) ---
+  function createClientNotification({ clientId = 0, title, body = '' }) {
+    const cleanTitle = String(title || '').trim().slice(0, 160);
+    if (!cleanTitle) {
+      throw new Error('Notification title is required.');
+    }
+    const id = genId();
+    const cid = clientId == null ? 0 : Number(clientId);
+    const now = new Date();
+    const item = {
+      id,
+      clientId: cid,
+      title: cleanTitle,
+      body: String(body || '').trim().slice(0, 500),
+      isRead: false,
+      readAt: null,
+      createdAt: now.toISOString(),
+      time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+    };
+    notifications.set(id, item);
+    pgExec(
+      `INSERT INTO client_notifications (id, client_id, title, body, is_read, created_at)
+       VALUES ($1, $2, $3, $4, FALSE, $5)`,
+      [item.id, item.clientId || null, item.title, item.body, item.createdAt],
+    );
+    return { ...item };
+  }
+
+  function listClientNotifications(clientId = 0) {
+    const cid = clientId == null ? 0 : Number(clientId);
+    const list = [...notifications.values()]
+      .filter((n) => n.clientId === cid || n.clientId === 0)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, 40)
+      .map((n) => ({ ...n }));
+    const unreadCount = list.filter((n) => !n.isRead).length;
+    return { notifications: list, unreadCount };
+  }
+
+  function markClientNotificationsRead(clientId = 0, ids = null) {
+    const cid = clientId == null ? 0 : Number(clientId);
+    const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => Number(x))) : null;
+    const nowIso = new Date().toISOString();
+    let updated = 0;
+    for (const item of notifications.values()) {
+      if (item.clientId !== cid && item.clientId !== 0) continue;
+      if (idSet && !idSet.has(item.id)) continue;
+      if (!item.isRead) {
+        item.isRead = true;
+        item.readAt = nowIso;
+        updated += 1;
+        pgExec('UPDATE client_notifications SET is_read = TRUE, read_at = $2 WHERE id = $1', [item.id, nowIso]);
+      }
+    }
+    return { updated, ...listClientNotifications(cid) };
+  }
+
+  async function hydrateFromPostgres() {
+    if (!pool) return;
+    try {
+      const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
+      if (sRes.rows[0]?.value_json) {
+        settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
+      }
+
+      const mRes = await pool.query('SELECT * FROM masters ORDER BY id ASC');
+      masters.clear();
+      for (const r of mRes.rows) {
+        bumpId(r.id);
+        masters.set(Number(r.id), {
+          id: Number(r.id),
+          name: r.name,
+          experienceYears: Number(r.experience_years || 0),
+          experienceLabel: r.specialty || `${Number(r.experience_years || 0)} лет опыта`,
+          bio: r.bio || '',
+          videoUrl: r.video_url || '',
+          isActive: r.is_active !== false,
+          updatedAt: new Date(r.created_at || Date.now()).toISOString(),
+        });
+      }
+
+      const hRes = await pool.query('SELECT * FROM gift_hints ORDER BY id ASC');
+      for (const r of hRes.rows) {
+        bumpId(r.id);
+        rawHints.set(Number(r.id), {
+          id: Number(r.id),
+          senderClientId: r.sender_client_id ? Number(r.sender_client_id) : null,
+          senderNameEnc: null,
+          serviceTitle: r.service_title,
+          recipientNameEnc: r.recipient_name_enc,
+          recipientPhoneEnc: r.recipient_phone_enc,
+          recipientPhoneBidx: r.recipient_phone_bidx,
+          status: r.status,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const subRes = await pool.query('SELECT * FROM subscriptions ORDER BY id ASC');
+      for (const r of subRes.rows) {
+        bumpId(r.id);
+        subscriptions.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          title: r.title,
+          totalVisits: Number(r.total_visits),
+          usedVisits: Number(r.used_visits),
+          claimTokenHash: r.claim_token_hash,
+          claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const certRes = await pool.query('SELECT * FROM certificates ORDER BY id ASC');
+      for (const r of certRes.rows) {
+        bumpId(r.id);
+        certificates.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          kind: r.kind,
+          amountRub: Number(r.amount_rub),
+          balanceRub: Number(r.balance_rub),
+          serviceTitle: r.service_title || '',
+          claimTokenHash: r.claim_token_hash,
+          claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const loyRes = await pool.query('SELECT * FROM loyalty_accounts');
+      for (const r of loyRes.rows) {
+        loyaltyAccounts.set(Number(r.client_id), {
+          clientId: Number(r.client_id),
+          points: Number(r.points || 0),
+          visitsCount: Number(r.visits_count || 0),
+          cardNumber: r.card_number,
+          updatedAt: new Date(r.updated_at).toISOString(),
+        });
+      }
+
+      const rRes = await pool.query('SELECT * FROM visit_ratings ORDER BY id ASC');
+      for (const r of rRes.rows) {
+        bumpId(r.id);
+        ratings.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          appointmentId: r.appointment_id ? Number(r.appointment_id) : null,
+          score: Number(r.score),
+          commentEnc: r.comment_enc,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const ridRes = await pool.query('SELECT * FROM client_riders');
+      for (const r of ridRes.rows) {
+        clientRiders.set(Number(r.client_id), r.data_enc);
+      }
+
+      const nRes = await pool.query('SELECT * FROM client_notifications ORDER BY id DESC LIMIT 200');
+      for (const r of nRes.rows) {
+        bumpId(r.id);
+        const dt = new Date(r.created_at);
+        notifications.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : 0,
+          title: r.title,
+          body: r.body || '',
+          isRead: Boolean(r.is_read),
+          readAt: r.read_at ? new Date(r.read_at).toISOString() : null,
+          createdAt: dt.toISOString(),
+          time: `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+        });
+      }
+    } catch (err) {
+      console.error('[mvp-pg] hydrate failed:', err.message);
+    }
+  }
+
+  return {
+    hydrateFromPostgres,
+    getSettings,
+    updateSettings,
+    listMasters,
+    upsertMaster,
+    deleteMaster,
+    createGiftHint,
+    listGiftHints,
+    updateGiftHintStatus,
+    listSubscriptions,
+    createSubscription,
+    consumeSubscriptionVisit,
+    listCertificates,
+    createCertificate,
+    getOrCreateLoyaltyAccount,
+    listLoyaltyAccounts,
+    adjustLoyaltyPoints,
+    issueLoyaltyCode,
+    redeemLoyaltyCode,
+    createVisitRating,
+    listVisitRatings,
+    saveClientRider,
+    getClientRider,
+    createClientNotification,
+    listClientNotifications,
+    markClientNotificationsRead,
+  };
+}

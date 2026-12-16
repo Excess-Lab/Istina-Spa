@@ -1,0 +1,2744 @@
+/*
+  Админ-панель Istina-Spa на Lit + JS в стилистике клиентского приложения.
+
+  Разделы:
+  - клиенты (поиск по имени и телефону, история посещений, райдер и заметки
+    массажисту; без «Здоровья» и без аватарок гостей);
+  - намёки на подарки;
+  - карта лояльности (списание по 6-значному коду, баланс, редактирование уровней);
+  - абонементы (быстрое списание визита в 1 клик) и сертификаты (депозит / услуга + claim-ссылка);
+  - мастера и видеовизитки (загрузка видео и живой предпросмотр карточки);
+  - настройки студии (ссылка DIKIDI «записаться», адрес/3D-карта, детали, шаблон райдера).
+*/
+import { LitElement, html, nothing } from 'lit';
+import './rider-flow.js';
+
+const ADMIN_TABS = Object.freeze([
+  { id: 'calendar', label: 'календарь' },
+  { id: 'clients', label: 'клиенты' },
+  { id: 'rider', label: 'райдер' },
+  { id: 'hints', label: 'намёки' },
+  { id: 'loyalty', label: 'лояльность' },
+  { id: 'passes', label: 'абонементы и серт.' },
+  { id: 'masters', label: 'мастера' },
+  { id: 'push', label: 'пуши' },
+  { id: 'backups', label: 'бэкапы и аудит' },
+  { id: 'settings', label: 'настройки' },
+]);
+
+const QUICK_SLOTS = Object.freeze(['10:00', '11:30', '13:00', '15:00', '17:00', '19:00', '20:30']);
+
+const PUSH_PRESETS = Object.freeze([
+  {
+    id: 'slot',
+    label: 'свободное окно',
+    title: 'свободное окно в истине',
+    body: 'освободилось время на тёплый массаж сегодня, ждём вас',
+    url: '/',
+  },
+  {
+    id: 'visit',
+    label: 'напоминание о визите',
+    title: 'до встречи в истине',
+    body: 'напоминаем о вашей записи, детали и маршрут уже в приложении',
+    url: '/',
+  },
+  {
+    id: 'program',
+    label: 'новая программа',
+    title: 'новый тёплый ритуал',
+    body: 'появилась сезонная программа с камнями и аромамаслом кедра',
+    url: '/',
+  },
+  {
+    id: 'loyalty',
+    label: 'баллы лояльности',
+    title: 'ваши баллы ждут',
+    body: 'можно списать до 10% от следующей процедуры по 6-значному коду',
+    url: '/',
+  },
+]);
+
+function toLocalDateKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function readCookie(name) {
+  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+export class IstinaAdmin extends LitElement {
+  static properties = {
+    authenticated: { type: Boolean },
+    activeTab: { type: String },
+    loginEmail: { type: String },
+    loginPassword: { type: String },
+    loginTotp: { type: String },
+    errorText: { type: String },
+    toastText: { type: String },
+    searchQuery: { type: String },
+    clients: { type: Array },
+    hints: { type: Array },
+    loyaltyAccounts: { type: Array },
+    subscriptions: { type: Array },
+    certificates: { type: Array },
+    masters: { type: Array },
+    ratings: { type: Array },
+    settings: { type: Object },
+    redeemCode: { type: String },
+    redeemPoints: { type: Number },
+    newSubTitle: { type: String },
+    newSubTotal: { type: Number },
+    newCertKind: { type: String },
+    newCertAmount: { type: Number },
+    newCertService: { type: String },
+    lastClaimUrl: { type: String },
+    editMasterId: { type: Number },
+    editMasterName: { type: String },
+    editMasterExp: { type: Number },
+    editMasterBio: { type: String },
+    editMasterVideoUrl: { type: String },
+    pushStatus: { type: Object },
+    pushCampaigns: { type: Array },
+    pushTitle: { type: String },
+    pushBody: { type: String },
+    pushUrl: { type: String },
+    pushTargetMode: { type: String },
+    pushTargetClientIds: { type: Array },
+    backupStatus: { type: Object },
+    backupRuns: { type: Array },
+    backupBusy: { type: Boolean },
+    auditLogs: { type: Array },
+    passkeys: { type: Array },
+    services: { type: Array },
+    newServiceName: { type: String },
+    newServiceMinutes: { type: Number },
+    newServicePrice: { type: Number },
+    privacyPhone: { type: String },
+    adjustClientId: { type: Number },
+    adjustPoints: { type: Number },
+    isNight: { type: Boolean },
+    newClientName: { type: String },
+    newClientPhone: { type: String },
+    newClientBirth: { type: String },
+    appointments: { type: Array },
+    editingApptId: { type: Number },
+    editApptDate: { type: String },
+    editApptTime: { type: String },
+    editApptDuration: { type: Number },
+    editApptMasterId: { type: String },
+    editApptNotes: { type: String },
+    calendarDate: { type: String },
+    calendarWeekOffset: { type: Number },
+    qbClientId: { type: String },
+    qbGuestName: { type: String },
+    qbGuestPhone: { type: String },
+    qbMasterId: { type: String },
+    qbServiceName: { type: String },
+    qbDate: { type: String },
+    qbTime: { type: String },
+    qbDuration: { type: Number },
+    qbNotes: { type: String },
+  };
+
+  constructor() {
+    super();
+    this.authenticated = false;
+    this.activeTab = 'calendar';
+    this.loginEmail = '';
+    this.loginPassword = '';
+    this.loginTotp = '';
+    this.errorText = '';
+    this.toastText = '';
+    this.searchQuery = '';
+    this.clients = [];
+    this.hints = [];
+    this.loyaltyAccounts = [];
+    this.subscriptions = [];
+    this.certificates = [];
+    this.masters = [];
+    this.ratings = [];
+    this.settings = {
+      siteTitle: 'Истина — студия спа и массажа',
+      siteDescription:
+        'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
+      bookingUrl: 'https://dikidi.net/',
+      address: 'ул. 40 лет Победы, 1, Волжский',
+      addressHint: '',
+      detailsNote: '',
+      loyaltyTiers: [
+        { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
+        { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
+        { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
+      ],
+      riderTemplate: [],
+    };
+    this.redeemCode = '';
+    this.redeemPoints = 0;
+    this.newSubTitle = 'абонемент на 5 визитов';
+    this.newSubTotal = 5;
+    this.newCertKind = 'deposit';
+    this.newCertAmount = 5000;
+    this.newCertService = 'тайга и тёплые камни';
+    this.lastClaimUrl = '';
+    this.editMasterId = 0;
+    this.editMasterName = 'валерия';
+    this.editMasterExp = 10;
+    this.editMasterBio = 'глубокий расслабляющий массаж';
+    this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+    this.pushStatus = { configured: false, ephemeral: true, subscribersCount: 0, campaignsCount: 0 };
+    this.pushCampaigns = [];
+    this.pushTitle = 'свободное окно в истине';
+    this.pushBody = 'освободилось время на тёплый массаж сегодня, ждём вас';
+    this.pushUrl = '/';
+    this.pushTargetMode = 'all';
+    this.pushTargetClientIds = [];
+    this.backupStatus = { vkConfigured: false, peerIdMasked: '', runsCount: 0 };
+    this.backupRuns = [];
+    this.backupBusy = false;
+    this.auditLogs = [];
+    this.passkeys = [];
+    this.services = [];
+    this.newServiceName = '';
+    this.newServiceMinutes = 60;
+    this.newServicePrice = 4500;
+    this.privacyPhone = '';
+    this.adjustClientId = 1;
+    this.adjustPoints = 100;
+    this.isNight = false;
+    this.newClientName = '';
+    this.newClientPhone = '';
+    this.newClientBirth = '';
+    this.appointments = [];
+    this.editingApptId = null;
+    this.editApptDate = '';
+    this.editApptTime = '12:00';
+    this.editApptDuration = 60;
+    this.editApptMasterId = '';
+    this.editApptNotes = '';
+    this.calendarDate = toLocalDateKey(new Date());
+    this.calendarWeekOffset = 0;
+    this.qbClientId = '';
+    this.qbGuestName = '';
+    this.qbGuestPhone = '';
+    this.qbMasterId = '';
+    this.qbServiceName = 'тайга и тёплые камни';
+    this.qbDate = toLocalDateKey(new Date());
+    this.qbTime = '15:00';
+    this.qbDuration = 90;
+    this.qbNotes = '';
+    this._toastTimer = null;
+  }
+
+  createRenderRoot() {
+    return this;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._checkSession();
+  }
+
+  _notify(msg) {
+    clearTimeout(this._toastTimer);
+    this.toastText = msg;
+    this._toastTimer = setTimeout(() => {
+      this.toastText = '';
+    }, 2600);
+  }
+
+  async _api(path, { method = 'GET', body = null } = {}) {
+    const headers = { 'content-type': 'application/json' };
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
+      const csrf = readCookie('istina_csrf');
+      if (csrf) headers['x-istina-csrf'] = csrf;
+    }
+    const res = await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Ошибка ${res.status}`);
+    }
+    return data;
+  }
+
+  async _checkSession() {
+    try {
+      const data = await this._api('/api/auth/me');
+      if (data.authenticated) {
+        this.authenticated = true;
+        await this._loadAll();
+      }
+    } catch {
+      this.authenticated = false;
+    }
+  }
+
+  async _handleLogin(e) {
+    e.preventDefault();
+    this.errorText = '';
+    try {
+      await this._api('/api/auth/login', {
+        method: 'POST',
+        body: {
+          email: this.loginEmail,
+          password: this.loginPassword,
+          totpCode: this.loginTotp,
+        },
+      });
+      this.authenticated = true;
+      await this._loadAll();
+    } catch (err) {
+      this.errorText = err.message || 'Не удалось войти';
+    }
+  }
+
+  async _loadAll() {
+    try {
+      const [
+        calendarRes,
+        clientsRes,
+        hintsRes,
+        loyaltyRes,
+        subsRes,
+        certsRes,
+        mastersRes,
+        settingsRes,
+        ratingsRes,
+        pushRes,
+        backupsRes,
+        auditRes,
+        servicesRes,
+        passkeysRes,
+      ] = await Promise.all([
+        this._api('/api/istina/calendar'),
+        this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
+        this._api('/api/istina/hints'),
+        this._api('/api/istina/loyalty'),
+        this._api('/api/istina/subscriptions'),
+        this._api('/api/istina/certificates'),
+        this._api('/api/istina/masters'),
+        this._api('/api/istina/settings'),
+        this._api('/api/istina/ratings'),
+        this._api('/api/istina/push'),
+        this._api('/api/istina/backups'),
+        this._api('/api/istina/audit?limit=40'),
+        this._api('/api/istina/services'),
+        this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
+      ]);
+      this.appointments = calendarRes?.appointments || [];
+      this.clients = clientsRes.clients || [];
+      this.hints = hintsRes.hints || [];
+      this.loyaltyAccounts = loyaltyRes.accounts || [];
+      this.subscriptions = subsRes.subscriptions || [];
+      this.certificates = certsRes.certificates || [];
+      this.masters = mastersRes.masters || [];
+      this.ratings = ratingsRes.ratings || [];
+      if (settingsRes.settings) this.settings = settingsRes.settings;
+      if (pushRes?.status) this.pushStatus = pushRes.status;
+      this.pushCampaigns = pushRes?.campaigns || [];
+      if (backupsRes?.status) this.backupStatus = backupsRes.status;
+      this.backupRuns = backupsRes?.runs || [];
+      this.auditLogs = auditRes?.logs || [];
+      this.services = servicesRes?.services || [];
+      this.passkeys = passkeysRes?.passkeys || [];
+      if (this.masters.length && !this.editMasterId) {
+        this._selectMaster(this.masters[0]);
+      }
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _applyPushPreset(preset) {
+    this.pushTitle = preset.title;
+    this.pushBody = preset.body;
+    this.pushUrl = preset.url || '/';
+    this._notify(`шаблон «${preset.label}» подставлен`);
+  }
+
+  _togglePushClient(id) {
+    const cur = Array.isArray(this.pushTargetClientIds) ? this.pushTargetClientIds : [];
+    this.pushTargetClientIds = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+  }
+
+  async _handleSendPush(e, dryRun = false) {
+    if (e) e.preventDefault();
+    if (this.pushTargetMode === 'selected' && !this.pushTargetClientIds.length) {
+      this._notify('выберите хотя бы одного гостя');
+      return;
+    }
+    try {
+      const res = await this._api('/api/istina/push/send', {
+        method: 'POST',
+        body: {
+          title: this.pushTitle,
+          body: this.pushBody,
+          url: this.pushUrl || '/',
+          clientIds: this.pushTargetMode === 'selected' ? this.pushTargetClientIds : null,
+          dryRun,
+        },
+      });
+      await this._loadAll();
+      const c = res.campaign;
+      this._notify(
+        dryRun
+          ? `тест пройден, получателей: ${c.targeted}`
+          : `пуш отправлен: ${c.sent} из ${c.targeted}`,
+      );
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleVkBackup() {
+    if (this.backupBusy) return;
+    this.backupBusy = true;
+    try {
+      const res = await this._api('/api/istina/backups/vk', { method: 'POST', body: {} });
+      await this._loadAll();
+      this._notify(`бэкап отправлен в VK (${res.record.filename})`);
+    } catch (err) {
+      await this._loadAll();
+      this._notify(err.message);
+    } finally {
+      this.backupBusy = false;
+    }
+  }
+
+  async _handleDownloadBackup() {
+    if (this.backupBusy) return;
+    this.backupBusy = true;
+    try {
+      const res = await this._api('/api/istina/backups/download', { method: 'POST', body: {} });
+      const blob = new Blob([res.content], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      await this._loadAll();
+      this._notify(`архив скачан (${res.filename})`);
+    } catch (err) {
+      this._notify(err.message);
+    } finally {
+      this.backupBusy = false;
+    }
+  }
+
+  async _handleAdjustLoyalty(clientId, deltaPoints, deltaVisits = 0) {
+    try {
+      await this._api('/api/istina/loyalty/adjust', {
+        method: 'POST',
+        body: { clientId: Number(clientId), deltaPoints: Number(deltaPoints), deltaVisits: Number(deltaVisits) },
+      });
+      await this._loadAll();
+      this._notify('баланс лояльности обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateService(e) {
+    e.preventDefault();
+    if (!this.newServiceName.trim()) return;
+    try {
+      await this._api('/api/istina/services', {
+        method: 'POST',
+        body: {
+          name: this.newServiceName.trim(),
+          durationMinutes: Number(this.newServiceMinutes) || 60,
+          priceRub: Number(this.newServicePrice) || 0,
+        },
+      });
+      this.newServiceName = '';
+      await this._loadAll();
+      this._notify('услуга добавлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeleteService(id) {
+    try {
+      await this._api(`/api/istina/services/${id}`, { method: 'DELETE' });
+      await this._loadAll();
+      this._notify('услуга удалена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handlePrivacyAction(action) {
+    const phone = this.privacyPhone.trim();
+    if (!phone) {
+      this._notify('введите номер телефона гостя');
+      return;
+    }
+    try {
+      const res = await this._api(`/api/istina/privacy/${action}`, {
+        method: 'POST',
+        body: { phone },
+      });
+      if (action === 'export' && res.data) {
+        const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `istina-152fz-export.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this._notify('экспорт 152-фз скачан');
+      } else {
+        await this._loadAll();
+        this._notify(action === 'delete' ? 'данные субъекта анонимизированы' : 'согласие отозвано');
+      }
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeletePasskey(id) {
+    try {
+      await this._api(`/api/auth/passkey/${id}`, { method: 'DELETE' });
+      await this._loadAll();
+      this._notify('passkey удалён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _searchClients(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/clients/search', {
+        method: 'POST',
+        body: { query: this.searchQuery },
+      });
+      this.clients = res.clients || [];
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _setHintStatus(id, status) {
+    try {
+      await this._api(`/api/istina/hints/${id}`, { method: 'PATCH', body: { status } });
+      await this._loadAll();
+      this._notify('статус намёка обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleRedeemCode(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/loyalty/redeem', {
+        method: 'POST',
+        body: { code: this.redeemCode, pointsToSpend: Number(this.redeemPoints) || 0 },
+      });
+      this.redeemCode = '';
+      this.redeemPoints = 0;
+      await this._loadAll();
+      this._notify(`код принят, процедура: ${res.serviceTitle}`);
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateSub(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/subscriptions', {
+        method: 'POST',
+        body: { title: this.newSubTitle, totalVisits: Number(this.newSubTotal) || 5 },
+      });
+      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      await this._loadAll();
+      this._notify('абонемент создан');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleConsumeSub(id) {
+    try {
+      await this._api(`/api/istina/subscriptions/${id}/consume`, { method: 'POST', body: {} });
+      await this._loadAll();
+      this._notify('списано 1 посещение');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateCert(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/certificates', {
+        method: 'POST',
+        body: {
+          kind: this.newCertKind,
+          amountRub: Number(this.newCertAmount) || 0,
+          serviceTitle: this.newCertService,
+        },
+      });
+      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      await this._loadAll();
+      this._notify('сертификат выпущен');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _selectMaster(m) {
+    this.editMasterId = m.id;
+    this.editMasterName = m.name;
+    this.editMasterExp = m.experienceYears || 0;
+    this.editMasterBio = m.bio || '';
+    this.editMasterVideoUrl = m.videoUrl || '';
+  }
+
+  async _onMasterVideoFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('video/')) {
+      this._notify('выберите видео-файл mp4 / webm / mov');
+      return;
+    }
+    this._notify('загружаем видео на сервер...');
+    try {
+      const csrf = readCookie('istina_admin_csrf') || readCookie('istina_csrf');
+      const res = await fetch('/api/istina/masters/upload-video', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': file.type || 'video/mp4',
+          ...(csrf ? { 'x-istina-csrf': csrf } : {}),
+        },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить видео');
+      this.editMasterVideoUrl = data.videoUrl;
+      this._notify('видео загружено — нажмите «сохранить мастера»');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleSaveMaster(e) {
+    e.preventDefault();
+    try {
+      const body = {
+        name: this.editMasterName,
+        experienceYears: Number(this.editMasterExp) || 0,
+        bio: this.editMasterBio,
+        videoUrl: this.editMasterVideoUrl,
+      };
+      if (this.editMasterId) {
+        await this._api(`/api/istina/masters/${this.editMasterId}`, { method: 'PATCH', body });
+      } else {
+        await this._api('/api/istina/masters', { method: 'POST', body });
+      }
+      await this._loadAll();
+      this._notify('профиль мастера сохранён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleIconUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      this._notify('иконка слишком большая (максимум 2 мб)');
+      return;
+    }
+    try {
+      const res = await fetch('/api/istina/settings/upload-icon', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': file.type || 'image/png',
+          'x-istina-csrf': this.csrfToken || '',
+        },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить иконку');
+      this.settings = { ...this.settings, ...data.settings };
+      this._notify('иконка сайта обновлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleSubscribeAdminPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      this._notify('браузер не поддерживает web push');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        this._notify('разрешите уведомления в браузере');
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const keyRes = await fetch('/api/public/push-key');
+      const { publicKey } = await keyRes.json();
+      const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+      const appServerKey = Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+      const sub =
+        (await reg.pushManager.getSubscription()) ||
+        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appServerKey }));
+      await this._api('/api/istina/push/subscribe-admin', {
+        method: 'POST',
+        body: { subscription: sub.toJSON() },
+      });
+      await this._loadAll();
+      this._notify('push-уведомления админу о новых намёках включены');
+    } catch (err) {
+      this._notify(err.message || 'push будут активны на https');
+    }
+  }
+
+  async _handleSaveSettings(e) {
+    e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/settings', {
+        method: 'PATCH',
+        body: this.settings,
+      });
+      this.settings = res.settings;
+      this._notify('настройки студии сохранены');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _updateTierField(index, field, value) {
+    const tiers = (this.settings.loyaltyTiers || []).map((t, idx) =>
+      idx === index ? { ...t, [field]: field === 'name' ? value : Number(value) || 0 } : t,
+    );
+    this.settings = { ...this.settings, loyaltyTiers: tiers };
+  }
+
+  _addRiderStep(type) {
+    const current = Array.isArray(this.settings.riderTemplate) ? this.settings.riderTemplate : [];
+    const id = `step_${Date.now()}`;
+    const nextStep =
+      type === 'text'
+        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', skippable: false }
+        : type === 'slider'
+          ? {
+              id,
+              type: 'slider',
+              title: 'насколько комфортно?',
+              leftLabel: 'мягко',
+              rightLabel: 'глубоко',
+              options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+              defaultValue: 2,
+              skippable: false,
+            }
+          : type === 'cards'
+            ? {
+                id,
+                type: 'cards',
+                title: 'как провести\nсеанс?',
+                options: [
+                  { id: 'opt_1', title: 'в тишине', subtitle: 'минимум разговоров' },
+                  { id: 'opt_2', title: 'можно пообщаться', subtitle: 'в спокойном темпе' },
+                ],
+                skippable: false,
+              }
+            : { id, type: 'multi', title: 'выберите варианты', options: ['вариант 1', 'вариант 2'], skippable: false };
+    this.settings = { ...this.settings, riderTemplate: [...current, nextStep] };
+  }
+
+  _moveRiderStep(index, delta) {
+    const list = [...(this.settings.riderTemplate || [])];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _updateRiderCardOption(stepIdx, optIdx, key, value) {
+    const list = (this.settings.riderTemplate || []).map((s, idx) => {
+      if (idx !== stepIdx) return s;
+      const opts = (s.options || []).map((o, oi) => (oi === optIdx ? { ...o, [key]: value } : o));
+      return { ...s, options: opts };
+    });
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _updateRiderStep(index, field, value) {
+    const list = (this.settings.riderTemplate || []).map((s, idx) => {
+      if (idx !== index) return s;
+      if (field === 'optionsText') {
+        return { ...s, options: value.split(',').map((v) => v.trim()).filter(Boolean) };
+      }
+      return { ...s, [field]: value };
+    });
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _removeRiderStep(index) {
+    const list = (this.settings.riderTemplate || []).filter((_, idx) => idx !== index);
+    this.settings = { ...this.settings, riderTemplate: list };
+  }
+
+  _renderLogin() {
+    return html`
+      <div class="admin-login-shell">
+        <form class="admin-card admin-login-card" @submit=${this._handleLogin}>
+          <div class="admin-brand">ИСтИНа</div>
+          <h1 class="admin-h1">вход в админку</h1>
+          <p class="admin-sub">email, пароль и одноразовый код totp</p>
+
+          <label class="admin-field">
+            <span>email</span>
+            <input
+              type="email"
+              required
+              .value=${this.loginEmail}
+              @input=${(e) => {
+                this.loginEmail = e.target.value;
+              }}
+            />
+          </label>
+          <label class="admin-field">
+            <span>пароль</span>
+            <input
+              type="password"
+              required
+              .value=${this.loginPassword}
+              @input=${(e) => {
+                this.loginPassword = e.target.value;
+              }}
+            />
+          </label>
+          <label class="admin-field">
+            <span>код totp (6 цифр)</span>
+            <input
+              type="text"
+              inputmode="numeric"
+              .value=${this.loginTotp}
+              @input=${(e) => {
+                this.loginTotp = e.target.value;
+              }}
+            />
+          </label>
+
+          ${this.errorText ? html`<div class="admin-error">${this.errorText}</div>` : nothing}
+          <button type="submit" class="btn-primary home-cta-btn">войти</button>
+        </form>
+      </div>
+    `;
+  }
+
+  _getCalendarWeekDays() {
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + this.calendarWeekOffset * 7);
+    const fmtWd = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' });
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      const key = toLocalDateKey(d);
+      const count = this.appointments.filter((a) => String(a.startAt || '').startsWith(key)).length;
+      days.push({
+        key,
+        weekday: fmtWd.format(d),
+        dayNum: d.getDate(),
+        count,
+      });
+    }
+    return days;
+  }
+
+  async _handleQuickBook(e) {
+    e.preventDefault();
+    try {
+      let clientId = this.qbClientId ? Number(this.qbClientId) : 0;
+      if (!clientId) {
+        if (!this.qbGuestName.trim() || !this.qbGuestPhone.trim()) {
+          this._notify('выберите гостя или введите имя и телефон');
+          return;
+        }
+        const created = await this._api('/api/istina/clients', {
+          method: 'POST',
+          body: { fullName: this.qbGuestName.trim(), phone: this.qbGuestPhone.trim() },
+        });
+        clientId = created.client?.id;
+      }
+
+      const startIso = `${this.qbDate}T${this.qbTime}:00`;
+      const startDate = new Date(startIso);
+      const endDate = new Date(startDate.getTime() + (Number(this.qbDuration) || 60) * 60000);
+      const pad = (n) => String(n).padStart(2, '0');
+      const endIso = `${toLocalDateKey(endDate)}T${pad(endDate.getHours())}:${pad(endDate.getMinutes())}:00`;
+
+      const notesParts = [];
+      if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
+      if (this.qbNotes.trim()) notesParts.push(this.qbNotes.trim());
+
+      await this._api('/api/istina/appointments/create', {
+        method: 'POST',
+        body: {
+          clientId,
+          masterId: this.qbMasterId ? Number(this.qbMasterId) : this.masters[0]?.id || null,
+          startAt: startIso,
+          endAt: endIso,
+          notes: notesParts.join(', ') || null,
+        },
+      });
+
+      this.calendarDate = this.qbDate;
+      this.qbGuestName = '';
+      this.qbGuestPhone = '';
+      this.qbNotes = '';
+      await this._loadAll();
+      this._notify('запись создана в календаре');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleApptStatus(id, status) {
+    try {
+      await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
+      await this._loadAll();
+      this._notify('статус записи обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _startEditAppt(a) {
+    this.editingApptId = a.id;
+    this.editApptDate = String(a.startAt || '').slice(0, 10) || this.calendarDate;
+    this.editApptTime = String(a.startAt || '').slice(11, 16) || '12:00';
+    const durMin = Math.max(
+      15,
+      Math.round((Date.parse(a.endAt) - Date.parse(a.startAt)) / 60000) || 60,
+    );
+    this.editApptDuration = durMin;
+    this.editApptMasterId = a.masterId ? String(a.masterId) : '';
+    this.editApptNotes = a.notes || '';
+  }
+
+  async _saveEditAppt(e) {
+    e.preventDefault();
+    if (!this.editingApptId) return;
+    try {
+      const startIso = `${this.editApptDate}T${this.editApptTime}:00`;
+      const endMs = Date.parse(startIso) + (Number(this.editApptDuration) || 60) * 60000;
+      const endDate = new Date(endMs);
+      const endIso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}T${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}:00`;
+      await this._api(`/api/istina/appointments/${this.editingApptId}`, {
+        method: 'PATCH',
+        body: {
+          startAt: startIso,
+          endAt: endIso,
+          masterId: this.editApptMasterId ? Number(this.editApptMasterId) : null,
+          notes: this.editApptNotes.trim() || null,
+        },
+      });
+      this.editingApptId = null;
+      await this._loadAll();
+      this._notify('запись обновлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateClient(e) {
+    e.preventDefault();
+    if (!this.newClientName.trim() || !this.newClientPhone.trim()) {
+      this._notify('укажите имя и телефон гостя');
+      return;
+    }
+    try {
+      await this._api('/api/istina/clients', {
+        method: 'POST',
+        body: {
+          fullName: this.newClientName.trim(),
+          phone: this.newClientPhone.trim(),
+          birthDate: this.newClientBirth.trim() || null,
+        },
+      });
+      this.newClientName = '';
+      this.newClientPhone = '';
+      this.newClientBirth = '';
+      await this._loadAll();
+      this._notify('клиент добавлен');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleLogout() {
+    try {
+      await this._api('/api/auth/logout', { method: 'POST', body: {} });
+    } catch {
+      // ignore
+    }
+    this.authenticated = false;
+  }
+
+  _toggleTheme() {
+    this.isNight = !this.isNight;
+  }
+
+  _todayLabel() {
+    return new Intl.DateTimeFormat('ru-RU', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(new Date());
+  }
+
+  render() {
+    if (!this.authenticated) return this._renderLogin();
+
+    const todayKey = toLocalDateKey(new Date());
+    const todayApptsCount = this.appointments.filter((a) => String(a.startAt || '').startsWith(todayKey)).length;
+
+    const tabCounts = {
+      calendar: todayApptsCount || this.appointments.length,
+      clients: this.clients.length,
+      rider: (this.settings.riderTemplate || []).length,
+      hints: this.hints.filter((h) => h.status === 'new').length || this.hints.length,
+      loyalty: this.loyaltyAccounts.length,
+      passes: this.subscriptions.length + this.certificates.length,
+      masters: this.masters.length,
+      push: this.pushStatus?.subscribersCount ?? 0,
+      backups: this.backupRuns.length,
+      settings: this.services.length,
+    };
+
+    const kpiCards = [
+      { tab: 'calendar', value: todayApptsCount, label: 'записи сегодня' },
+      { tab: 'clients', value: this.clients.length, label: 'клиенты' },
+      { tab: 'hints', value: this.hints.length, label: 'намёки' },
+      { tab: 'passes', value: this.subscriptions.length + this.certificates.length, label: 'абон. и серт.' },
+      { tab: 'push', value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
+      { tab: 'backups', value: this.backupRuns.length, label: 'бэкапы' },
+    ];
+
+    return html`
+      <div class="admin-shell ${this.isNight ? 'is-night' : ''}">
+        <aside class="admin-sidebar">
+          <div class="admin-brand-row">
+            <span class="admin-brand">ISTINA</span>
+            <span class="admin-badge">админка</span>
+          </div>
+          <nav class="admin-nav">
+            ${ADMIN_TABS.map(
+              (t) => html`
+                <button
+                  type="button"
+                  class="admin-tab ${this.activeTab === t.id ? 'is-active' : ''}"
+                  @click=${() => {
+                    this.activeTab = t.id;
+                  }}
+                >
+                  <span>${t.label}</span>
+                  ${tabCounts[t.id] > 0 ? html`<span class="admin-tab-count">${tabCounts[t.id]}</span>` : nothing}
+                </button>
+              `,
+            )}
+          </nav>
+
+          <div class="admin-sidebar-footer">
+            <div class="admin-status-dot-row">
+              <span class="admin-dot ${this.pushStatus?.configured ? '' : 'admin-dot--warn'}"></span>
+              <span>push: ${this.pushStatus?.configured ? 'vapid активен' : 'dev-ключ'}</span>
+            </div>
+            <div class="admin-status-dot-row">
+              <span class="admin-dot ${this.backupStatus?.vkConfigured ? '' : 'admin-dot--warn'}"></span>
+              <span>vk-бэкап: ${this.backupStatus?.vkConfigured ? 'подключён' : 'локально'}</span>
+            </div>
+          </div>
+        </aside>
+
+        <section class="admin-workspace">
+          <header class="admin-workspace-head">
+            <div>
+              <p class="admin-date-label">${this._todayLabel()}</p>
+              <h1 class="admin-hero-title">рабочее пространство</h1>
+            </div>
+            <div class="admin-head-actions">
+              <button type="button" class="admin-pill-btn" @click=${this._toggleTheme}>
+                ${this.isNight ? 'светлая тема' : 'тёмная тема'}
+              </button>
+              <button type="button" class="admin-pill-btn admin-pill-btn--primary" @click=${this._loadAll}>
+                обновить
+              </button>
+              <button type="button" class="admin-pill-btn" @click=${this._handleLogout}>
+                выйти
+              </button>
+            </div>
+          </header>
+
+          <div class="admin-quickbar">
+            <form class="admin-quick-code-form" @submit=${this._handleRedeemCode}>
+              <input
+                class="admin-quick-code-input"
+                type="text"
+                inputmode="numeric"
+                placeholder="быстрый код гостя (6 цифр)"
+                .value=${this.redeemCode}
+                @input=${(e) => {
+                  this.redeemCode = e.target.value;
+                }}
+              />
+              <button type="submit" class="admin-pill-btn admin-pill-btn--primary">принять код</button>
+            </form>
+            <div class="admin-quick-actions">
+              <button
+                type="button"
+                class="admin-chip is-on"
+                @click=${() => {
+                  this.activeTab = 'calendar';
+                  this.qbDate = this.calendarDate;
+                }}
+              >
+                + быстрая запись
+              </button>
+              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'passes'; }}>
+                + абонемент / серт
+              </button>
+              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'push'; }}>
+                отправить пуш
+              </button>
+              <button type="button" class="admin-chip" @click=${this._handleDownloadBackup}>
+                скачать бэкап
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-kpi-grid">
+            ${kpiCards.map(
+              (m) => html`
+                <button
+                  type="button"
+                  class="admin-kpi-card"
+                  @click=${() => {
+                    this.activeTab = m.tab;
+                  }}
+                >
+                  <span class="admin-kpi-val">${m.value}</span>
+                  <span class="admin-kpi-label">${m.label}</span>
+                </button>
+              `,
+            )}
+          </div>
+
+          <div class="admin-panel">
+            <main class="admin-main">
+          ${this.activeTab === 'calendar'
+            ? (() => {
+                const weekDays = this._getCalendarWeekDays();
+                const dayAppts = this.appointments
+                  .filter((a) => String(a.startAt || '').startsWith(this.calendarDate))
+                  .sort((a, b) => String(a.startAt).localeCompare(String(b.startAt)));
+                const clientMap = new Map(this.clients.map((c) => [c.id, c]));
+                const masterMap = new Map(this.masters.map((m) => [m.id, m]));
+                return html`
+                  <div class="admin-grid-2">
+                    <div class="admin-card admin-stack">
+                      <div class="admin-cal-head">
+                        <div>
+                          <h2 class="admin-h2">календарь записей</h2>
+                          <p class="admin-sub">выберите день, чтобы посмотреть записи и поменять статус</p>
+                        </div>
+                        <div class="admin-row-actions">
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset -= 1;
+                            }}
+                          >
+                            ←
+                          </button>
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset = 0;
+                              this.calendarDate = toLocalDateKey(new Date());
+                              this.qbDate = this.calendarDate;
+                            }}
+                          >
+                            сегодня
+                          </button>
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset += 1;
+                            }}
+                          >
+                            →
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="admin-cal-strip">
+                        ${weekDays.map(
+                          (d) => html`
+                            <button
+                              type="button"
+                              class="admin-cal-day ${this.calendarDate === d.key ? 'is-active' : ''}"
+                              @click=${() => {
+                                this.calendarDate = d.key;
+                                this.qbDate = d.key;
+                              }}
+                            >
+                              <span class="admin-cal-wd">${d.weekday}</span>
+                              <span class="admin-cal-num">${d.dayNum}</span>
+                              <span class="admin-cal-cnt">${d.count || ''}</span>
+                            </button>
+                          `,
+                        )}
+                      </div>
+
+                      <div class="admin-list">
+                        ${dayAppts.length
+                          ? dayAppts.map((a) => {
+                              const cl = clientMap.get(a.clientId);
+                              const ms = masterMap.get(a.masterId);
+                              const timeRange = `${String(a.startAt || '').slice(11, 16)} - ${String(a.endAt || '').slice(11, 16)}`;
+                              return html`
+                                <div class="admin-list-row">
+                                  <div>
+                                    <div class="admin-row-title">
+                                      ${timeRange} ${cl?.fullName || `клиент #${a.clientId}`}
+                                    </div>
+                                    <div class="admin-row-meta">
+                                      ${ms ? `мастер: ${ms.name}` : 'мастер не выбран'}${a.notes ? `, ${a.notes}` : ''}
+                                    </div>
+                                    <div class="admin-row-meta">статус: ${a.status}</div>
+                                  </div>
+                                  <div class="admin-row-actions">
+                                    <button
+                                      type="button"
+                                      class="admin-chip ${this.editingApptId === a.id ? 'is-on' : ''}"
+                                      @click=${() => {
+                                        if (this.editingApptId === a.id) this.editingApptId = null;
+                                        else this._startEditAppt(a);
+                                      }}
+                                    >
+                                      изменить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="admin-chip ${a.status === 'confirmed' ? 'is-on' : ''}"
+                                      @click=${() => this._handleApptStatus(a.id, 'confirmed')}
+                                    >
+                                      подтвердить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="admin-chip ${a.status === 'completed' ? 'is-on' : ''}"
+                                      @click=${() => this._handleApptStatus(a.id, 'completed')}
+                                    >
+                                      завершить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="admin-chip"
+                                      @click=${() => this._handleApptStatus(a.id, 'cancelled')}
+                                    >
+                                      отмена
+                                    </button>
+                                  </div>
+                                </div>
+                                ${this.editingApptId === a.id
+                                  ? html`
+                                      <form class="admin-card admin-stack" @submit=${this._saveEditAppt}>
+                                        <div class="admin-row-title">редактировать запись #${a.id}</div>
+                                        <div class="admin-grid-2">
+                                          <label class="admin-field">
+                                            <span>дата</span>
+                                            <input
+                                              type="date"
+                                              class="admin-input"
+                                              .value=${this.editApptDate}
+                                              @input=${(e) => {
+                                                this.editApptDate = e.target.value;
+                                              }}
+                                            />
+                                          </label>
+                                          <label class="admin-field">
+                                            <span>время</span>
+                                            <input
+                                              type="time"
+                                              class="admin-input"
+                                              .value=${this.editApptTime}
+                                              @input=${(e) => {
+                                                this.editApptTime = e.target.value;
+                                              }}
+                                            />
+                                          </label>
+                                        </div>
+                                        <div class="admin-grid-2">
+                                          <label class="admin-field">
+                                            <span>длительность (мин)</span>
+                                            <input
+                                              type="number"
+                                              min="15"
+                                              max="300"
+                                              step="15"
+                                              class="admin-input"
+                                              .value=${String(this.editApptDuration)}
+                                              @input=${(e) => {
+                                                this.editApptDuration = Number(e.target.value) || 60;
+                                              }}
+                                            />
+                                          </label>
+                                          <label class="admin-field">
+                                            <span>мастер</span>
+                                            <select
+                                              class="admin-input"
+                                              .value=${this.editApptMasterId}
+                                              @change=${(e) => {
+                                                this.editApptMasterId = e.target.value;
+                                              }}
+                                            >
+                                              <option value="">не выбран</option>
+                                              ${this.masters.map(
+                                                (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
+                                              )}
+                                            </select>
+                                          </label>
+                                        </div>
+                                        <label class="admin-field">
+                                          <span>заметка</span>
+                                          <input
+                                            type="text"
+                                            class="admin-input"
+                                            .value=${this.editApptNotes}
+                                            @input=${(e) => {
+                                              this.editApptNotes = e.target.value;
+                                            }}
+                                          />
+                                        </label>
+                                        <div class="admin-row-actions">
+                                          <button type="submit" class="admin-btn-primary">сохранить</button>
+                                          <button
+                                            type="button"
+                                            class="admin-chip"
+                                            @click=${() => {
+                                              this.editingApptId = null;
+                                            }}
+                                          >
+                                            отмена
+                                          </button>
+                                        </div>
+                                      </form>
+                                    `
+                                  : nothing}
+                              `;
+                            })
+                          : html`<div class="admin-empty">на ${this.calendarDate} записей пока нет</div>`}
+                      </div>
+                    </div>
+
+                    <form class="admin-card admin-stack" @submit=${this._handleQuickBook}>
+                      <h2 class="admin-h2">быстрая запись</h2>
+                      <p class="admin-sub">выберите существующего гостя или сразу введите нового</p>
+
+                      <label class="admin-field">
+                        <span>существующий гость</span>
+                        <select
+                          class="admin-input"
+                          .value=${this.qbClientId}
+                          @change=${(e) => {
+                            this.qbClientId = e.target.value;
+                          }}
+                        >
+                          <option value="">новый гость (ввести ниже)</option>
+                          ${this.clients.map(
+                            (c) => html`
+                              <option value=${String(c.id)}>
+                                ${c.fullName || 'без имени'} (${c.phoneFormatted || `#${c.id}`})
+                              </option>
+                            `,
+                          )}
+                        </select>
+                      </label>
+
+                      ${!this.qbClientId
+                        ? html`
+                            <div class="admin-inline-form">
+                              <input
+                                class="admin-input"
+                                type="text"
+                                placeholder="имя гостя"
+                                .value=${this.qbGuestName}
+                                @input=${(e) => {
+                                  this.qbGuestName = e.target.value;
+                                }}
+                              />
+                              <input
+                                class="admin-input"
+                                type="tel"
+                                placeholder="+7 999 000 00 00"
+                                .value=${this.qbGuestPhone}
+                                @input=${(e) => {
+                                  this.qbGuestPhone = e.target.value;
+                                }}
+                              />
+                            </div>
+                          `
+                        : nothing}
+
+                      <div class="admin-inline-form">
+                        <label class="admin-field" style="flex: 1">
+                          <span>дата</span>
+                          <input
+                            type="date"
+                            .value=${this.qbDate}
+                            @input=${(e) => {
+                              this.qbDate = e.target.value;
+                            }}
+                          />
+                        </label>
+                        <label class="admin-field" style="width: 120px">
+                          <span>время</span>
+                          <input
+                            type="time"
+                            .value=${this.qbTime}
+                            @input=${(e) => {
+                              this.qbTime = e.target.value;
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <div class="admin-row-actions">
+                        ${QUICK_SLOTS.map(
+                          (slot) => html`
+                            <button
+                              type="button"
+                              class="admin-chip ${this.qbTime === slot ? 'is-on' : ''}"
+                              @click=${() => {
+                                this.qbTime = slot;
+                              }}
+                            >
+                              ${slot}
+                            </button>
+                          `,
+                        )}
+                      </div>
+
+                      <div class="admin-inline-form">
+                        <label class="admin-field" style="flex: 1">
+                          <span>мастер</span>
+                          <select
+                            class="admin-input"
+                            .value=${this.qbMasterId}
+                            @change=${(e) => {
+                              this.qbMasterId = e.target.value;
+                            }}
+                          >
+                            ${this.masters.map(
+                              (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
+                            )}
+                          </select>
+                        </label>
+                        <label class="admin-field" style="width: 120px">
+                          <span>длительность</span>
+                          <select
+                            class="admin-input"
+                            .value=${String(this.qbDuration)}
+                            @change=${(e) => {
+                              this.qbDuration = Number(e.target.value) || 60;
+                            }}
+                          >
+                            <option value="60">60 мин</option>
+                            <option value="90">90 мин</option>
+                            <option value="120">120 мин</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <label class="admin-field">
+                        <span>процедура</span>
+                        <input
+                          type="text"
+                          placeholder="тайга и тёплые камни"
+                          .value=${this.qbServiceName}
+                          @input=${(e) => {
+                            this.qbServiceName = e.target.value;
+                          }}
+                        />
+                      </label>
+
+                      <label class="admin-field">
+                        <span>заметка массажисту (шифруется)</span>
+                        <input
+                          type="text"
+                          placeholder="например: тишина, бережно в шее"
+                          .value=${this.qbNotes}
+                          @input=${(e) => {
+                            this.qbNotes = e.target.value;
+                          }}
+                        />
+                      </label>
+
+                      <button type="submit" class="btn-primary home-cta-btn">записать гостя</button>
+                    </form>
+                  </div>
+                `;
+              })()
+            : nothing}
+
+          ${this.activeTab === 'clients'
+            ? html`
+                <div class="admin-card">
+                  <h2 class="admin-h2">клиенты и история посещений</h2>
+                  <p class="admin-sub">поиск по имени или номеру телефона, без раздела «здоровье» и аватарок</p>
+                  <form class="admin-inline-form" @submit=${this._searchClients}>
+                    <input
+                      class="admin-input"
+                      type="search"
+                      placeholder="поиск: имя или +7..."
+                      .value=${this.searchQuery}
+                      @input=${(e) => {
+                        this.searchQuery = e.target.value;
+                      }}
+                    />
+                    <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">найти</button>
+                  </form>
+
+                  <form class="admin-inline-form" @submit=${this._handleCreateClient}>
+                    <input
+                      class="admin-input"
+                      type="text"
+                      placeholder="добавить гостя: имя"
+                      .value=${this.newClientName}
+                      @input=${(e) => {
+                        this.newClientName = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input"
+                      type="tel"
+                      placeholder="+7 999 000 00 00"
+                      .value=${this.newClientPhone}
+                      @input=${(e) => {
+                        this.newClientPhone = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="text"
+                      placeholder="дд.мм"
+                      .value=${this.newClientBirth}
+                      @input=${(e) => {
+                        this.newClientBirth = e.target.value;
+                      }}
+                    />
+                    <button type="submit" class="btn-secondary home-cta-btn admin-btn-sm">+ добавить</button>
+                  </form>
+
+                  <div class="admin-list">
+                    ${this.clients.length
+                      ? this.clients.map(
+                          (c) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${c.fullName || 'без имени'}</div>
+                                <div class="admin-row-meta">
+                                  ${c.phoneFormatted || 'телефон не указан'}, визитов: ${c.visitsCount || 0}
+                                </div>
+                              </div>
+                              <div class="admin-row-meta">
+                                ${c.birthDate ? `др ${c.birthDate}` : ''}
+                                ${c.metadata?.heightCm ? `, ${c.metadata.heightCm} см` : ''}
+                                ${c.metadata?.weightKg ? `, ${c.metadata.weightKg} кг` : ''}
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">пока нет клиентов по этому запросу</div>`}
+                  </div>
+                </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">оценки визитов</h2>
+                    <p class="admin-sub">обратная связь с экрана «как вам визит?»</p>
+                    <div class="admin-list">
+                      ${this.ratings.length
+                        ? this.ratings.map(
+                            (r) => html`
+                              <div class="admin-list-row">
+                                <div class="admin-row-title">оценка ${r.score}%</div>
+                                <div class="admin-row-meta">клиент #${r.clientId || 'гость'}</div>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">оценок пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">приватность 152-фз</h2>
+                    <p class="admin-sub">экспорт, отзыв согласия или анонимизация данных по номеру телефона</p>
+                    <input
+                      class="admin-input"
+                      type="tel"
+                      placeholder="+7 (999) 000-00-00"
+                      .value=${this.privacyPhone}
+                      @input=${(e) => {
+                        this.privacyPhone = e.target.value;
+                      }}
+                    />
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._handlePrivacyAction('export')}>
+                        экспорт json
+                      </button>
+                      <button
+                        type="button"
+                        class="admin-chip"
+                        @click=${() => this._handlePrivacyAction('revoke-consent')}
+                      >
+                        отозвать согласие
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._handlePrivacyAction('delete')}>
+                        удалить пдн
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'rider'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">конструктор райдера гостя</h2>
+                    <p class="admin-sub">
+                      добавляйте вопросы, меняйте порядок и сохраняйте — изменения сразу появятся у клиентов
+                    </p>
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
+                        + ползунок
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('multi')}>
+                        + выбор плашек
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('cards')}>
+                        + 2 карточки
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('text')}>
+                        + свободный текст
+                      </button>
+                    </div>
+
+                    <div class="admin-list">
+                      ${(this.settings.riderTemplate || []).map(
+                        (step, idx, arr) => html`
+                          <div class="admin-list-row" style="align-items: flex-start">
+                            <div class="admin-stack" style="flex: 1; min-width: 200px">
+                              <div class="admin-row-meta">
+                                шаг ${idx + 1}:
+                                ${step.type === 'text'
+                                  ? 'свободный текст'
+                                  : step.type === 'slider'
+                                    ? 'ползунок'
+                                    : step.type === 'cards'
+                                      ? '2 карточки'
+                                      : 'выбор плашек'}
+                              </div>
+                              <input
+                                class="admin-input"
+                                type="text"
+                                placeholder="вопрос"
+                                .value=${step.title || ''}
+                                @input=${(e) => this._updateRiderStep(idx, 'title', e.target.value)}
+                              />
+                              ${step.type === 'text'
+                                ? html`
+                                    <input
+                                      class="admin-input"
+                                      type="text"
+                                      placeholder="подсказка в поле ввода"
+                                      .value=${step.placeholder || ''}
+                                      @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
+                                    />
+                                  `
+                                : step.type === 'multi'
+                                  ? html`
+                                      <input
+                                        class="admin-input"
+                                        type="text"
+                                        placeholder="варианты через запятую"
+                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                      />
+                                    `
+                                  : step.type === 'slider'
+                                    ? html`
+                                        <div class="admin-inline-form">
+                                          <input
+                                            class="admin-input"
+                                            type="text"
+                                            placeholder="левая подпись"
+                                            .value=${step.leftLabel || ''}
+                                            @input=${(e) => this._updateRiderStep(idx, 'leftLabel', e.target.value)}
+                                          />
+                                          <input
+                                            class="admin-input"
+                                            type="text"
+                                            placeholder="правая подпись"
+                                            .value=${step.rightLabel || ''}
+                                            @input=${(e) => this._updateRiderStep(idx, 'rightLabel', e.target.value)}
+                                          />
+                                        </div>
+                                        <input
+                                          class="admin-input"
+                                          type="text"
+                                          placeholder="значения ползунка через запятую"
+                                          .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                          @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                        />
+                                      `
+                                    : step.type === 'cards'
+                                      ? html`
+                                          ${(step.options || []).map(
+                                            (opt, oi) => html`
+                                              <div class="admin-inline-form">
+                                                <input
+                                                  class="admin-input"
+                                                  type="text"
+                                                  placeholder="заголовок карточки"
+                                                  .value=${opt.title || ''}
+                                                  @input=${(e) =>
+                                                    this._updateRiderCardOption(idx, oi, 'title', e.target.value)}
+                                                />
+                                                <input
+                                                  class="admin-input"
+                                                  type="text"
+                                                  placeholder="подпись"
+                                                  .value=${opt.subtitle || ''}
+                                                  @input=${(e) =>
+                                                    this._updateRiderCardOption(idx, oi, 'subtitle', e.target.value)}
+                                                />
+                                              </div>
+                                            `,
+                                          )}
+                                        `
+                                      : nothing}
+                            </div>
+                            <div class="admin-row-actions">
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                ?disabled=${idx === 0}
+                                @click=${() => this._moveRiderStep(idx, -1)}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                ?disabled=${idx === arr.length - 1}
+                                @click=${() => this._moveRiderStep(idx, 1)}
+                              >
+                                ↓
+                              </button>
+                              <button type="button" class="admin-chip" @click=${() => this._removeRiderStep(idx)}>
+                                удалить
+                              </button>
+                            </div>
+                          </div>
+                        `,
+                      )}
+                    </div>
+
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить шаблон райдера</button>
+                  </form>
+
+                  <div class="admin-card admin-preview-col">
+                    <h2 class="admin-h2">живой предпросмотр у гостя</h2>
+                    <p class="admin-sub">можно кликать шаги «далее» и «назад» прямо здесь</p>
+                    <div class="admin-rider-phone">
+                      <istina-rider-flow
+                        .steps=${this.settings.riderTemplate?.length ? this.settings.riderTemplate : undefined}
+                        @istina:rider-saved=${() => this._notify('предпросмотр райдера пройден до конца')}
+                        @istina:rider-close=${() => {}}
+                      ></istina-rider-flow>
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'hints'
+            ? html`
+                <div class="admin-card">
+                  <h2 class="admin-h2">намёки на подарки</h2>
+                  <p class="admin-sub">кто и на какую процедуру попросил деликатно намекнуть близкому</p>
+                  <div class="admin-list">
+                    ${this.hints.length
+                      ? this.hints.map(
+                          (h) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${h.serviceTitle}</div>
+                                <div class="admin-row-meta">
+                                  получатель: ${h.recipientName || 'не указано'}, ${h.recipientPhone}
+                                </div>
+                              </div>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip ${h.status === 'contacted' ? 'is-on' : ''}"
+                                  @click=${() => this._setHintStatus(h.id, 'contacted')}
+                                >
+                                  связались
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip ${h.status === 'completed' ? 'is-on' : ''}"
+                                  @click=${() => this._setHintStatus(h.id, 'completed')}
+                                >
+                                  выполнено
+                                </button>
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">входящих намёков пока нет</div>`}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'loyalty'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card" @submit=${this._handleRedeemCode}>
+                    <h2 class="admin-h2">списать баллы по коду</h2>
+                    <p class="admin-sub">введите 6-значный код гостя, процедура подтянется автоматически</p>
+                    <label class="admin-field">
+                      <span>код гостя</span>
+                      <input
+                        type="text"
+                        placeholder="123 456"
+                        .value=${this.redeemCode}
+                        @input=${(e) => {
+                          this.redeemCode = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>списать баллов (до 10% от услуги)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        .value=${String(this.redeemPoints)}
+                        @input=${(e) => {
+                          this.redeemPoints = Number(e.target.value) || 0;
+                        }}
+                      />
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">подтвердить списание</button>
+                  </form>
+
+                  <form class="admin-card" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">названия уровней лояльности</h2>
+                    <p class="admin-sub">изменяются прямо здесь и сразу обновляются у гостей</p>
+                    ${(this.settings.loyaltyTiers || []).map(
+                      (tier, idx) => html`
+                        <div class="admin-tier-edit">
+                          <input
+                            type="text"
+                            .value=${tier.name}
+                            @input=${(e) => this._updateTierField(idx, 'name', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            class="admin-input-narrow"
+                            .value=${String(tier.percent)}
+                            @input=${(e) => this._updateTierField(idx, 'percent', e.target.value)}
+                          />
+                          <span class="admin-row-meta">%</span>
+                        </div>
+                      `,
+                    )}
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить уровни</button>
+                  </form>
+                </div>
+
+                <div class="admin-card admin-stack" style="margin-top: 16px">
+                  <h2 class="admin-h2">балансы и ручная корректировка</h2>
+                  <p class="admin-sub">быстрое начисление или списание баллов и учёт визита по аккаунту</p>
+                  <div class="admin-list">
+                    ${this.loyaltyAccounts.length
+                      ? this.loyaltyAccounts.map(
+                          (acc) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">карта ${acc.cardNumber}</div>
+                                <div class="admin-row-meta">
+                                  клиент #${acc.clientId}, ${acc.points} баллов, визитов: ${acc.visitsCount || 0}
+                                </div>
+                              </div>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, 100, 0)}
+                                >
+                                  +100 б
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, -100, 0)}
+                                >
+                                  -100 б
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, 0, 1)}
+                                >
+                                  +1 визит
+                                </button>
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">карт лояльности пока нет</div>`}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'passes'
+            ? html`
+                ${this.lastClaimUrl
+                  ? html`
+                      <div class="admin-card admin-claim-banner">
+                        <div class="admin-row-title">одноразовая ссылка выдачи</div>
+                        <div class="admin-row-meta">${this.lastClaimUrl}</div>
+                      </div>
+                    `
+                  : nothing}
+
+                <div class="admin-grid-2">
+                  <div class="admin-card">
+                    <h2 class="admin-h2">абонементы (быстрое списание)</h2>
+                    <form class="admin-inline-form" @submit=${this._handleCreateSub}>
+                      <input
+                        class="admin-input"
+                        type="text"
+                        .value=${this.newSubTitle}
+                        @input=${(e) => {
+                          this.newSubTitle = e.target.value;
+                        }}
+                      />
+                      <input
+                        class="admin-input admin-input-narrow"
+                        type="number"
+                        min="1"
+                        max="30"
+                        .value=${String(this.newSubTotal)}
+                        @input=${(e) => {
+                          this.newSubTotal = Number(e.target.value) || 5;
+                        }}
+                      />
+                      <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">выпустить</button>
+                    </form>
+                    <div class="admin-list">
+                      ${this.subscriptions.length
+                        ? this.subscriptions.map(
+                            (s) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${s.title}</div>
+                                  <div class="admin-row-meta">
+                                    использовано ${s.usedVisits} из ${s.totalVisits}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  class="btn-primary home-cta-btn admin-btn-sm"
+                                  ?disabled=${s.usedVisits >= s.totalVisits}
+                                  @click=${() => this._handleConsumeSub(s.id)}
+                                >
+                                  списать 1 визит
+                                </button>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">абонементов пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card">
+                    <h2 class="admin-h2">сертификаты (депозит / услуга)</h2>
+                    <form class="admin-stack" @submit=${this._handleCreateCert}>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.newCertKind === 'deposit' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.newCertKind = 'deposit';
+                          }}
+                        >
+                          депозит
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.newCertKind === 'service' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.newCertKind = 'service';
+                          }}
+                        >
+                          на услугу
+                        </button>
+                      </div>
+                      ${this.newCertKind === 'deposit'
+                        ? html`
+                            <label class="admin-field">
+                              <span>номинал (₽)</span>
+                              <input
+                                type="number"
+                                min="500"
+                                step="500"
+                                .value=${String(this.newCertAmount)}
+                                @input=${(e) => {
+                                  this.newCertAmount = Number(e.target.value) || 0;
+                                }}
+                              />
+                            </label>
+                          `
+                        : html`
+                            <label class="admin-field">
+                              <span>название услуги</span>
+                              <input
+                                type="text"
+                                .value=${this.newCertService}
+                                @input=${(e) => {
+                                  this.newCertService = e.target.value;
+                                }}
+                              />
+                            </label>
+                          `}
+                      <button type="submit" class="btn-primary home-cta-btn">выпустить и получить ссылку</button>
+                    </form>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'masters'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card" @submit=${this._handleSaveMaster}>
+                    <h2 class="admin-h2">мастера и видеовизитки</h2>
+                    <div class="admin-row-actions">
+                      ${this.masters.map(
+                        (m) => html`
+                          <button
+                            type="button"
+                            class="admin-chip ${this.editMasterId === m.id ? 'is-on' : ''}"
+                            @click=${() => this._selectMaster(m)}
+                          >
+                            ${m.name}
+                          </button>
+                        `,
+                      )}
+                      <button
+                        type="button"
+                        class="admin-chip"
+                        @click=${() => {
+                          this.editMasterId = 0;
+                          this.editMasterName = '';
+                          this.editMasterExp = 5;
+                          this.editMasterBio = '';
+                          this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+                        }}
+                      >
+                        + новый мастер
+                      </button>
+                    </div>
+
+                    <label class="admin-field">
+                      <span>имя мастера</span>
+                      <input
+                        type="text"
+                        required
+                        .value=${this.editMasterName}
+                        @input=${(e) => {
+                          this.editMasterName = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>опыт (лет)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="60"
+                        .value=${String(this.editMasterExp)}
+                        @input=${(e) => {
+                          this.editMasterExp = Number(e.target.value) || 0;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>описание</span>
+                      <input
+                        type="text"
+                        .value=${this.editMasterBio}
+                        @input=${(e) => {
+                          this.editMasterBio = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>загрузить видеовизитку (mp4 / webm / mov, до 25 мб)</span>
+                      <input type="file" accept="video/mp4,video/webm,video/quicktime" @change=${this._onMasterVideoFile} />
+                    </label>
+                    <div class="admin-row-actions">
+                      <button type="submit" class="btn-primary home-cta-btn">сохранить мастера</button>
+                      ${this.editMasterVideoUrl
+                        ? html`
+                            <button
+                              type="button"
+                              class="btn-secondary home-cta-btn"
+                              @click=${() => {
+                                this.editMasterVideoUrl = '';
+                                this._notify('видео убрано — нажмите «сохранить мастера»');
+                              }}
+                            >
+                              убрать видео
+                            </button>
+                          `
+                        : nothing}
+                    </div>
+                  </form>
+
+                  <div class="admin-card admin-preview-col">
+                    <div class="admin-sub">предпросмотр у клиента (как в 44:1382)</div>
+                    ${this.editMasterVideoUrl
+                      ? html`
+                          <div class="master-spotlight-card admin-master-preview">
+                            <video
+                              class="master-spotlight-video"
+                              src=${this.editMasterVideoUrl}
+                              autoplay
+                              loop
+                              muted
+                              playsinline
+                            ></video>
+                            <div class="master-spotlight-veil"></div>
+                            <span class="master-spotlight-close">закрыть</span>
+                            <div class="master-spotlight-info">
+                              <div class="master-spotlight-name">${this.editMasterName || 'имя мастера'}</div>
+                              <div class="master-spotlight-exp">${this.editMasterExp} лет опыта</div>
+                            </div>
+                          </div>
+                        `
+                      : html`
+                          <div class="admin-empty">
+                            видео не загружено — кнопка «познакомиться с мастером» у клиента скрыта
+                          </div>
+                        `}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'settings'
+            ? html`
+                <div class="admin-grid-2">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">описание сайта и предпросмотр (SEO / Telegram)</h2>
+                    <p class="admin-sub">текст из существующей Истины, можно менять прямо здесь</p>
+                    <label class="admin-field">
+                      <span>заголовок сайта (${(this.settings.siteTitle || '').length}/120)</span>
+                      <input
+                        type="text"
+                        maxlength="120"
+                        .value=${this.settings.siteTitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, siteTitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>описание сайта (${(this.settings.siteDescription || '').length}/320)</span>
+                      <textarea
+                        rows="4"
+                        maxlength="320"
+                        .value=${this.settings.siteDescription || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, siteDescription: e.target.value };
+                        }}
+                      ></textarea>
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить описание</button>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">предпросмотр ссылки</h2>
+                    <p class="admin-sub">так сайт выглядит в поиске и при отправке в Telegram</p>
+                    <div class="admin-push-preview">
+                      <div class="admin-push-preview-head">
+                        <span class="admin-push-preview-app">istina.nevarliki.ru</span>
+                        <span class="admin-push-preview-time">https</span>
+                      </div>
+                      <div class="admin-push-preview-title">
+                        ${this.settings.siteTitle || 'Истина — студия спа и массажа'}
+                      </div>
+                      <div class="admin-push-preview-body">
+                        ${this.settings.siteDescription || 'Описание студии'}
+                      </div>
+                    </div>
+
+                    <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px; margin-top: 4px" class="admin-stack">
+                      <h3 class="admin-h2" style="font-size: 15px">иконка сайта (favicon / iOS)</h3>
+                      <p class="admin-sub">
+                        рекомендуемые размеры: квадрат 512×512 PNG для экрана домой iOS/PWA, 180×180 Apple Touch Icon, 32×32 PNG или SVG для вкладки браузера (до 2 МБ)
+                      </p>
+                      <div class="admin-row-actions" style="align-items: center; gap: 12px">
+                        ${this.settings.siteIconUrl
+                          ? html`
+                              <img
+                                src=${this.settings.siteIconUrl}
+                                alt="иконка сайта"
+                                style="width: 48px; height: 48px; border-radius: 12px; object-fit: cover; border: 1px solid rgba(81,51,46,0.14)"
+                              />
+                              <img
+                                src=${this.settings.siteIconUrl}
+                                alt="favicon 16px"
+                                style="width: 18px; height: 18px; border-radius: 4px; object-fit: cover"
+                              />
+                            `
+                          : html`<span class="admin-sub">иконка не загружена</span>`}
+                        <label class="admin-chip" style="cursor: pointer">
+                          загрузить иконку
+                          <input
+                            type="file"
+                            accept="image/png,image/svg+xml,image/webp,image/x-icon"
+                            style="display: none"
+                            @change=${this._handleIconUpload}
+                          />
+                        </label>
+                        ${this.settings.siteIconUrl
+                          ? html`
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                @click=${async () => {
+                                  this.settings = { ...this.settings, siteIconUrl: '' };
+                                  await this._api('/api/istina/settings', {
+                                    method: 'PATCH',
+                                    body: { siteIconUrl: '' },
+                                  });
+                                  this._notify('иконка сайта убрана');
+                                }}
+                              >
+                                убрать
+                              </button>
+                            `
+                          : nothing}
+                      </div>
+                    </div>
+
+                    <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px" class="admin-stack">
+                      <h3 class="admin-h2" style="font-size: 15px">push-уведомления админу о намёках</h3>
+                      <p class="admin-sub">
+                        подписанных устройств админа: ${this.pushStatus?.adminSubscribersCount || 0} (намёки приходят только вам, клиенты их не видят)
+                      </p>
+                      <button type="button" class="admin-chip" @click=${this._handleSubscribeAdminPush}>
+                        включить push о новых намёках на этом устройстве
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <form class="admin-card" style="margin-top: 16px" @submit=${this._handleSaveSettings}>
+                  <h2 class="admin-h2">настройки студии и кнопки «записаться»</h2>
+                  <p class="admin-sub">все изменения сразу применяются в клиентском приложении</p>
+                  <label class="admin-field">
+                    <span>ссылка «записаться» (DIKIDI URL)</span>
+                    <input
+                      type="url"
+                      required
+                      .value=${this.settings.bookingUrl || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, bookingUrl: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>адрес студии</span>
+                    <input
+                      type="text"
+                      required
+                      .value=${this.settings.address || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, address: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>ориентир входа (в деталях)</span>
+                    <input
+                      type="text"
+                      .value=${this.settings.addressHint || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, addressHint: e.target.value };
+                      }}
+                    />
+                  </label>
+                  <label class="admin-field">
+                    <span>текст в деталях визита</span>
+                    <input
+                      type="text"
+                      .value=${this.settings.detailsNote || ''}
+                      @input=${(e) => {
+                        this.settings = { ...this.settings, detailsNote: e.target.value };
+                      }}
+                    />
+                  </label>
+
+                  <div class="admin-stack">
+                    <h2 class="admin-h2">конструктор шаблона райдера</h2>
+                    <p class="admin-sub">добавляйте шаги: ползунок, выбор плашек или свободный текстовый ввод</p>
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('text')}>
+                        + свободный текст
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('multi')}>
+                        + выбор плашек
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
+                        + ползунок
+                      </button>
+                    </div>
+                    <div class="admin-list">
+                      ${(this.settings.riderTemplate || []).map(
+                        (step, idx) => html`
+                          <div class="admin-list-row">
+                            <div class="admin-stack" style="flex: 1">
+                              <div class="admin-row-meta">
+                                тип: ${step.type === 'text' ? 'свободный текст' : step.type === 'slider' ? 'ползунок' : step.type === 'cards' ? 'карточки' : 'плашки'}
+                              </div>
+                              <input
+                                class="admin-input"
+                                type="text"
+                                .value=${step.title || ''}
+                                @input=${(e) => this._updateRiderStep(idx, 'title', e.target.value)}
+                              />
+                              ${step.type === 'text'
+                                ? html`
+                                    <input
+                                      class="admin-input"
+                                      type="text"
+                                      placeholder="подсказка в поле ввода"
+                                      .value=${step.placeholder || ''}
+                                      @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
+                                    />
+                                  `
+                                : step.type === 'multi'
+                                  ? html`
+                                      <input
+                                        class="admin-input"
+                                        type="text"
+                                        placeholder="варианты через запятую"
+                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
+                                      />
+                                    `
+                                  : nothing}
+                            </div>
+                            <button type="button" class="admin-chip" @click=${() => this._removeRiderStep(idx)}>
+                              удалить
+                            </button>
+                          </div>
+                        `,
+                      )}
+                    </div>
+                  </div>
+
+                  <button type="submit" class="btn-primary home-cta-btn">сохранить настройки</button>
+                </form>
+
+                <div class="admin-card admin-stack" style="margin-top: 16px">
+                  <h2 class="admin-h2">базовый справочник услуг</h2>
+                  <p class="admin-sub">заготовка под физические spa-программы и сертификаты</p>
+                  <form class="admin-inline-form" @submit=${this._handleCreateService}>
+                    <input
+                      class="admin-input"
+                      type="text"
+                      placeholder="название услуги"
+                      .value=${this.newServiceName}
+                      @input=${(e) => {
+                        this.newServiceName = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="number"
+                      min="15"
+                      .value=${String(this.newServiceMinutes)}
+                      @input=${(e) => {
+                        this.newServiceMinutes = Number(e.target.value) || 60;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="number"
+                      min="0"
+                      .value=${String(this.newServicePrice)}
+                      @input=${(e) => {
+                        this.newServicePrice = Number(e.target.value) || 0;
+                      }}
+                    />
+                    <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">добавить</button>
+                  </form>
+                  <div class="admin-list">
+                    ${this.services.length
+                      ? this.services.map(
+                          (s) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${s.name}</div>
+                                <div class="admin-row-meta">${s.durationMinutes} мин, ${s.priceRub} ₽</div>
+                              </div>
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                @click=${() => this._handleDeleteService(s.id)}
+                              >
+                                удалить
+                              </button>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">услуг пока не добавлено</div>`}
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'push'
+            ? html`
+                <div class="admin-grid">
+                  <form class="admin-card admin-stack" @submit=${(e) => this._handleSendPush(e, false)}>
+                    <h2 class="admin-h2">быстрая отправка push</h2>
+                    <p class="admin-sub">
+                      подписчиков: ${this.pushStatus?.subscribersCount ?? 0},
+                      vapid: ${this.pushStatus?.configured ? 'настроен' : 'временный dev-ключ'}
+                    </p>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">готовые шаблоны в 1 клик</span>
+                      <div class="admin-row-actions">
+                        ${PUSH_PRESETS.map(
+                          (p) => html`
+                            <button
+                              type="button"
+                              class="admin-chip"
+                              @click=${() => this._applyPushPreset(p)}
+                            >
+                              ${p.label}
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    </div>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">кому отправить</span>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushTargetMode === 'all' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushTargetMode = 'all';
+                          }}
+                        >
+                          всем подписчикам
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushTargetMode === 'selected' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushTargetMode = 'selected';
+                          }}
+                        >
+                          выбранным гостям
+                        </button>
+                      </div>
+                      ${this.pushTargetMode === 'selected'
+                        ? html`
+                            <div class="admin-row-actions">
+                              ${this.clients.length
+                                ? this.clients.map((c) => {
+                                    const active = (this.pushTargetClientIds || []).includes(c.id);
+                                    return html`
+                                      <button
+                                        type="button"
+                                        class="admin-chip ${active ? 'is-on' : ''}"
+                                        @click=${() => this._togglePushClient(c.id)}
+                                      >
+                                        ${c.fullName || `клиент #${c.id}`}
+                                      </button>
+                                    `;
+                                  })
+                                : html`<span class="admin-row-meta">список клиентов пуст</span>`}
+                            </div>
+                          `
+                        : nothing}
+                    </div>
+
+                    <label class="admin-field">
+                      <span>заголовок (${(this.pushTitle || '').length}/80)</span>
+                      <input
+                        type="text"
+                        maxlength="80"
+                        .value=${this.pushTitle}
+                        @input=${(e) => {
+                          this.pushTitle = e.target.value;
+                        }}
+                        required
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>текст уведомления (${(this.pushBody || '').length}/220)</span>
+                      <textarea
+                        rows="3"
+                        maxlength="220"
+                        .value=${this.pushBody}
+                        @input=${(e) => {
+                          this.pushBody = e.target.value;
+                        }}
+                        required
+                      ></textarea>
+                    </label>
+
+                    <div class="admin-stack" style="gap: 6px">
+                      <span class="admin-row-meta">экран при нажатии</span>
+                      <div class="admin-row-actions">
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushUrl === '/' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushUrl = '/';
+                          }}
+                        >
+                          главная
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip ${this.pushUrl === '/?stage=home' ? 'is-on' : ''}"
+                          @click=${() => {
+                            this.pushUrl = '/?stage=home';
+                          }}
+                        >
+                          личный кабинет
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="admin-row-actions">
+                      <button type="submit" class="btn-primary home-cta-btn">отправить пуш</button>
+                      <button
+                        type="button"
+                        class="btn-secondary home-cta-btn"
+                        @click=${(e) => this._handleSendPush(e, true)}
+                      >
+                        тест без отправки
+                      </button>
+                    </div>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">предпросмотр и история</h2>
+                    <div class="admin-push-preview">
+                      <div class="admin-push-preview-head">
+                        <span class="admin-push-preview-app">истина</span>
+                        <span class="admin-push-preview-time">сейчас</span>
+                      </div>
+                      <div class="admin-push-preview-title">${this.pushTitle || 'заголовок'}</div>
+                      <div class="admin-push-preview-body">${this.pushBody || 'текст уведомления'}</div>
+                    </div>
+                    <div class="admin-list">
+                      ${this.pushCampaigns.length === 0
+                        ? html`<div class="admin-empty">рассылок пока не было</div>`
+                        : this.pushCampaigns.map(
+                            (c) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${c.title}</div>
+                                  <div class="admin-row-meta">${c.body}</div>
+                                  <div class="admin-row-meta">
+                                    ${c.dryRun ? 'тест' : `отправлено ${c.sent}/${c.targeted}`},
+                                    ошибок ${c.failed}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => {
+                                    this.pushTitle = c.title;
+                                    this.pushBody = c.body;
+                                    this.pushUrl = c.url || '/';
+                                    this._notify('рассылка загружена в конструктор');
+                                  }}
+                                >
+                                  повторить
+                                </button>
+                              </div>
+                            `,
+                          )}
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'backups'
+            ? html`
+                <div class="admin-grid">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">зашифрованные vk-бэкапы</h2>
+                    <p class="admin-sub">
+                      архив сжимается gzip и шифруется AES-256-GCM мастер-ключом. Без ключа файл в VK прочитать невозможно.
+                    </p>
+                    <div class="admin-row-meta">
+                      статус VK:
+                      ${this.backupStatus?.vkConfigured
+                        ? `подключён (чат ${this.backupStatus.peerIdMasked})`
+                        : 'не задан ISTINA_VK_BACKUP_TOKEN / ISTINA_VK_BACKUP_PEER_ID в .env'}
+                    </div>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="btn-primary home-cta-btn"
+                        ?disabled=${this.backupBusy}
+                        @click=${this._handleVkBackup}
+                      >
+                        отправить бэкап в vk
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-secondary home-cta-btn"
+                        ?disabled=${this.backupBusy}
+                        @click=${this._handleDownloadBackup}
+                      >
+                        скачать зашифрованный архив
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">журнал бэкапов</h2>
+                    <div class="admin-list">
+                      ${this.backupRuns.length === 0
+                        ? html`<div class="admin-empty">бэкапов пока не запускалось</div>`
+                        : this.backupRuns.map(
+                            (run) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">
+                                    ${run.target === 'vk' ? 'vk' : 'файл'} (${run.status})
+                                  </div>
+                                  <div class="admin-row-meta">${run.filename}</div>
+                                  <div class="admin-row-meta">
+                                    ${(run.bytes / 1024).toFixed(1)} КБ, sha256 ${String(run.sha256 || '').slice(0, 12)}
+                                  </div>
+                                  ${run.error ? html`<div class="admin-row-meta">${run.error}</div>` : nothing}
+                                </div>
+                              </div>
+                            `,
+                          )}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">журнал аудита</h2>
+                    <p class="admin-sub">последние защищённые действия в админке</p>
+                    <div class="admin-list">
+                      ${this.auditLogs.length
+                        ? this.auditLogs.slice(0, 15).map(
+                            (log) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${log.action}</div>
+                                  <div class="admin-row-meta">${log.actorEmail}, статус: ${log.status}</div>
+                                </div>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">записей аудита пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">passkeys администратора</h2>
+                    <p class="admin-sub">привязанные ключи входа без пароля</p>
+                    <div class="admin-list">
+                      ${this.passkeys.length
+                        ? this.passkeys.map(
+                            (pk) => html`
+                              <div class="admin-list-row">
+                                <div class="admin-row-title">ключ #${pk.id}</div>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleDeletePasskey(pk.id)}
+                                >
+                                  удалить
+                                </button>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">passkeys пока не привязаны</div>`}
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+            </main>
+          </div>
+        </section>
+
+        ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
+      </div>
+    `;
+  }
+}
+
+customElements.define('istina-admin', IstinaAdmin);

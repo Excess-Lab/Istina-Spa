@@ -33,4 +33,5 @@ export {
   generateTotpCode,
   generateTotpSecret,
 } from './totp.mjs';
+export { expandKuznyechikKey, kuznyechikCtr, kuznyechikEncryptBlock } from './kuznyechik.mjs';
 export { signToken, verifyToken } from './tokens.mjs';

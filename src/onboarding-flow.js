@@ -20,8 +20,9 @@ import {
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
 import './home-screen.js';
+import './aura-wave-fx.js';
 
-const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'home'];
+const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'returning', 'home'];
 
 const LOGO_GLYPHS = Object.freeze([
   {
@@ -61,6 +62,17 @@ export class IstinaApp extends LitElement {
     metricTick: { type: Boolean },
     authLoading: { type: Boolean },
     authError: { type: String },
+    topNotice: { type: String },
+    topNoticeKey: { type: Number },
+    notifications: { type: Array },
+    notifBannerVisible: { type: Boolean },
+    notifBannerLeaving: { type: Boolean },
+    notifCountSwap: { type: Number },
+    notifDrawerOpen: { type: Boolean },
+    notifDrawerClosing: { type: Boolean },
+    waveActive: { type: Boolean },
+    waveDirection: { type: String },
+    homeMorphActive: { type: Boolean },
   };
 
   constructor() {
@@ -78,6 +90,37 @@ export class IstinaApp extends LitElement {
     this.metricTick = false;
     this.authLoading = false;
     this.authError = '';
+    this.topNotice = '';
+    this.topNoticeKey = 0;
+    this.notifications = [];
+    this.notifBannerVisible = false;
+    this.notifBannerLeaving = false;
+    this.notifCountSwap = 0;
+    this.notifDrawerOpen = false;
+    this.notifDrawerClosing = false;
+    this.waveActive = false;
+    this.waveDirection = 'down';
+    this.homeMorphActive = false;
+    this._homeMorphTimer = null;
+    this._notificationsLoaded = false;
+    this._bannerLeaveTimer = null;
+    this._metricsSaveTimer = null;
+    this._authenticatedClient = null;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('istina_body_metrics') || 'null');
+      if (saved && Number.isFinite(Number(saved.heightCm))) {
+        this.heightCm = clampHeight(saved.heightCm);
+      }
+      if (saved && Number.isFinite(Number(saved.weightKg))) {
+        this.weightKg = clampWeight(saved.weightKg);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    this._noticeTimer = null;
+    this._bannerHideTimer = null;
+    this._waveTimer = null;
+    this._notifCloseTimer = null;
     this._idleTimer = null;
     this._stageTimer = null;
     this._holdTimer = null;
@@ -87,6 +130,209 @@ export class IstinaApp extends LitElement {
     this._isLocalhost =
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  }
+
+  _getUnreadNotifications() {
+    return (this.notifications || []).filter((n) => !n.isRead);
+  }
+
+  _triggerAuraWave(direction = 'down') {
+    clearTimeout(this._waveTimer);
+    this.waveActive = false;
+    this.waveDirection = direction;
+    this.topNoticeKey += 1;
+    requestAnimationFrame(() => {
+      this.waveActive = true;
+    });
+    this._waveTimer = setTimeout(() => {
+      this.waveActive = false;
+    }, 2800);
+  }
+
+  _hasSeenNotifWave() {
+    try {
+      return window.localStorage.getItem('istina_notif_wave_shown') === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  _setSeenNotifWave(seen) {
+    try {
+      if (seen) window.localStorage.setItem('istina_notif_wave_shown', '1');
+      else window.localStorage.removeItem('istina_notif_wave_shown');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async _loadNotificationsFromDb() {
+    if (this._notificationsLoaded) return;
+    this._notificationsLoaded = true;
+    try {
+      const resp = await fetch('/api/client/notifications', { credentials: 'include' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.notifications)) {
+        this.notifications = data.notifications;
+        if (data.unreadCount > 0) {
+          this._showNotifBannerTemporarily();
+          // Волну показываем только один раз при первом получении; при обновлении страницы — уже без волны
+          if (!this._hasSeenNotifWave()) {
+            this._setSeenNotifWave(true);
+            this._triggerAuraWave('down');
+          }
+        } else {
+          this._setSeenNotifWave(false);
+        }
+      }
+    } catch {
+      // Сервер недоступен — остаёмся в локальном режиме
+    }
+  }
+
+  _showNotifBannerTemporarily() {
+    clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
+    this.notifBannerLeaving = false;
+    this.notifBannerVisible = true;
+    // Показываем текст «у вас N уведомлений» 12 секунд, затем мягко через блюр возвращаем логотип ИСТИНА
+    this._bannerHideTimer = setTimeout(() => {
+      this.notifBannerLeaving = true;
+      this._bannerLeaveTimer = setTimeout(() => {
+        this.notifBannerVisible = false;
+        this.notifBannerLeaving = false;
+      }, 420);
+    }, 12000);
+  }
+
+  _openNotifDrawer() {
+    if (!this._getUnreadNotifications().length) return;
+    this.notifDrawerClosing = false;
+    this.notifDrawerOpen = true;
+  }
+
+  _handleQuickToast(event) {
+    const text = String(event?.detail?.text || '').trim();
+    if (!text) return;
+    clearTimeout(this._noticeTimer);
+    this.topNotice = text;
+    this._noticeTimer = setTimeout(() => {
+      this.topNotice = '';
+    }, 2200);
+  }
+
+  _handleMetricsUpdate(event) {
+    const nextH = clampHeight(event?.detail?.heightCm ?? this.heightCm);
+    const nextW = clampWeight(event?.detail?.weightKg ?? this.weightKg);
+    this.heightCm = nextH;
+    this.weightKg = nextW;
+    try {
+      window.localStorage.setItem('istina_body_metrics', JSON.stringify({ heightCm: nextH, weightKg: nextW }));
+    } catch {
+      // ignore storage errors
+    }
+    clearTimeout(this._metricsSaveTimer);
+    this._metricsSaveTimer = setTimeout(() => {
+      fetch('/api/client/onboarding', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          heightCm: nextH,
+          weightKg: nextW,
+          fullName: this.guestName || undefined,
+        }),
+      }).catch(() => {});
+    }, 450);
+  }
+
+  _formatNotifCount(count) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return `у вас ${count} уведомление`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `у вас ${count} уведомления`;
+    return `у вас ${count} уведомлений`;
+  }
+
+  async _handleTopNotify(event) {
+    const title = String(event?.detail?.title || event?.detail?.text || '').trim();
+    if (!title) return;
+    const body = String(event?.detail?.body || 'студия «истина» отправила вам сообщение').trim();
+    const nowTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date());
+    const hadUnreadBefore = this._getUnreadNotifications().length > 0;
+    const tempItem = {
+      id: Date.now() + Math.random(),
+      title,
+      body,
+      time: nowTime,
+      isRead: false,
+    };
+    this.notifications = [tempItem, ...(this.notifications || [])].slice(0, 40);
+    this.notifCountSwap += 1;
+    this._showNotifBannerTemporarily();
+
+    // Волна только на первое уведомление; если уже есть непрочитанные — просто плавная смена текста через блюр
+    if (!hadUnreadBefore && !this._hasSeenNotifWave()) {
+      this._setSeenNotifWave(true);
+      this._triggerAuraWave('down');
+    }
+
+    try {
+      const resp = await fetch('/api/client/notifications', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title, body }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.notifications)) {
+          this.notifications = data.notifications;
+        }
+      }
+    } catch {
+      // Если бэкенд не отвечает, оставляем локальное уведомление
+    }
+  }
+
+  _closeNotifDrawer() {
+    if (!this.notifDrawerOpen || this.notifDrawerClosing) return;
+    this.notifDrawerClosing = true;
+    clearTimeout(this._notifCloseTimer);
+    this._notifCloseTimer = setTimeout(() => {
+      this.notifDrawerOpen = false;
+      this.notifDrawerClosing = false;
+    }, 450);
+  }
+
+  async _markAllNotificationsRead() {
+    clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
+    this._closeNotifDrawer();
+    this.notifBannerVisible = false;
+    this.notifBannerLeaving = false;
+    this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
+    this._setSeenNotifWave(false);
+    // При прочтении — волна идёт в обратную сторону (снизу вверх)
+    this._triggerAuraWave('up');
+
+    try {
+      const resp = await fetch('/api/client/notifications/read', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.notifications)) {
+          this.notifications = data.notifications;
+        }
+      }
+    } catch {
+      // Локально уже помечено прочитанным
+    }
   }
 
   createRenderRoot() {
@@ -99,14 +345,36 @@ export class IstinaApp extends LitElement {
     const initial = params.get('stage');
     if (initial && STAGES.includes(initial)) {
       this.stage = initial;
+      if (initial === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
+      }
       return;
     }
 
+    // Параллельно с анимацией логотипа проверяем, авторизован ли гость
+    fetch('/api/client/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.client && (data.client.onboardingCompleted || data.client.fullName)) {
+          this._authenticatedClient = data.client;
+          if (data.client.fullName) this.guestName = data.client.fullName;
+          if (data.client.heightCm) this.heightCm = clampHeight(data.client.heightCm);
+          if (data.client.weightKg) this.weightKg = clampWeight(data.client.weightKg);
+        }
+      })
+      .catch(() => {});
+
     // Спокойный ритм: прорисовка контура (~1.6 с) -> волна заполнения слева направо (~1.45 с) ->
-    // короткая пауза и плавный перелёт логотипа на верхнюю позицию входа.
+    // если уже авторизован — персональное приветствие по времени суток и плавное растворение в Главную.
     this._stageTimer = setTimeout(() => {
       if (this.stage === 'loading') {
-        this.stage = 'login';
+        if (this._authenticatedClient) {
+          this._goToStage('returning');
+        } else {
+          this.stage = 'login';
+        }
       }
     }, 3350);
   }
@@ -116,9 +384,29 @@ export class IstinaApp extends LitElement {
     this._clearAllTimers();
   }
 
+  updated(changed) {
+    super.updated(changed);
+    if (changed.has('stage')) {
+      const video = this.querySelector('.hero-video');
+      if (video) {
+        if (this.stage === 'home') {
+          video.pause();
+        } else {
+          video.play().catch(() => {});
+        }
+      }
+      if (this.stage === 'home') {
+        this._loadNotificationsFromDb();
+      }
+    }
+  }
+
   _clearAllTimers() {
     clearTimeout(this._idleTimer);
     clearTimeout(this._stageTimer);
+    clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
+    clearTimeout(this._waveTimer);
     this._stopHold();
   }
 
@@ -149,25 +437,45 @@ export class IstinaApp extends LitElement {
       this.leaving = false;
       this.stage = 'loading';
       this._stageTimer = setTimeout(() => {
-        if (this.stage === 'loading') this.stage = 'login';
+        if (this.stage === 'loading') {
+          if (this._authenticatedClient) this._goToStage('returning');
+          else this.stage = 'login';
+        }
       }, 3350);
       return;
     }
 
     if (this.stage === 'loading') {
       this.stage = nextStage;
+      if (nextStage === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
+      }
       return;
     }
 
     this.leaving = true;
+    const fromFullGreeting = this.stage === 'farewell' || this.stage === 'returning';
     this._stageTimer = setTimeout(() => {
       this.leaving = false;
+      if (nextStage === 'home' && fromFullGreeting) {
+        clearTimeout(this._homeMorphTimer);
+        this.homeMorphActive = true;
+        this._homeMorphTimer = setTimeout(() => {
+          this.homeMorphActive = false;
+        }, 780);
+      }
       this.stage = nextStage;
 
       if (nextStage === 'intro') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'intro') this._goToStage('birth');
         }, 1850);
+      } else if (nextStage === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
       } else if (nextStage === 'farewell') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'farewell') {
@@ -562,6 +870,20 @@ export class IstinaApp extends LitElement {
       `;
     }
 
+    if (this.stage === 'returning') {
+      const cleanName = String(this.guestName || '').trim().toLowerCase();
+      const greetLine = cleanName ? `${this._greeting.text},` : `${this._greeting.text}!`;
+      const tier = getFarewellSizeTier(cleanName || this._greeting.text);
+      return html`
+        <div class="stage-panel center-stage returning-stage ${leaveClass}">
+          <h1 class="stage-title farewell-title" data-size=${tier}>
+            <span>${greetLine}</span>
+            ${cleanName ? html`<span class="farewell-name">${cleanName}</span>` : nothing}
+          </h1>
+        </div>
+      `;
+    }
+
     return nothing;
   }
 
@@ -576,6 +898,7 @@ export class IstinaApp extends LitElement {
       weight: '5 вес',
       name: '6 имя',
       farewell: '7 привет',
+      returning: '7б вход',
       home: '8 главная',
     };
     return html`
@@ -615,7 +938,17 @@ export class IstinaApp extends LitElement {
           <i></i><i></i><i></i><i></i><i></i><i></i>
         </span>
 
-        <div class="brand-logo-wrap">
+        <div
+          class="brand-logo-wrap ${this.stage === 'home' && ((this.notifBannerVisible && !this.notifBannerLeaving) || this.topNotice) ? 'is-notifying' : ''} ${this.stage === 'home' && this._getUnreadNotifications().length ? 'has-unread' : ''}"
+          @click=${() => {
+            if (this.stage !== 'home') return;
+            if (this.notifDrawerOpen) {
+              this._closeNotifDrawer();
+            } else if (this._getUnreadNotifications().length) {
+              this._openNotifDrawer();
+            }
+          }}
+        >
           <svg
             class="brand-logo-svg"
             viewBox="0 0 200.703 39.5"
@@ -649,10 +982,77 @@ export class IstinaApp extends LitElement {
               ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="#ffffff" />`)}
             </g>
           </svg>
+
+          ${this.stage === 'home' && this.topNotice
+            ? html`<div class="top-wave-notice top-wave-notice--passive" role="status">${this.topNotice}</div>`
+            : this.stage === 'home' && this.notifBannerVisible && this._getUnreadNotifications().length
+              ? html`
+                  <button
+                    type="button"
+                    class="top-wave-notice ${this.notifBannerLeaving ? 'is-leaving' : ''}"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span class="top-wave-notice-text ${this.notifCountSwap % 2 === 0 ? 'is-swap-a' : 'is-swap-b'}">
+                      ${this._formatNotifCount(this._getUnreadNotifications().length)}
+                    </span>
+                  </button>
+                `
+              : nothing}
         </div>
 
+        ${this.stage === 'home' && this.notifDrawerOpen
+          ? html`
+              <div
+                class="top-notif-backdrop ${this.notifDrawerClosing ? 'is-closing' : ''}"
+                @click=${this._closeNotifDrawer}
+              >
+                <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
+                  <div class="top-notif-list">
+                    ${this._getUnreadNotifications().map(
+                      (n, idx) => html`
+                        <div class="top-notif-card" style=${`--enter-i:${idx}`}>
+                          <div class="top-notif-card-top">
+                            <span class="top-notif-card-title">${n.title}</span>
+                            <span class="top-notif-card-time">${n.time}</span>
+                          </div>
+                          <div class="top-notif-card-body">${n.body}</div>
+                        </div>
+                      `,
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn"
+                    @click=${this._markAllNotificationsRead}
+                  >
+                    прочитать всё
+                  </button>
+
+                  <div class="top-notif-handle" @click=${this._closeNotifDrawer}></div>
+                </div>
+              </div>
+            `
+          : nothing}
+
+        ${this.stage === 'home' && this.waveActive
+          ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey} .direction=${this.waveDirection}></istina-aura-wave>`
+          : nothing}
+
         ${this.stage === 'home'
-          ? html`<istina-home .guestName=${this.guestName}></istina-home>`
+          ? html`
+              <istina-home
+                .guestName=${this.guestName}
+                .guestBirthDate=${this.birthDay && this.birthMonth ? `${this.birthDay}.${this.birthMonth}` : ''}
+                .guestHeightCm=${this.heightCm}
+                .guestWeightKg=${this.weightKg}
+                @istina:notify=${this._handleTopNotify}
+                @istina:toast=${this._handleQuickToast}
+                @istina:metrics=${this._handleMetricsUpdate}
+              ></istina-home>
+              ${this.homeMorphActive ? html`<div class="home-morph-curtain" aria-hidden="true"></div>` : nothing}
+            `
           : html`
               <section class="onboarding-sheet" aria-live="polite">
                 ${this._renderStageContent()}

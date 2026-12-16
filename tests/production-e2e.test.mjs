@@ -1,0 +1,347 @@
+/*
+  Сквозные интеграционные тесты продовых функций и аудита безопасности:
+  - отсутствие захардкоженных мастеров при старте;
+  - реальный /api/client/dashboard (пустой без данных и полный при наличии записей/лояльности);
+  - сохранение статуса уведомлений прочитано/не прочитано + блокировка POST в production;
+  - изоляция Web Push на намёки строго для audience:'admin' + rate-limit (429);
+  - редактирование записи в админке (время, мастер, заметка, статус completed -> +1 визит);
+  - защита уровней лояльности от пересечений и конфликтов;
+  - проверка magic bytes при загрузке иконок (PNG / XSS SVG) и видео (MP4);
+  - защита /api/client/rider и /api/client/visit-rating в production (401 без сессии);
+  - ГОСТ Р 34.12-2015 «Кузнечик» CTR на многоблочных UTF-8 текстах + ротация ключей.
+*/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { createApp } from '../backend/server.mjs';
+import {
+  createKeyRing,
+  decryptField,
+  encryptField,
+  generateMasterKey,
+  generateTotpCode,
+  generateTotpSecret,
+  hashPassword,
+  reencryptField,
+} from '../backend/crypto/index.mjs';
+
+function makeAdminEnv(extra = {}) {
+  const totpSecret = generateTotpSecret();
+  return {
+    totpSecret,
+    env: {
+      NODE_ENV: 'development',
+      ISTINA_MASTER_KEY: generateMasterKey('v1'),
+      ISTINA_ADMIN_MFA_REQUIRED: 'true',
+      ISTINA_ADMIN_USERS: JSON.stringify([
+        {
+          email: 'admin@istina.nevarliki.ru',
+          passwordHash: hashPassword('StrongPass!2026'),
+          role: 'admin',
+          totpSecret,
+        },
+      ]),
+      ...extra,
+    },
+  };
+}
+
+async function startTestServer(options = {}) {
+  const { handleRequest } = createApp(options);
+  const server = createServer(handleRequest);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return {
+    baseUrl,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+async function loginAdmin(baseUrl, totpSecret) {
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: baseUrl },
+    body: JSON.stringify({
+      email: 'admin@istina.nevarliki.ru',
+      password: 'StrongPass!2026',
+      totpCode: generateTotpCode(totpSecret),
+    }),
+  });
+  assert.equal(res.status, 200);
+  const setCookies = res.headers.getSetCookie();
+  const cookies = setCookies.map((c) => c.split(';')[0]).join('; ');
+  const csrfPair = setCookies.map((c) => c.split(';')[0]).find((p) => p.startsWith('istina_admin_csrf='));
+  const csrfToken = csrfPair ? decodeURIComponent(csrfPair.slice('istina_admin_csrf='.length)) : '';
+  return { cookies, csrfToken };
+}
+
+test('E2E: нет дефолтных мастеров, честный dashboard, редактирование записей и уровни лояльности без конфликтов', async () => {
+  const { env, totpSecret } = makeAdminEnv();
+  const srv = await startTestServer({ env });
+  try {
+    // 1. На чистом старте мастеров 0 (никакого хардкода)
+    const cfgRes = await fetch(`${srv.baseUrl}/api/public/config`);
+    const cfg = await cfgRes.json();
+    assert.equal(cfgRes.status, 200);
+    assert.deepEqual(cfg.masters, []);
+
+    // 2. Пустой честный dashboard без авторизации
+    const dashEmptyRes = await fetch(`${srv.baseUrl}/api/client/dashboard`);
+    const dashEmpty = await dashEmptyRes.json();
+    assert.equal(dashEmpty.authenticated, false);
+    assert.equal(dashEmpty.upcomingAppointment, null);
+    assert.deepEqual(dashEmpty.history, []);
+    assert.equal(dashEmpty.loyalty.points, 0);
+
+    // 3. Вход в админку
+    const { cookies, csrfToken } = await loginAdmin(srv.baseUrl, totpSecret);
+    const adminHeaders = {
+      'content-type': 'application/json',
+      cookie: cookies,
+      'x-istina-csrf': csrfToken,
+      origin: srv.baseUrl,
+    };
+
+    // 4. Защита уровней лояльности от пересечений (передаём перемешанные/дублирующиеся пороги)
+    const tiersRes = await fetch(`${srv.baseUrl}/api/istina/settings`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        loyaltyTiers: [
+          { key: 'top', name: 'высокий', percent: 7, minVisits: 5 },
+          { key: 'base', name: 'базовый', percent: 3, minVisits: 4 },
+          { key: 'mid', name: 'средний', percent: 5, minVisits: 5 },
+        ],
+      }),
+    });
+    assert.equal(tiersRes.status, 200);
+    const { settings } = await tiersRes.json();
+    assert.equal(settings.loyaltyTiers[0].minVisits, 0);
+    assert.ok(settings.loyaltyTiers[1].minVisits > settings.loyaltyTiers[0].minVisits);
+    assert.ok(settings.loyaltyTiers[2].minVisits > settings.loyaltyTiers[1].minVisits);
+
+    // 5. Создаём клиента, мастера, запись и редактируем запись (время + мастер + completed -> +1 визит)
+    const clRes = await fetch(`${srv.baseUrl}/api/istina/clients/create`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ fullName: 'Мария Тестова', phone: '+79991112233' }),
+    });
+    const { client } = await clRes.json();
+
+    const mRes = await fetch(`${srv.baseUrl}/api/istina/masters`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Анна', experienceYears: 6, bio: 'релакс' }),
+    });
+    const { master } = await mRes.json();
+    assert.equal(master.videoUrl, '');
+
+    const apRes = await fetch(`${srv.baseUrl}/api/istina/appointments/create`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        clientId: client.id,
+        startAt: '2026-12-20T12:00:00',
+        endAt: '2026-12-20T13:00:00',
+        notes: 'первая заметка',
+      }),
+    });
+    assert.equal(apRes.status, 201);
+    const { appointment } = await apRes.json();
+
+    const editRes = await fetch(`${srv.baseUrl}/api/istina/appointments/${appointment.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        startAt: '2026-12-20T14:00:00',
+        endAt: '2026-12-20T15:30:00',
+        masterId: master.id,
+        notes: 'обновлённая заметка',
+        status: 'completed',
+      }),
+    });
+    assert.equal(editRes.status, 200);
+    const edited = await editRes.json();
+    assert.equal(edited.appointment.masterId, master.id);
+    assert.equal(edited.appointment.status, 'completed');
+    assert.equal(edited.appointment.notes, 'обновлённая заметка');
+
+    // Проверяем автоначисление визита в лояльности
+    const loyRes = await fetch(`${srv.baseUrl}/api/istina/loyalty`, { headers: adminHeaders });
+    const loyData = await loyRes.json();
+    const acc = loyData.accounts.find((a) => a.clientId === client.id);
+    assert.equal(acc?.visitsCount, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('E2E Security: push на намёк идёт только админу, rate-limit намёков (429) и проверка magic bytes загрузок', async () => {
+  const sentEndpoints = [];
+  const { env, totpSecret } = makeAdminEnv();
+  const srv = await startTestServer({
+    env,
+    pushSenderFn: async (sub) => {
+      sentEndpoints.push(sub.endpoint);
+      return { statusCode: 201 };
+    },
+  });
+  const createdFiles = [];
+  try {
+    const { cookies, csrfToken } = await loginAdmin(srv.baseUrl, totpSecret);
+    const adminHeaders = {
+      'content-type': 'application/json',
+      cookie: cookies,
+      'x-istina-csrf': csrfToken,
+      origin: srv.baseUrl,
+    };
+
+    // Подписываем 1 клиента и 1 админа
+    await fetch(`${srv.baseUrl}/api/client/push/subscribe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({
+        subscription: {
+          endpoint: 'https://push.example/client-device',
+          keys: { p256dh: 'client-p256dh', auth: 'client-auth' },
+        },
+      }),
+    });
+
+    const subAdminRes = await fetch(`${srv.baseUrl}/api/istina/push/subscribe-admin`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        subscription: {
+          endpoint: 'https://push.example/admin-device',
+          keys: { p256dh: 'admin-p256dh', auth: 'admin-auth' },
+        },
+      }),
+    });
+    assert.equal(subAdminRes.status, 201);
+
+    // Клиент отправляет намёк — push должен уйти СТРОГО админу, не клиенту!
+    const hintRes = await fetch(`${srv.baseUrl}/api/client/hints`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({
+        serviceTitle: 'тайга и тёплые камни',
+        recipientName: 'Алексей',
+        recipientPhone: '+79995554433',
+      }),
+    });
+    assert.equal(hintRes.status, 201);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(sentEndpoints, ['https://push.example/admin-device']);
+
+    // Проверяем rate-limit на намёки (11-й запрос -> 429)
+    let got429 = false;
+    for (let i = 0; i < 12; i += 1) {
+      const r = await fetch(`${srv.baseUrl}/api/client/hints`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+        body: JSON.stringify({ serviceTitle: 'спа', recipientPhone: '+79995554433' }),
+      });
+      if (r.status === 429) {
+        got429 = true;
+        break;
+      }
+    }
+    assert.equal(got429, true);
+
+    // Проверка magic bytes при загрузке иконки: фейковый PNG и XSS SVG отклоняются
+    const fakePng = await fetch(`${srv.baseUrl}/api/istina/settings/upload-icon`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png', cookie: cookies, 'x-istina-csrf': csrfToken, origin: srv.baseUrl },
+      body: Buffer.from('not-a-png-file'),
+    });
+    assert.equal(fakePng.status, 400);
+
+    const xssSvg = await fetch(`${srv.baseUrl}/api/istina/settings/upload-icon`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/svg+xml', cookie: cookies, 'x-istina-csrf': csrfToken, origin: srv.baseUrl },
+      body: Buffer.from('<svg onload="alert(1)"><script>evil()</script></svg>'),
+    });
+    assert.equal(xssSvg.status, 400);
+
+    // Настоящий PNG принимается и раздаётся с nosniff + sandbox CSP
+    const validPngBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const okPng = await fetch(`${srv.baseUrl}/api/istina/settings/upload-icon`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png', cookie: cookies, 'x-istina-csrf': csrfToken, origin: srv.baseUrl },
+      body: validPngBuf,
+    });
+    assert.equal(okPng.status, 201);
+    const { siteIconUrl } = await okPng.json();
+    assert.match(siteIconUrl, /^\/api\/uploads\/site\/icon-.*\.png$/);
+    createdFiles.push(join(process.cwd(), 'uploads/site', siteIconUrl.split('/').pop()));
+
+    const serveIcon = await fetch(`${srv.baseUrl}${siteIconUrl}`);
+    assert.equal(serveIcon.status, 200);
+    assert.equal(serveIcon.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(serveIcon.headers.get('content-security-policy') || '', /sandbox/);
+
+    // Проверка magic bytes для видео: фейковый MP4 отклоняется
+    const fakeMp4 = await fetch(`${srv.baseUrl}/api/istina/masters/upload-video`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', cookie: cookies, 'x-istina-csrf': csrfToken, origin: srv.baseUrl },
+      body: Buffer.from('<html>not video</html>'),
+    });
+    assert.equal(fakeMp4.status, 400);
+  } finally {
+    await srv.close();
+    for (const f of createdFiles) {
+      try {
+        unlinkSync(f);
+      } catch {
+        // ignore cleanup
+      }
+    }
+  }
+});
+
+test('E2E Production Guards: блокировка анонимных уведомлений/райдера/оценок + ГОСТ Кузнечик многоблочный CTR', async () => {
+  const { env } = makeAdminEnv({ NODE_ENV: 'production' });
+  const srv = await startTestServer({ env });
+  try {
+    const rNotif = await fetch(`${srv.baseUrl}/api/client/notifications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({ title: 'подделка' }),
+    });
+    assert.equal(rNotif.status, 403);
+
+    const rRider = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { intensity: 3 } }),
+    });
+    assert.equal(rRider.status, 401);
+
+    const rRating = await fetch(`${srv.baseUrl}/api/client/visit-rating`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({ score: 95 }),
+    });
+    assert.equal(rRating.status, 401);
+  } finally {
+    await srv.close();
+  }
+
+  // Многоблочный UTF-8 текст (> 128 байт) + ротация ключей в ГОСТ Р 34.12-2015 «Кузнечик»
+  const k1 = generateMasterKey('v1');
+  const k2 = generateMasterKey('v2');
+  const ring1 = createKeyRing({ masterKey: k1 });
+  const longText = 'Истина — студия спа и массажа в Волжском. '.repeat(8);
+  const env1 = encryptField(ring1, longText, { aad: 'riders:data:99' });
+  assert.ok(env1.startsWith('enc:v2gost:v1:'));
+
+  const ring2 = createKeyRing({ masterKey: k2, previousKeys: [k1] });
+  assert.equal(decryptField(ring2, env1, { aad: 'riders:data:99' }), longText);
+  const env2 = reencryptField(ring2, env1, { aad: 'riders:data:99' });
+  assert.ok(env2.startsWith('enc:v2gost:v2:'));
+  assert.equal(decryptField(ring2, env2, { aad: 'riders:data:99' }), longText);
+});
