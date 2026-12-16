@@ -215,7 +215,7 @@ istina-app {
 }
 
 .istina-viewport[data-stage='loading'] .brand-logo-wrap {
-  transform: translate3d(-50%, 40vh, 0) scale(1.72);
+  transform: translate3d(-50%, calc(50dvh - var(--logo-top) - 50%), 0) scale(1.72);
 }
 
 .istina-viewport[data-stage='farewell'] .brand-logo-wrap,
