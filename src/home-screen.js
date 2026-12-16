@@ -600,7 +600,7 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     this.toastText = message;
     this.dispatchEvent(
-      new CustomEvent('istina:notify', {
+      new CustomEvent('istina:toast', {
         bubbles: true,
         composed: true,
         detail: { text: String(message || '') },
@@ -608,7 +608,20 @@ export class IstinaHome extends LitElement {
     );
     this._toastTimer = setTimeout(() => {
       this.toastText = '';
-    }, 3200);
+    }, 2200);
+  }
+
+  _pushInboxDemoNotification() {
+    this.dispatchEvent(
+      new CustomEvent('istina:notify', {
+        bubbles: true,
+        composed: true,
+        detail: {
+          title: 'свободное окно завтра',
+          body: 'мастер валерия освободилась на 18:30, ждём вас в истине',
+        },
+      }),
+    );
   }
 
   _handleBookClick() {
@@ -2309,7 +2322,7 @@ export class IstinaHome extends LitElement {
                 type="button"
                 class="dev-preview-btn"
                 @click=${() => {
-                  this._showToast('у вас 1 уведомление');
+                  this._pushInboxDemoNotification();
                 }}
               >
                 тест уведомл.
