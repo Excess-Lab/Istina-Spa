@@ -11,6 +11,7 @@
 - `docker-compose.yml` — единый контур PostgreSQL 16 + backend + Nginx (`127.0.0.1:8080`).
 - `nginx/default.conf` — конфиг Nginx: проксирование `/api/*` на backend и заголовки безопасности.
 - `.env.example` — шаблон переменных окружения без секретов.
+- `scripts/setup-env.mjs` — интерактивный генератор production-файла `.env` (`npm run setup:env`: пароль БД, ГОСТ-ключ, админ scrypt+2FA, VAPID).
 
 ## Криптография (`backend/crypto/`)
 
