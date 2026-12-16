@@ -3118,6 +3118,12 @@ istina-studio-map-3d {
   opacity: 0;
 }
 
+/* Когда открыта нижняя шторка, текст уведомления (не лого) размывается вместе с фоном под шторкой */
+.istina-viewport:has(.home-sheet-backdrop:not(.is-closing)) .brand-logo-wrap.is-notifying {
+  z-index: 20;
+  pointer-events: none;
+}
+
 .top-wave-notice--passive {
   pointer-events: none;
   cursor: default;
