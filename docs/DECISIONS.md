@@ -64,11 +64,11 @@
     (телефон, email) без хранения открытого текста;
   - ключевое хеширование IP, User-Agent, Session ID и телефона в аудит-логах.
 
-## Прод-домен и ИИ-раздел (09.12.2026)
+## Прод-домен и ИИ-раздел (09.12.2026, обновлено 16.12.2026)
 
-- **Production-домен приложения:** `istina.nevarliki.ru`.
+- **Production-домен приложения:** `istinaspa.ru` (сменён с `istina.nevarliki.ru` 16.12.2026 по решению Макара).
 - **Яндекс ID OAuth:** два раздельных OAuth-приложения — продовое на
-  `istina.nevarliki.ru` (`https://istina.nevarliki.ru/api/auth/yandex/callback`)
+  `istinaspa.ru` (`https://istinaspa.ru/api/auth/yandex/callback`)
   и отдельное dev-приложение для локальной разработки
   (`http://localhost:8080/api/auth/yandex/callback`, хост `localhost`).
 - **Соблюдение 152-ФЗ обязательно** (явные согласия, минимизация, экспорт/отзыв/
