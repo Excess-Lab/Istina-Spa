@@ -2051,7 +2051,6 @@ export class IstinaHome extends LitElement {
 
   _renderProfileTab(data) {
     const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
-    const displayBirth = this.guestBirthDate || (this._isLocalhost ? '14.05' : 'не указана');
     const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : '168 см';
     const displayWeight = this.guestWeightKg ? `${this.guestWeightKg} кг` : '56 кг';
 
@@ -2062,12 +2061,8 @@ export class IstinaHome extends LitElement {
           <div class="profile-hero-name">${displayName}</div>
         </div>
 
-        <!-- 3 пилюли параметров (дата, рост, вес) -->
+        <!-- 2 пилюли параметров (рост, вес) -->
         <div class="profile-metrics-row">
-          <div class="profile-metric-pill">
-            <span class="profile-metric-lbl">дата</span>
-            <span class="profile-metric-val">${displayBirth}</span>
-          </div>
           <div class="profile-metric-pill">
             <span class="profile-metric-lbl">рост</span>
             <span class="profile-metric-val">${displayHeight}</span>
