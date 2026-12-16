@@ -18,6 +18,8 @@ const ADMIN_TABS = Object.freeze([
   { id: 'loyalty', label: 'лояльность' },
   { id: 'passes', label: 'абонементы и серт.' },
   { id: 'masters', label: 'мастера' },
+  { id: 'push', label: 'пуши' },
+  { id: 'backups', label: 'бэкапы' },
   { id: 'settings', label: 'настройки' },
 ]);
 
@@ -57,6 +59,14 @@ export class IstinaAdmin extends LitElement {
     editMasterExp: { type: Number },
     editMasterBio: { type: String },
     editMasterVideoUrl: { type: String },
+    pushStatus: { type: Object },
+    pushCampaigns: { type: Array },
+    pushTitle: { type: String },
+    pushBody: { type: String },
+    pushUrl: { type: String },
+    backupStatus: { type: Object },
+    backupRuns: { type: Array },
+    backupBusy: { type: Boolean },
   };
 
   constructor() {
@@ -101,6 +111,14 @@ export class IstinaAdmin extends LitElement {
     this.editMasterExp = 10;
     this.editMasterBio = 'глубокий расслабляющий массаж';
     this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+    this.pushStatus = { configured: false, ephemeral: true, subscribersCount: 0, campaignsCount: 0 };
+    this.pushCampaigns = [];
+    this.pushTitle = 'истина ждёт вас';
+    this.pushBody = 'напоминаем о свободном окошке на тёплый массаж на этой неделе';
+    this.pushUrl = '/';
+    this.backupStatus = { vkConfigured: false, peerIdMasked: '', runsCount: 0 };
+    this.backupRuns = [];
+    this.backupBusy = false;
     this._toastTimer = null;
   }
 
@@ -173,17 +191,29 @@ export class IstinaAdmin extends LitElement {
 
   async _loadAll() {
     try {
-      const [clientsRes, hintsRes, loyaltyRes, subsRes, certsRes, mastersRes, settingsRes, ratingsRes] =
-        await Promise.all([
-          this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
-          this._api('/api/istina/hints'),
-          this._api('/api/istina/loyalty'),
-          this._api('/api/istina/subscriptions'),
-          this._api('/api/istina/certificates'),
-          this._api('/api/istina/masters'),
-          this._api('/api/istina/settings'),
-          this._api('/api/istina/ratings'),
-        ]);
+      const [
+        clientsRes,
+        hintsRes,
+        loyaltyRes,
+        subsRes,
+        certsRes,
+        mastersRes,
+        settingsRes,
+        ratingsRes,
+        pushRes,
+        backupsRes,
+      ] = await Promise.all([
+        this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
+        this._api('/api/istina/hints'),
+        this._api('/api/istina/loyalty'),
+        this._api('/api/istina/subscriptions'),
+        this._api('/api/istina/certificates'),
+        this._api('/api/istina/masters'),
+        this._api('/api/istina/settings'),
+        this._api('/api/istina/ratings'),
+        this._api('/api/istina/push'),
+        this._api('/api/istina/backups'),
+      ]);
       this.clients = clientsRes.clients || [];
       this.hints = hintsRes.hints || [];
       this.loyaltyAccounts = loyaltyRes.accounts || [];
@@ -192,11 +222,75 @@ export class IstinaAdmin extends LitElement {
       this.masters = mastersRes.masters || [];
       this.ratings = ratingsRes.ratings || [];
       if (settingsRes.settings) this.settings = settingsRes.settings;
+      if (pushRes?.status) this.pushStatus = pushRes.status;
+      this.pushCampaigns = pushRes?.campaigns || [];
+      if (backupsRes?.status) this.backupStatus = backupsRes.status;
+      this.backupRuns = backupsRes?.runs || [];
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
       }
     } catch (err) {
       this._notify(err.message);
+    }
+  }
+
+  async _handleSendPush(e, dryRun = false) {
+    if (e) e.preventDefault();
+    try {
+      const res = await this._api('/api/istina/push/send', {
+        method: 'POST',
+        body: {
+          title: this.pushTitle,
+          body: this.pushBody,
+          url: this.pushUrl || '/',
+          dryRun,
+        },
+      });
+      await this._loadAll();
+      const c = res.campaign;
+      this._notify(
+        dryRun
+          ? `тест пройден, получателей: ${c.targeted}`
+          : `пуш отправлен: ${c.sent} из ${c.targeted}`,
+      );
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleVkBackup() {
+    if (this.backupBusy) return;
+    this.backupBusy = true;
+    try {
+      const res = await this._api('/api/istina/backups/vk', { method: 'POST', body: {} });
+      await this._loadAll();
+      this._notify(`бэкап отправлен в VK (${res.record.filename})`);
+    } catch (err) {
+      await this._loadAll();
+      this._notify(err.message);
+    } finally {
+      this.backupBusy = false;
+    }
+  }
+
+  async _handleDownloadBackup() {
+    if (this.backupBusy) return;
+    this.backupBusy = true;
+    try {
+      const res = await this._api('/api/istina/backups/download', { method: 'POST', body: {} });
+      const blob = new Blob([res.content], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      await this._loadAll();
+      this._notify(`архив скачан (${res.filename})`);
+    } catch (err) {
+      this._notify(err.message);
+    } finally {
+      this.backupBusy = false;
     }
   }
 
@@ -913,6 +1007,155 @@ export class IstinaAdmin extends LitElement {
 
                   <button type="submit" class="btn-primary home-cta-btn">сохранить настройки</button>
                 </form>
+              `
+            : nothing}
+
+          ${this.activeTab === 'push'
+            ? html`
+                <div class="admin-grid">
+                  <form class="admin-card admin-stack" @submit=${(e) => this._handleSendPush(e, false)}>
+                    <h2 class="admin-h2">конструктор push</h2>
+                    <p class="admin-sub">
+                      подписчиков: ${this.pushStatus?.subscribersCount ?? 0},
+                      vapid: ${this.pushStatus?.configured ? 'настроен' : 'временный dev-ключ'}
+                    </p>
+                    <label class="admin-field">
+                      <span>заголовок</span>
+                      <input
+                        type="text"
+                        maxlength="80"
+                        .value=${this.pushTitle}
+                        @input=${(e) => {
+                          this.pushTitle = e.target.value;
+                        }}
+                        required
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>текст уведомления</span>
+                      <textarea
+                        rows="3"
+                        maxlength="220"
+                        .value=${this.pushBody}
+                        @input=${(e) => {
+                          this.pushBody = e.target.value;
+                        }}
+                        required
+                      ></textarea>
+                    </label>
+                    <label class="admin-field">
+                      <span>куда открыть при нажатии</span>
+                      <input
+                        type="text"
+                        .value=${this.pushUrl}
+                        @input=${(e) => {
+                          this.pushUrl = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <div class="admin-row-actions">
+                      <button type="submit" class="btn-primary home-cta-btn">отправить пуш</button>
+                      <button
+                        type="button"
+                        class="btn-secondary home-cta-btn"
+                        @click=${(e) => this._handleSendPush(e, true)}
+                      >
+                        тест без отправки
+                      </button>
+                    </div>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">предпросмотр и история</h2>
+                    <div class="admin-push-preview">
+                      <div class="admin-push-preview-head">
+                        <span class="admin-push-preview-app">истина</span>
+                        <span class="admin-push-preview-time">сейчас</span>
+                      </div>
+                      <div class="admin-push-preview-title">${this.pushTitle || 'заголовок'}</div>
+                      <div class="admin-push-preview-body">${this.pushBody || 'текст уведомления'}</div>
+                    </div>
+                    <div class="admin-list">
+                      ${this.pushCampaigns.length === 0
+                        ? html`<div class="admin-empty">рассылок пока не было</div>`
+                        : this.pushCampaigns.map(
+                            (c) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${c.title}</div>
+                                  <div class="admin-row-meta">${c.body}</div>
+                                  <div class="admin-row-meta">
+                                    ${c.dryRun ? 'тест' : `отправлено ${c.sent}/${c.targeted}`},
+                                    ошибок ${c.failed}
+                                  </div>
+                                </div>
+                              </div>
+                            `,
+                          )}
+                    </div>
+                  </div>
+                </div>
+              `
+            : nothing}
+
+          ${this.activeTab === 'backups'
+            ? html`
+                <div class="admin-grid">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">зашифрованные vk-бэкапы</h2>
+                    <p class="admin-sub">
+                      архив сжимается gzip и шифруется AES-256-GCM мастер-ключом. Без ключа файл в VK прочитать невозможно.
+                    </p>
+                    <div class="admin-row-meta">
+                      статус VK:
+                      ${this.backupStatus?.vkConfigured
+                        ? `подключён (чат ${this.backupStatus.peerIdMasked})`
+                        : 'не задан ISTINA_VK_BACKUP_TOKEN / ISTINA_VK_BACKUP_PEER_ID в .env'}
+                    </div>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="btn-primary home-cta-btn"
+                        ?disabled=${this.backupBusy}
+                        @click=${this._handleVkBackup}
+                      >
+                        отправить бэкап в vk
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-secondary home-cta-btn"
+                        ?disabled=${this.backupBusy}
+                        @click=${this._handleDownloadBackup}
+                      >
+                        скачать зашифрованный архив
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">журнал бэкапов</h2>
+                    <div class="admin-list">
+                      ${this.backupRuns.length === 0
+                        ? html`<div class="admin-empty">бэкапов пока не запускалось</div>`
+                        : this.backupRuns.map(
+                            (run) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">
+                                    ${run.target === 'vk' ? 'vk' : 'файл'} (${run.status})
+                                  </div>
+                                  <div class="admin-row-meta">${run.filename}</div>
+                                  <div class="admin-row-meta">
+                                    ${(run.bytes / 1024).toFixed(1)} КБ, sha256 ${String(run.sha256 || '').slice(0, 12)}
+                                  </div>
+                                  ${run.error ? html`<div class="admin-row-meta">${run.error}</div>` : nothing}
+                                </div>
+                              </div>
+                            `,
+                          )}
+                    </div>
+                  </div>
+                </div>
               `
             : nothing}
         </main>

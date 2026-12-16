@@ -50,6 +50,17 @@ const BARCODE_BARS = Object.freeze([
   3, 1, 2, 1, 4, 1, 2, 1, 2, 3, 1, 1, 2, 3, 1, 2, 2, 1, 3, 2,
 ]);
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const out = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    out[i] = rawData.charCodeAt(i);
+  }
+  return out;
+}
+
 export class IstinaHome extends LitElement {
   static properties = {
     guestName: { type: String },
@@ -189,6 +200,61 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeTimer);
     clearTimeout(this._masterCloseTimer);
+  }
+
+  async _togglePushNotifications() {
+    triggerStepHaptic();
+    const next = !this.pushEnabled;
+    this.pushEnabled = next;
+
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      this._showToast(next ? 'push включены' : 'push отключены');
+      return;
+    }
+
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      if (next) {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            this.pushEnabled = false;
+            this._showToast('разрешите уведомления в браузере');
+            return;
+          }
+        }
+        const keyRes = await fetch('/api/public/push-key');
+        if (!keyRes.ok) throw new Error('push-key unavailable');
+        const { publicKey } = await keyRes.json();
+        const existing = await reg.pushManager.getSubscription();
+        const subscription =
+          existing ||
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          }));
+        await fetch('/api/client/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscription }),
+        });
+        this._showToast('push уведомления включены');
+      } else {
+        const existing = await reg.pushManager.getSubscription();
+        if (existing) {
+          const endpoint = existing.endpoint;
+          await existing.unsubscribe();
+          await fetch('/api/client/push/unsubscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint }),
+          }).catch(() => {});
+        }
+        this._showToast('push уведомления отключены');
+      }
+    } catch {
+      this._showToast(next ? 'push будут активны после подключения https' : 'push отключены');
+    }
   }
 
   _getHomeData() {
@@ -1189,10 +1255,7 @@ export class IstinaHome extends LitElement {
               <button
                 type="button"
                 class="istina-switch ${this.pushEnabled ? 'is-on' : ''}"
-                @click=${() => {
-                  triggerStepHaptic();
-                  this.pushEnabled = !this.pushEnabled;
-                }}
+                @click=${() => this._togglePushNotifications()}
               >
                 <span></span>
               </button>

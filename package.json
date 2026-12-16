@@ -13,7 +13,8 @@
   "dependencies": {
     "lit": "^3.2.1",
     "maplibre-gl": "^6.22.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "vite": "^6.0.0"

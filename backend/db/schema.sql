@@ -249,3 +249,41 @@ CREATE TABLE IF NOT EXISTS visit_ratings (
   comment_enc TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Web Push подписки (endpoint и ключи шифруются) и журнал рассылок.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  endpoint_hash TEXT NOT NULL UNIQUE,
+  subscription_enc TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS push_campaigns (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_url TEXT NOT NULL DEFAULT '/',
+  tag TEXT NOT NULL DEFAULT 'istina-news',
+  targeted_count INTEGER NOT NULL DEFAULT 0,
+  sent_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  removed_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Журнал зашифрованных бэкапов (VK / локальное скачивание).
+CREATE TABLE IF NOT EXISTS backup_runs (
+  id BIGSERIAL PRIMARY KEY,
+  target TEXT NOT NULL CHECK (target IN ('vk', 'download')),
+  status TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+  filename TEXT NOT NULL,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  sha256 TEXT NOT NULL,
+  vk_attachment TEXT NOT NULL DEFAULT '',
+  actor_email TEXT NOT NULL DEFAULT '',
+  error_text TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

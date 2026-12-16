@@ -18,6 +18,8 @@ import { createYandexOAuth } from './auth/yandex-oauth.mjs';
 import { createMemoryStore } from './store/memory-store.mjs';
 import { createPostgresStore } from './store/postgres-store.mjs';
 import { createMvpExtension } from './store/mvp-extension.mjs';
+import { createPushService } from './services/push-service.mjs';
+import { createVkBackupService } from './services/vk-backup-service.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -100,6 +102,8 @@ export function createApp({
   passkeyChallenges,
   loginLimiter,
   yandexOAuth: providedYandexOAuth,
+  pushSenderFn = null,
+  vkFetchFn = null,
   env = process.env,
 } = {}) {
   const ring = keyRing || createKeyRingFromEnv(env);
@@ -115,6 +119,25 @@ export function createApp({
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
   const mvp = createMvpExtension({ keyRing: ring });
+  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn });
+  const vkBackupService = createVkBackupService({
+    keyRing: ring,
+    env,
+    fetchFn: vkFetchFn,
+    collectSnapshot: async () => ({
+      clients: await dataStore.searchClients({ query: '' }),
+      services: await dataStore.listServices(),
+      appointments: await dataStore.listAppointments(),
+      settings: mvp.getSettings(),
+      masters: mvp.listMasters(),
+      hints: mvp.listGiftHints(),
+      subscriptions: mvp.listSubscriptions(),
+      certificates: mvp.listCertificates(),
+      loyalty: mvp.listLoyaltyAccounts(),
+      ratings: mvp.listVisitRatings(),
+      pushCampaigns: pushService.listCampaigns(),
+    }),
+  });
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -275,6 +298,38 @@ export function createApp({
         });
         if (!client) return sendJson(res, 404, { error: 'Client not found.' });
         return sendJson(res, 200, { client });
+      }
+
+      if (method === 'GET' && path === '/api/public/push-key') {
+        const status = pushService.getStatus();
+        return sendJson(res, 200, {
+          publicKey: status.publicKey,
+          configured: status.configured,
+          ephemeral: status.ephemeral,
+        });
+      }
+
+      if (method === 'POST' && path === '/api/client/push/subscribe') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const saved = pushService.subscribe({
+          clientId: clientSession?.clientId || body.clientId || null,
+          subscription: body.subscription || body,
+          userAgent,
+        });
+        return sendJson(res, 201, { ok: true, subscription: saved });
+      }
+
+      if (method === 'POST' && path === '/api/client/push/unsubscribe') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const body = await readJsonBody(req);
+        const result = pushService.unsubscribe(body.endpoint);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (method === 'GET' && path === '/api/ai/status') {
@@ -614,6 +669,52 @@ export function createApp({
         // Visit ratings («как вам визит?»)
         if (method === 'GET' && path === '/api/istina/ratings') {
           return sendJson(res, 200, { ratings: mvp.listVisitRatings() });
+        }
+
+        // Push-конструктор и рассылки
+        if (method === 'GET' && path === '/api/istina/push') {
+          return sendJson(res, 200, {
+            status: pushService.getStatus(),
+            subscribers: pushService.listSubscribersMeta(),
+            campaigns: pushService.listCampaigns(),
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/push/send') {
+          const body = await readJsonBody(req);
+          const campaign = await pushService.sendCampaign(
+            {
+              title: body.title,
+              body: body.body,
+              url: body.url || '/',
+              tag: body.tag || 'istina-news',
+              clientIds: body.clientIds || null,
+            },
+            { dryRun: Boolean(body.dryRun) },
+          );
+          await audit('push.send', 'push_campaign', campaign.id, ['title', 'body', 'url']);
+          return sendJson(res, 201, { campaign });
+        }
+
+        // Зашифрованные VK-бэкапы и локальное скачивание архива
+        if (method === 'GET' && path === '/api/istina/backups') {
+          return sendJson(res, 200, {
+            status: vkBackupService.getStatus(),
+            runs: vkBackupService.listRuns(),
+          });
+        }
+        if (method === 'POST' && path === '/api/istina/backups/vk') {
+          const result = await vkBackupService.runVkUpload({ actorEmail: session.email });
+          await audit('backups.vk_upload', 'backup', result.record.id, ['filename', 'sha256']);
+          return sendJson(res, 201, result);
+        }
+        if (method === 'POST' && path === '/api/istina/backups/download') {
+          const { record, archive } = await vkBackupService.runLocalDownload({ actorEmail: session.email });
+          await audit('backups.download', 'backup', record.id, ['filename', 'sha256']);
+          return sendJson(res, 201, {
+            record,
+            filename: archive.filename,
+            content: archive.fileBuffer.toString('utf8'),
+          });
         }
 
         // Services

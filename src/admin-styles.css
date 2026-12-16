@@ -256,3 +256,50 @@
   font-size: 10px;
   color: #9e2a2b;
 }
+
+.admin-field textarea {
+  border: none;
+  border-radius: 18px;
+  background: var(--sheet-bg);
+  padding: 13px 16px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--ink);
+  resize: vertical;
+  outline: none;
+}
+
+.admin-push-preview {
+  background: var(--sheet-bg);
+  border-radius: 26px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-push-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.admin-push-preview-app {
+  color: var(--accent-brown);
+}
+
+.admin-push-preview-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.admin-push-preview-body {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.72);
+}
