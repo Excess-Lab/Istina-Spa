@@ -287,3 +287,17 @@ CREATE TABLE IF NOT EXISTS backup_runs (
   error_text TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Клиентские уведомления (сохраняем статус прочитано / не прочитано).
+CREATE TABLE IF NOT EXISTS client_notifications (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_notifications_client_read
+  ON client_notifications (client_id, is_read, created_at DESC);

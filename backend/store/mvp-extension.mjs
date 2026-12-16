@@ -102,6 +102,7 @@ export function createMvpExtension({ keyRing }) {
   const loyaltyCodes = new Map();
   const ratings = new Map();
   const clientRiders = new Map();
+  const notifications = new Map();
 
   function getSettings() {
     return structuredClone(settings);
@@ -416,6 +417,57 @@ export function createMvpExtension({ keyRing }) {
     return JSON.parse(decryptField(keyRing, enc, { aad: `riders:data:${cid}` }));
   }
 
+  // --- Client Notifications (read / unread persistence) ---
+  function createClientNotification({ clientId = 0, title, body = '' }) {
+    const cleanTitle = String(title || '').trim().slice(0, 160);
+    if (!cleanTitle) {
+      throw new Error('Notification title is required.');
+    }
+    const id = genId();
+    const cid = clientId == null ? 0 : Number(clientId);
+    const now = new Date();
+    const item = {
+      id,
+      clientId: cid,
+      title: cleanTitle,
+      body: String(body || '').trim().slice(0, 500),
+      isRead: false,
+      readAt: null,
+      createdAt: now.toISOString(),
+      time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+    };
+    notifications.set(id, item);
+    return { ...item };
+  }
+
+  function listClientNotifications(clientId = 0) {
+    const cid = clientId == null ? 0 : Number(clientId);
+    const list = [...notifications.values()]
+      .filter((n) => n.clientId === cid || n.clientId === 0)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, 40)
+      .map((n) => ({ ...n }));
+    const unreadCount = list.filter((n) => !n.isRead).length;
+    return { notifications: list, unreadCount };
+  }
+
+  function markClientNotificationsRead(clientId = 0, ids = null) {
+    const cid = clientId == null ? 0 : Number(clientId);
+    const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => Number(x))) : null;
+    const nowIso = new Date().toISOString();
+    let updated = 0;
+    for (const item of notifications.values()) {
+      if (item.clientId !== cid && item.clientId !== 0) continue;
+      if (idSet && !idSet.has(item.id)) continue;
+      if (!item.isRead) {
+        item.isRead = true;
+        item.readAt = nowIso;
+        updated += 1;
+      }
+    }
+    return { updated, ...listClientNotifications(cid) };
+  }
+
   return {
     getSettings,
     updateSettings,
@@ -439,5 +491,8 @@ export function createMvpExtension({ keyRing }) {
     listVisitRatings,
     saveClientRider,
     getClientRider,
+    createClientNotification,
+    listClientNotifications,
+    markClientNotificationsRead,
   };
 }

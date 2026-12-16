@@ -268,6 +268,40 @@ export function createApp({
         return sendJson(res, 200, { ok: true, rider: saved });
       }
 
+      if (method === 'GET' && path === '/api/client/notifications') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const result = mvp.listClientNotifications(clientSession?.clientId || 0);
+        return sendJson(res, 200, result);
+      }
+
+      if (method === 'POST' && path === '/api/client/notifications') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const item = mvp.createClientNotification({
+          clientId: clientSession?.clientId || 0,
+          title: body.title || 'уведомление',
+          body: body.body || '',
+        });
+        const list = mvp.listClientNotifications(clientSession?.clientId || 0);
+        return sendJson(res, 201, { ok: true, notification: item, ...list });
+      }
+
+      if (method === 'POST' && path === '/api/client/notifications/read') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const body = await readJsonBody(req);
+        const result = mvp.markClientNotificationsRead(
+          clientSession?.clientId || 0,
+          Array.isArray(body?.ids) ? body.ids : null,
+        );
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
       if (method === 'GET' && path === '/api/auth/yandex/url') {
         const returnTo = url.searchParams.get('returnTo') || '/';
         const { url: authorizeUrl, stateCookie } = yandexOAuth.buildAuthorizeUrl({ returnTo });
@@ -772,6 +806,18 @@ export function createApp({
             },
             { dryRun: Boolean(body.dryRun) },
           );
+          if (!body.dryRun && body.title) {
+            const targets = Array.isArray(body.clientIds) && body.clientIds.length > 0
+              ? body.clientIds
+              : [0];
+            for (const cid of targets) {
+              mvp.createClientNotification({
+                clientId: cid,
+                title: body.title,
+                body: body.body || '',
+              });
+            }
+          }
           await audit('push.send', 'push_campaign', campaign.id, ['title', 'body', 'url']);
           return sendJson(res, 201, { campaign });
         }

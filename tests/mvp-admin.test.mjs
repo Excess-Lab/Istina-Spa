@@ -65,4 +65,13 @@ test('MVP extension: намёки на подарки, абонементы (б�
   const rating = mvp.createVisitRating({ clientId: 42, score: 92 });
   assert.equal(rating.score, 92);
   assert.equal(mvp.listVisitRatings().length, 1);
+
+  const n1 = mvp.createClientNotification({ clientId: 42, title: 'напоминание о визите', body: 'ждём завтра в 14:00' });
+  assert.equal(n1.isRead, false);
+  const beforeRead = mvp.listClientNotifications(42);
+  assert.equal(beforeRead.unreadCount, 1);
+  const afterRead = mvp.markClientNotificationsRead(42);
+  assert.equal(afterRead.updated, 1);
+  assert.equal(afterRead.unreadCount, 0);
+  assert.equal(afterRead.notifications[0].isRead, true);
 });

@@ -14,11 +14,13 @@ import { LitElement, html } from 'lit';
 export class IstinaAuraWave extends LitElement {
   static properties = {
     triggerKey: { type: Number },
+    direction: { type: String },
   };
 
   constructor() {
     super();
     this.triggerKey = 0;
+    this.direction = 'down';
     this._raf = 0;
   }
 
@@ -54,15 +56,18 @@ export class IstinaAuraWave extends LitElement {
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Центр расходящегося купола сверху по центру экрана
+    const isReverse = this.direction === 'up';
+    // Центр расходящегося купола: сверху (уведомление пришло) или снизу (прочитать всё — в обратную сторону)
     const cx = w * 0.5;
-    const cy = -h * 0.14;
+    const cy = isReverse ? h * 1.14 : -h * 0.14;
+    const maskCenter = isReverse ? '50% 114%' : '50% -14%';
     const maxR = Math.hypot(w * 0.58, h * 1.18) + 220;
 
     // 120 мелких звёздочек/искорок (как в f_07 / f_08)
     const sparkles = Array.from({ length: 120 }, () => {
       const x = Math.random() * w;
       const y = Math.random() * h;
+      const dy = 0.12 + Math.random() * 0.28;
       return {
         x,
         y,
@@ -71,7 +76,7 @@ export class IstinaAuraWave extends LitElement {
         twinkle: Math.random() * Math.PI * 2,
         speed: 0.008 + Math.random() * 0.01,
         driftX: (Math.random() - 0.5) * 0.18,
-        driftY: 0.12 + Math.random() * 0.28,
+        driftY: isReverse ? -dy : dy,
       };
     });
 
@@ -138,7 +143,7 @@ export class IstinaAuraWave extends LitElement {
           const r1 = Math.max(0, Math.round(R - 68));
           const r2 = Math.max(0, Math.round(R + 18));
           const r3 = Math.max(1, Math.round(R + 128));
-          const mask = `radial-gradient(circle at 50% -14%, transparent ${r0}px, rgba(0,0,0,0.92) ${r1}px, rgba(0,0,0,0.98) ${r2}px, transparent ${r3}px)`;
+          const mask = `radial-gradient(circle at ${maskCenter}, transparent ${r0}px, rgba(0,0,0,0.92) ${r1}px, rgba(0,0,0,0.98) ${r2}px, transparent ${r3}px)`;
           lens.style.maskImage = mask;
           lens.style.webkitMaskImage = mask;
           lens.style.opacity = (waveEnv * 0.98).toFixed(3);
@@ -153,7 +158,7 @@ export class IstinaAuraWave extends LitElement {
           const rr0 = Math.max(0, Math.round(R - 12));
           const rr1 = Math.max(0, Math.round(R + 22));
           const rr2 = Math.max(1, Math.round(R + 68));
-          const rimMask = `radial-gradient(circle at 50% -14%, transparent ${rr0}px, rgba(0,0,0,0.9) ${rr1}px, transparent ${rr2}px)`;
+          const rimMask = `radial-gradient(circle at ${maskCenter}, transparent ${rr0}px, rgba(0,0,0,0.9) ${rr1}px, transparent ${rr2}px)`;
           rim.style.maskImage = rimMask;
           rim.style.webkitMaskImage = rimMask;
           rim.style.opacity = (waveEnv * 0.85).toFixed(3);

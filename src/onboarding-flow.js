@@ -69,6 +69,7 @@ export class IstinaApp extends LitElement {
     notifDrawerOpen: { type: Boolean },
     notifDrawerClosing: { type: Boolean },
     waveActive: { type: Boolean },
+    waveDirection: { type: String },
   };
 
   constructor() {
@@ -93,6 +94,8 @@ export class IstinaApp extends LitElement {
     this.notifDrawerOpen = false;
     this.notifDrawerClosing = false;
     this.waveActive = false;
+    this.waveDirection = 'down';
+    this._notificationsLoaded = false;
     this._noticeTimer = null;
     this._bannerHideTimer = null;
     this._waveTimer = null;
@@ -108,9 +111,14 @@ export class IstinaApp extends LitElement {
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
   }
 
-  _triggerAuraWave() {
+  _getUnreadNotifications() {
+    return (this.notifications || []).filter((n) => !n.isRead);
+  }
+
+  _triggerAuraWave(direction = 'down') {
     clearTimeout(this._waveTimer);
     this.waveActive = false;
+    this.waveDirection = direction;
     this.topNoticeKey += 1;
     requestAnimationFrame(() => {
       this.waveActive = true;
@@ -118,6 +126,25 @@ export class IstinaApp extends LitElement {
     this._waveTimer = setTimeout(() => {
       this.waveActive = false;
     }, 2800);
+  }
+
+  async _loadNotificationsFromDb() {
+    if (this._notificationsLoaded) return;
+    this._notificationsLoaded = true;
+    try {
+      const resp = await fetch('/api/client/notifications', { credentials: 'include' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.notifications)) {
+        this.notifications = data.notifications;
+        if (data.unreadCount > 0) {
+          this._showNotifBannerTemporarily();
+          this._triggerAuraWave('down');
+        }
+      }
+    } catch {
+      // Сервер недоступен — остаёмся в локальном режиме
+    }
   }
 
   _showNotifBannerTemporarily() {
@@ -130,7 +157,7 @@ export class IstinaApp extends LitElement {
   }
 
   _openNotifDrawer() {
-    if (!this.notifications.length) return;
+    if (!this._getUnreadNotifications().length) return;
     this.notifDrawerClosing = false;
     this.notifDrawerOpen = true;
   }
@@ -153,20 +180,38 @@ export class IstinaApp extends LitElement {
     return `у вас ${count} уведомлений`;
   }
 
-  _handleTopNotify(event) {
+  async _handleTopNotify(event) {
     const title = String(event?.detail?.title || event?.detail?.text || '').trim();
     if (!title) return;
     const body = String(event?.detail?.body || 'студия «истина» отправила вам сообщение').trim();
     const nowTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date());
-    const item = {
+    const tempItem = {
       id: Date.now() + Math.random(),
       title,
       body,
       time: nowTime,
+      isRead: false,
     };
-    this.notifications = [item, ...(this.notifications || [])].slice(0, 10);
+    this.notifications = [tempItem, ...(this.notifications || [])].slice(0, 40);
     this._showNotifBannerTemporarily();
-    this._triggerAuraWave();
+    this._triggerAuraWave('down');
+
+    try {
+      const resp = await fetch('/api/client/notifications', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title, body }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.notifications)) {
+          this.notifications = data.notifications;
+        }
+      }
+    } catch {
+      // Если бэкенд не отвечает, оставляем локальное уведомление
+    }
   }
 
   _closeNotifDrawer() {
@@ -179,12 +224,30 @@ export class IstinaApp extends LitElement {
     }, 360);
   }
 
-  _markAllNotificationsRead() {
+  async _markAllNotificationsRead() {
     clearTimeout(this._bannerHideTimer);
     this._closeNotifDrawer();
     this.notifBannerVisible = false;
-    this.notifications = [];
-    this._triggerAuraWave();
+    this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
+    // При прочтении — волна идёт в обратную сторону (снизу вверх)
+    this._triggerAuraWave('up');
+
+    try {
+      const resp = await fetch('/api/client/notifications/read', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.notifications)) {
+          this.notifications = data.notifications;
+        }
+      }
+    } catch {
+      // Локально уже помечено прочитанным
+    }
   }
 
   createRenderRoot() {
@@ -224,6 +287,9 @@ export class IstinaApp extends LitElement {
         } else {
           video.play().catch(() => {});
         }
+      }
+      if (this.stage === 'home') {
+        this._loadNotificationsFromDb();
       }
     }
   }
@@ -728,12 +794,12 @@ export class IstinaApp extends LitElement {
         </span>
 
         <div
-          class="brand-logo-wrap ${this.notifBannerVisible || this.topNotice ? 'is-notifying' : ''} ${this.notifications.length ? 'has-unread' : ''}"
+          class="brand-logo-wrap ${this.notifBannerVisible || this.topNotice ? 'is-notifying' : ''} ${this._getUnreadNotifications().length ? 'has-unread' : ''}"
           @click=${() => {
             if (this.stage !== 'home') return;
             if (this.notifDrawerOpen) {
               this._closeNotifDrawer();
-            } else if (this.notifications.length) {
+            } else if (this._getUnreadNotifications().length) {
               this._openNotifDrawer();
             }
           }}
@@ -774,7 +840,7 @@ export class IstinaApp extends LitElement {
 
           ${this.topNotice
             ? html`<div class="top-wave-notice top-wave-notice--passive" role="status">${this.topNotice}</div>`
-            : this.notifBannerVisible && this.notifications.length
+            : this.notifBannerVisible && this._getUnreadNotifications().length
               ? html`
                   <button
                     type="button"
@@ -782,7 +848,7 @@ export class IstinaApp extends LitElement {
                     role="status"
                     aria-live="polite"
                   >
-                    ${this._formatNotifCount(this.notifications.length)}
+                    ${this._formatNotifCount(this._getUnreadNotifications().length)}
                   </button>
                 `
               : nothing}
@@ -796,9 +862,9 @@ export class IstinaApp extends LitElement {
               >
                 <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
                   <div class="top-notif-list">
-                    ${this.notifications.map(
-                      (n) => html`
-                        <div class="top-notif-card">
+                    ${this._getUnreadNotifications().map(
+                      (n, idx) => html`
+                        <div class="top-notif-card" style=${`--enter-i:${idx}`}>
                           <div class="top-notif-card-top">
                             <span class="top-notif-card-title">${n.title}</span>
                             <span class="top-notif-card-time">${n.time}</span>
@@ -824,7 +890,7 @@ export class IstinaApp extends LitElement {
           : nothing}
 
         ${this.waveActive
-          ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey}></istina-aura-wave>`
+          ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey} .direction=${this.waveDirection}></istina-aura-wave>`
           : nothing}
 
         ${this.stage === 'home'
