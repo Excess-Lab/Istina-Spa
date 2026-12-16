@@ -47,13 +47,15 @@ const RECOMMENDED_PROGRAMS = Object.freeze([
     id: 'taiga',
     title: 'тайга и тёплые камни',
     subtitle: '90 мин, глубокое расслабление',
-    preset: ['body-massage', 'warm-stones'],
+    price: '6 800 ₽',
+    details: 'прогрев тёплыми базальтовыми камнями, расслабляющий массаж всего тела и аромамасло кедра',
   },
   {
     id: 'evening-istina',
     title: 'вечер в истине',
     subtitle: '120 мин, комплексная программа',
-    preset: ['body-massage', 'warm-stones', 'face-care'],
+    price: '9 400 ₽',
+    details: 'массаж тела, тёплые камни, скульптурный уход лица и тёплый травяной чай после ритуала',
   },
 ]);
 
@@ -150,6 +152,7 @@ export class IstinaHome extends LitElement {
     practiceRunning: { type: Boolean },
     practiceSecondsLeft: { type: Number },
     selectedProgramItems: { type: Array },
+    activeProgram: { type: Object },
   };
 
   constructor() {
@@ -210,6 +213,7 @@ export class IstinaHome extends LitElement {
     this.practiceRunning = false;
     this.practiceSecondsLeft = 7 * 60;
     this.selectedProgramItems = ['body-massage', 'warm-stones'];
+    this.activeProgram = null;
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -1866,8 +1870,8 @@ export class IstinaHome extends LitElement {
               class="program-visual-card program-visual-card--soft"
               @click=${() => {
                 triggerStepHaptic();
-                this.selectedProgramItems = [...prog.preset];
-                this._openSheet('program-builder');
+                this.activeProgram = prog;
+                this._openSheet('program-details');
               }}
             >
               <div class="program-visual-info">
@@ -1877,6 +1881,43 @@ export class IstinaHome extends LitElement {
             </button>
           `,
         )}
+      </div>
+    `;
+  }
+
+  _renderProgramDetailsSheet() {
+    const prog = this.activeProgram;
+    if (!prog) return nothing;
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet privacy-sheet-91"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="privacy-white-card health-ritual-sheet-card">
+            <div class="home-card-title">${prog.title}</div>
+            <div class="health-ritual-schedule">${prog.subtitle}, ${prog.price}</div>
+            <div class="health-ritual-desc">${prog.details}</div>
+            <button
+              type="button"
+              class="btn-primary home-cta-btn"
+              @click=${() => {
+                triggerStepHaptic();
+                this._handleBookClick({ type: 'appointment' });
+                this._closeSheet();
+              }}
+            >
+              записаться
+            </button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -2176,6 +2217,7 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-builder' ? this._renderProgramBuilderSheet() : nothing}
+      ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow
