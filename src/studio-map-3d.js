@@ -375,33 +375,6 @@ export class IstinaStudioMap3d extends LitElement {
                 'fill-extrusion-vertical-gradient': true,
               },
             },
-            // Студия «Истина»: 1-й этаж с нижней стороны (к дороге), < половины здания
-            {
-              id: 'studio-volume',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'studio-volume'],
-              paint: {
-                'fill-extrusion-color': '#51332e',
-                'fill-extrusion-base': 0,
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 4.9],
-                'fill-extrusion-opacity': 0.99,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Входной козырёк студии Истина со стороны дороги
-            {
-              id: 'studio-canopy',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'studio-canopy'],
-              paint: {
-                'fill-extrusion-color': '#704a43',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 3.4],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 4.1],
-                'fill-extrusion-opacity': 0.99,
-              },
-            },
             // Мягкие 3D-деревья
             {
               id: 'trees',
