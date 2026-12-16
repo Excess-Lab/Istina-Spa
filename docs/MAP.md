@@ -15,7 +15,8 @@
 ## Криптография (`backend/crypto/`)
 
 - `backend/crypto/keys.mjs` — иерархия ключей HKDF-SHA256, ротация `kid` (`ISTINA_MASTER_KEY`, `ISTINA_MASTER_KEY_PREVIOUS`), `safeEqual`.
-- `backend/crypto/cipher.mjs` — аутентифицированное шифрование ПДн AES-256-GCM с AAD и перешифровкой при ротации.
+- `backend/crypto/cipher.mjs` — аутентифицированное шифрование ПДн ГОСТ Р 34.12-2015 «Кузнечик» (CTR + HMAC-SHA256) и AES-256-GCM с AAD и перешифровкой при ротации.
+- `backend/crypto/kuznyechik.mjs` — блочный шифр ГОСТ Р 34.12-2015 «Кузнечик» (128-бит блок, 256-бит ключ, режим гаммирования CTR) с проверкой контрольного вектора RFC 7801.
 - `backend/crypto/blind-index.mjs` — нормализация телефонов/email, слепые индексы HMAC-SHA256 и ключевое хеширование аудит-логов.
 - `backend/crypto/passwords.mjs` — memory-hard хеширование паролей `scrypt` (v1) и dummy-проверка от timing-атак.
 - `backend/crypto/totp.mjs` — TOTP (RFC 6238, HMAC-SHA1, Base32) с `otpauth://` и защитой от повторного использования кода.
