@@ -1,102 +1,232 @@
 # Запуск, Docker, БД, деплой и Яндекс ID
 
-Документ описывает локальный запуск и production-деплой `Istina-Spa` на домен
-`istina.nevarliki.ru`, а также подключение Яндекс ID, Web Push и VK-бэкапов.
+Пошаговая инструкция, как поднять `Istina-Spa` на сервере (`istina.nevarliki.ru`) с нуля,
+откуда брать каждую переменную `.env` и как потом обновлять прод.
+
+## Почему `.env` пустой или его нет
+
+Файл `.env` хранит пароли и ключи шифрования, поэтому он **намеренно исключён из git** (`.gitignore`).
+В репозитории лежит только шаблон [.env.example](../.env.example).
+На сервере ты копируешь его в `.env` и заполняешь значения по шпаргалке ниже.
 
 ## Целевой контур
 
-- **Nginx:** точка входа, раздача собранного Lit SPA (`dist/index.html` и
-  `dist/admin.html`), проксирование `/api/*` на backend-сервис, заголовки
-  безопасности и HTTPS в production.
-- **Backend:** Node.js API-сервис (`backend/server.mjs`) внутри Docker-сети.
-- **PostgreSQL 16:** отдельный контейнер с постоянным Docker volume (`backend/db/schema.sql`).
-- **Сетевая изоляция:** внутренние порты контейнеров пробрасываются только на
-  `127.0.0.1` (`8080` для Nginx, `8787` для backend), наружу смотрит только
-  хостовый HTTPS-прокси / Nginx.
+- **Хостовый Nginx (порт 443 HTTPS):** принимает трафик `https://istina.nevarliki.ru`, держит SSL-сертификат Let's Encrypt и проксирует всё на `127.0.0.1:8080`.
+- **Docker Nginx (`127.0.0.1:8080`):** отдаёт собранный фронт (`dist/index.html` и `dist/admin.html`) и проксирует `/api/*` на backend.
+- **Docker Backend (`127.0.0.1:8787`):** Node.js сервер (`backend/server.mjs`), шифрование ГОСТ Р 34.12-2015 «Кузнечик», сессии, пуши, загрузки.
+- **Docker PostgreSQL 16:** база данных в постоянном volume `istina-pgdata` (данные не теряются при перезапуске контейнеров).
 
-## 1. Подключение Яндекс ID (OAuth 2.0)
+---
 
-1. Откройте [oauth.yandex.ru](https://oauth.yandex.ru/) и нажмите **«Создать приложение»**
-   (для прода и локального dev создайте два отдельных приложения).
-2. Выберите платформу **«Веб-сервисы»**.
-3. Заполните адреса:
-   - **Для production (`istina.nevarliki.ru`):**
-     - **Redirect URI:** `https://istina.nevarliki.ru/api/auth/yandex/callback`
-     - **Suggest Hostname:** `istina.nevarliki.ru`
-   - **Для локального dev:**
-     - **Redirect URI:** `http://localhost:8080/api/auth/yandex/callback`
-     - **Suggest Hostname:** `localhost`
-4. В разделе **«Доступ к данным»** выберите минимально необходимые права:
-   - `login:info` — имя и фамилия (для приветствия и профиля);
-   - `login:email` — email (для привязки аккаунта);
-   - `login:default_phone` — номер телефона (для поиска клиента в студии, записей и лояльности).
-5. После создания скопируйте **ClientID** и **Client secret** в `.env`:
+## Шаг 1. Подготовка сервера (делается 1 раз)
+
+Нужен любой российский VPS на Ubuntu 22.04 / 24.04 (или Debian 12) с привязанным A-записью доменом `istina.nevarliki.ru` на IP сервера.
+
+```bash
+# 1. Обновить пакеты и поставить git, nginx, certbot
+sudo apt update && sudo apt install -y git nginx certbot python3-certbot-nginx curl
+
+# 2. Поставить Docker + Docker Compose
+curl -fsSL https://get.docker.com | sudo sh
+
+# 3. Поставить Node.js 22 (нужен для сборки фронта и генерации ключей)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# 4. Скачать production-ветку репозитория
+git clone -b prod https://github.com/Excess-Lab/Istina-Spa.git /opt/istina-spa
+cd /opt/istina-spa
+npm ci
+cp .env.example .env
+```
+
+---
+
+## Шаг 2. Откуда брать каждую строчку `.env`
+
+Открой `.env` (`nano /opt/istina-spa/.env`). Ниже — разбор **каждой** переменной: что обязательно сразу, а что можно оставить пустым и подключить потом.
+
+### Блок А. Обязательно для запуска (без этого не стартанёт)
+
+#### 1. Режим и домен
+Просто впиши как есть:
+```env
+NODE_ENV=production
+HOST=0.0.0.0
+PORT=8787
+APP_DOMAIN=istina.nevarliki.ru
+ISTINA_ADMIN_RP_ID=istina.nevarliki.ru
+ISTINA_ADMIN_ORIGIN=https://istina.nevarliki.ru
+```
+
+#### 2. Пароль PostgreSQL (`POSTGRES_PASSWORD`)
+Придумывать руками не надо — сгенерируй прямо на сервере:
+```bash
+openssl rand -hex 24
+```
+Выдаст длинную строку вроде `9f4a...c2e1` — вставь её в `.env`:
+```env
+POSTGRES_DB=istina_spa
+POSTGRES_USER=istina
+POSTGRES_PASSWORD=СЮДА_ВЫВОД_КОМАНДЫ
+```
+> **Важно:** `POSTGRES_PASSWORD` используется при первом создании БД. Если потом решишь его поменять, придётся менять пароль и внутри Postgres.
+
+#### 3. Мастер-ключ шифрования БД (`ISTINA_MASTER_KEY`)
+Им шифруются все персональные данные клиентов (ГОСТ «Кузнечик») и подписываются сессии. Сгенерируй командой внутри `/opt/istina-spa`:
+```bash
+node -e "import('./backend/crypto/index.mjs').then(m => console.log('ISTINA_MASTER_KEY=' + m.generateMasterKey('v1')))"
+```
+Скопируй готовую строку `ISTINA_MASTER_KEY=v1:...` целиком в `.env`.
+> **Критично:** сохрани этот ключ в менеджер паролей (Apple Passwords / 1Password / Bitwarden). Если сервер сгорит, без `ISTINA_MASTER_KEY` бэкап базы расшифровать будет невозможно.
+
+#### 4. Логин, пароль и 2FA для админки (`ISTINA_ADMIN_USERS`)
+В production вход в админку защищён scrypt-хешем пароля + одноразовым кодом 2FA (TOTP, как Google Authenticator или Apple Passwords).
+Замени `ТВОЙ_ПОЧТОВЫЙ_ЛОГИН` и `ПРИДУМАЙ_СЛОЖНЫЙ_ПАРОЛЬ` и выполни на сервере:
+```bash
+node -e "import('./backend/crypto/index.mjs').then(m => {
+  const email = 'admin@istina.nevarliki.ru';
+  const password = 'ПРИДУМАЙ_СЛОЖНЫЙ_ПАРОЛЬ';
+  const secret = m.generateTotpSecret();
+  const hash = m.hashPassword(password);
+  console.log('\n=== ДОБАВЬ ЭТОТ КЛЮЧ В GOOGLE AUTHENTICATOR / APPLE PASSWORDS ===');
+  console.log('Секретный ключ (Base32):', secret);
+  console.log('\n=== СКОПИРУЙ ЭТУ СТРОКУ В .env ===');
+  console.log('ISTINA_ADMIN_USERS=' + JSON.stringify([{ email, role: 'admin', passwordHash: hash, totpSecret: secret }]));
+})"
+```
+Что сделать с выводом:
+1. **Секретный ключ (Base32)** добавь в Google Authenticator / Яндекс Ключ / Apple Passwords («Добавить код проверки» → «Ввести ключ настройки», тип по времени).
+2. Строку `ISTINA_ADMIN_USERS=[{"email":...}]` скопируй **целиком в одну строку без кавычек снаружи** в `.env`.
+3. Выстави:
    ```env
-   ISTINA_YANDEX_CLIENT_ID=ваш_client_id
-   ISTINA_YANDEX_CLIENT_SECRET=ваш_client_secret
+   ISTINA_ADMIN_MFA_REQUIRED=true
+   ISTINA_ADMIN_SESSION_TTL_HOURS=12
+   ```
+4. Старые dev-поля `ISTINA_ADMIN_EMAIL`, `ISTINA_ADMIN_PASSWORD`, `ISTINA_ADMIN_TOTP_SECRET` в production не используются — можешь оставить пустыми.
+
+#### 5. Яндекс ID — чтобы клиенты могли входить (`ISTINA_YANDEX_*`)
+1. Зайди на [oauth.yandex.ru](https://oauth.yandex.ru/) под своим Яндекс-аккаунтом.
+2. Нажми **«Создать приложение»** → выбери **«Для авторизации пользователей»** (или платформу **«Веб-сервисы»**).
+3. Название: `Истина Spa`.
+4. В разделе **«Платформы» → «Веб-сервисы»**:
+   - **Redirect URI:** `https://istina.nevarliki.ru/api/auth/yandex/callback`
+   - **Suggest Hostname:** `istina.nevarliki.ru`
+5. В разделе **«Доступ к данным»** поставь галочки:
+   - `login:info` — имя и фамилия
+   - `login:email` — почта
+   - `login:default_phone` — телефон
+6. Нажми **«Создать приложение»**. На открывшейся странице скопируй **ClientID** и **Client secret** в `.env`:
+   ```env
+   ISTINA_YANDEX_CLIENT_ID=твой_client_id
+   ISTINA_YANDEX_CLIENT_SECRET=твой_client_secret
    ISTINA_YANDEX_REDIRECT_URI=https://istina.nevarliki.ru/api/auth/yandex/callback
    ```
 
-## 2. Генерация ключей для `.env`
+---
 
-Скопируйте `.env.example` в `.env` (файл `.env` в `.gitignore`, в git не попадает)
-и сгенерируйте секреты:
+### Блок Б. Опционально (можно оставить пустым при первом запуске)
 
-1. **Мастер-ключ шифрования (`ISTINA_MASTER_KEY`):**
-   ```bash
-   node -e "import('./backend/crypto/index.mjs').then(m => console.log(m.generateMasterKey('v1')))"
-   ```
-2. **Учётная запись администратора (`ISTINA_ADMIN_USERS`) с scrypt + TOTP:**
-   ```bash
-   node -e "import('./backend/crypto/index.mjs').then(m => {
-     const secret = m.generateTotpSecret();
-     const hash = m.hashPassword('ВАШ_СИЛЬНЫЙ_ПАРОЛЬ');
-     console.log('TOTP secret (в Google Authenticator / Apple Passwords):', secret);
-     console.log('ISTINA_ADMIN_USERS=' + JSON.stringify([{ email: 'admin@istina.nevarliki.ru', role: 'admin', passwordHash: hash, totpSecret: secret }]));
-   })"
-   ```
-   В production обязательно выставить `ISTINA_ADMIN_MFA_REQUIRED=true`.
-3. **Ключи Web Push (`ISTINA_VAPID_PUBLIC_KEY` и `ISTINA_VAPID_PRIVATE_KEY`):**
-   ```bash
-   npx web-push generate-vapid-keys
-   ```
-4. **VK-бэкапы (`ISTINA_VK_BACKUP_TOKEN` и `ISTINA_VK_BACKUP_PEER_ID`):**
-   - Получите токен сообщества или пользователя VK с правами `docs` и `messages`.
-   - Укажите `peer_id` чата/диалога, куда будут улетать зашифрованные `.enc.json` архивы.
+#### 6. Web Push — уведомления клиентам и админу о намёках (`ISTINA_VAPID_*`)
+Генерируется за 1 секунду прямо на сервере (никуда регистрироваться не надо):
+```bash
+npx web-push generate-vapid-keys
+```
+Выдаст `Public Key` и `Private Key` — вставь их в `.env`:
+```env
+ISTINA_VAPID_PUBLIC_KEY=СЮДА_PUBLIC_KEY
+ISTINA_VAPID_PRIVATE_KEY=СЮДА_PRIVATE_KEY
+ISTINA_VAPID_SUBJECT=mailto:admin@istina.nevarliki.ru
+```
 
-## 3. Деплой на сервер (`istina.nevarliki.ru`)
+#### 7. Автобэкапы базы в чат ВК (`ISTINA_VK_BACKUP_*`)
+Если пока не нужно — оставь пустыми. Когда захочешь включить:
+1. Создай закрытую группу ВК (только ты в ней) или диалог, куда будут падать зашифрованные файлы `.enc.json`.
+2. В настройках группы: **Работа с API → Ключи доступа → Создать ключ** с правами `Документы` (`docs`) и `Сообщения сообщества` (`messages`). Это `ISTINA_VK_BACKUP_TOKEN`.
+3. `ISTINA_VK_BACKUP_PEER_ID` — ID чата или твоего пользователя (число, например `123456789` для лички или `2000000001` для беседы).
 
-1. На сервере (Ubuntu/Debian с Docker + Docker Compose + Node.js 20+):
-   ```bash
-   git clone https://github.com/Excess-Lab/Istina-Spa.git
-   cd Istina-Spa
-   cp .env.example .env
-   nano .env   # заполнить POSTGRES_PASSWORD, ISTINA_MASTER_KEY, ISTINA_ADMIN_USERS, YANDEX, VAPID, VK
-   ```
-2. Соберите фронтенд (клиент `/` + админка `/admin.html`) и поднимите контейнеры:
-   ```bash
-   npm ci
-   npm run build
-   docker compose up -d --build
-   ```
-3. Проверьте здоровье локально на сервере:
-   ```bash
-   curl -s http://127.0.0.1:8080/api/health
-   # ожидаемый ответ: {"ok":true,"service":"istina-spa-backend","kid":"v1"}
-   ```
-4. Настройте HTTPS на хостовом Nginx (проксирование `443` → `127.0.0.1:8080`) и
-   выпустите сертификат через Let's Encrypt:
-   ```bash
-   sudo certbot --nginx -d istina.nevarliki.ru
-   ```
-   В блоке `location /` хостового Nginx пропишите:
-   ```nginx
-   proxy_pass http://127.0.0.1:8080;
-   proxy_set_header Host $host;
-   proxy_set_header X-Real-IP $remote_addr;
-   proxy_set_header X-Forwarded-Proto $scheme;
-   ```
-5. Откройте `https://istina.nevarliki.ru/` (клиент) и `https://istina.nevarliki.ru/admin.html` (админка).
+---
+
+## Шаг 3. Сборка и запуск контейнеров
+
+После того как сохранил `.env` (`Ctrl+O`, `Enter`, `Ctrl+X` в `nano`):
+
+```bash
+cd /opt/istina-spa
+npm run build
+docker compose up -d --build
+```
+
+Проверь, что всё поднялось и отвечает:
+```bash
+docker compose ps
+curl -s http://127.0.0.1:8080/api/health
+```
+Ожидаемый ответ:
+```json
+{"ok":true,"service":"istina-spa-backend","kid":"v1"}
+```
+Если не ответило — посмотри логи: `docker compose logs -n 50 backend`.
+
+---
+
+## Шаг 4. Подключить домен и HTTPS (Let's Encrypt)
+
+Создай конфиг хостового Nginx `/etc/nginx/sites-available/istina.nevarliki.ru`:
+```bash
+sudo tee /etc/nginx/sites-available/istina.nevarliki.ru > /dev/null <<'EOF'
+server {
+    listen 80;
+    server_name istina.nevarliki.ru;
+
+    client_max_body_size 40m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+EOF
+
+sudo ln -sf /etc/nginx/sites-available/istina.nevarliki.ru /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+
+# Выпустить бесплатный SSL-сертификат и включить редирект на HTTPS
+sudo certbot --nginx -d istina.nevarliki.ru
+```
+
+Готово! Открывай:
+- **Клиент:** `https://istina.nevarliki.ru/`
+- **Админка:** `https://istina.nevarliki.ru/admin.html` (вход: твой email, пароль и 6-значный код из Authenticator).
+
+---
+
+## Шаг 5. Что настроить в админке сразу после запуска
+
+База стартует чистой (без выдуманных мастеров и демо-данных), поэтому сразу зайди в `/admin.html`:
+1. **Настройки** — пропиши ссылку на DIKIDI, адрес студии, загрузи иконку сайта и нажми «Включить пуши на этом устройстве» (чтобы получать уведомления о намёках).
+2. **Мастера** — добавь реальных мастеров и загрузи их видео.
+3. **Лояльность** — проверь/подправь пороги и скидки базового, среднего и высокого уровней.
+
+---
+
+## Как обновлять сайт потом
+
+Когда в ветку `prod` вливаются новые изменения:
+```bash
+cd /opt/istina-spa
+git pull origin prod
+npm ci
+npm run build
+docker compose up -d --build
+```
+База данных (`istina-pgdata`) и загруженные видео/иконки (`istina-uploads`) при этом не стираются.
+
+---
 
 ## Локальные команды разработки и проверки
 
