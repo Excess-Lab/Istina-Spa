@@ -32,7 +32,6 @@ import './rider-flow.js';
 // Вкладки нижнего таббара: все свёрстанные и работающие разделы MVP (неготовые скрыты)
 const TABS = Object.freeze([
   { id: 'home', label: 'главная' },
-  { id: 'health', label: 'здоровье' },
   { id: 'programs', label: 'программы' },
   { id: 'rider', label: 'райдер' },
   { id: 'loyalty', label: 'лояльность' },
