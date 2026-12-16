@@ -2305,6 +2305,15 @@ export class IstinaHome extends LitElement {
               >
                 серт: ${this.previewCertificateKind === 'deposit' ? 'депозит' : 'услуга'}
               </button>
+              <button
+                type="button"
+                class="dev-preview-btn"
+                @click=${() => {
+                  this._showToast('у вас 1 уведомление');
+                }}
+              >
+                тест уведомл.
+              </button>
             </div>
           `
         : nothing}
