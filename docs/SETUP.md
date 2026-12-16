@@ -66,8 +66,8 @@ NODE_ENV=production
 HOST=0.0.0.0
 PORT=8787
 APP_DOMAIN=istinaspa.ru
-ISTINA_ADMIN_RP_ID=istinaspa.ru
-ISTINA_ADMIN_ORIGIN=https://istinaspa.ru
+ISTINA_ADMIN_RP_ID=admin.istinaspa.ru
+ISTINA_ADMIN_ORIGIN=https://admin.istinaspa.ru
 ```
 
 #### 2. Пароль PostgreSQL (`POSTGRES_PASSWORD`)
@@ -188,7 +188,7 @@ curl -s http://127.0.0.1:8080/api/health
 sudo tee /etc/nginx/sites-available/istinaspa.ru > /dev/null <<'EOF'
 server {
     listen 80;
-    server_name istinaspa.ru;
+    server_name istinaspa.ru www.istinaspa.ru admin.istinaspa.ru;
 
     client_max_body_size 40m;
 
@@ -207,12 +207,12 @@ sudo ln -sf /etc/nginx/sites-available/istinaspa.ru /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
 # Выпустить бесплатный SSL-сертификат и включить редирект на HTTPS
-sudo certbot --nginx -d istinaspa.ru
+sudo certbot --nginx -d istinaspa.ru -d www.istinaspa.ru -d admin.istinaspa.ru --redirect --hsts
 ```
 
 Готово! Открывай:
-- **Клиент:** `https://istinaspa.ru/`
-- **Админка:** `https://istinaspa.ru/admin.html` (вход: твой email, пароль и 6-значный код из Authenticator).
+- **Клиент:** `https://istinaspa.ru/` (здесь `/admin.html` и `/api/istina/*` возвращают `404`).
+- **Админка:** `https://admin.istinaspa.ru/` (вход: твой email, пароль и 6-значный код из Authenticator).
 
 ---
 

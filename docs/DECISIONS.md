@@ -66,7 +66,7 @@
 
 ## Прод-домен и ИИ-раздел (09.12.2026, обновлено 16.12.2026)
 
-- **Production-домен приложения:** `istinaspa.ru` (сменён с `istina.nevarliki.ru` 16.12.2026 по решению Макара).
+- **Production-домен приложения:** `istinaspa.ru` (сменён с `istina.nevarliki.ru` 16.12.2026 по решению Макара). Админка вынесена на отдельный поддомен `admin.istinaspa.ru` (`/admin.html` и `/api/istina/*` закрыты `404` на клиентском домене).
 - **Яндекс ID OAuth:** два раздельных OAuth-приложения — продовое на
   `istinaspa.ru` (`https://istinaspa.ru/api/auth/yandex/callback`)
   и отдельное dev-приложение для локальной разработки
