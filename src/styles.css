@@ -3071,7 +3071,12 @@ istina-studio-map-3d {
   cursor: pointer;
 }
 
-/* Световая волна-искажение 1:1 по Swift-референсу (DistortionWavesKit) в палитре Истины */
+/* Оптическая деформация контента под проходящей волной */
+.istina-viewport.is-wave-distorting .home-sheet {
+  filter: url(#istina-wave-displace);
+}
+
+/* Аккуратная медленная световая волна СВЕРХУ ВНИЗ без резких границ в палитре Истины */
 .istina-aura-wave {
   position: absolute;
   inset: 0;
@@ -3081,91 +3086,84 @@ istina-studio-map-3d {
   border-radius: inherit;
 }
 
-/* Переливающееся свечение по периметру рамки экрана (шоколад / золото / карамель / крем) */
+/* Деликатное свечение по периметру рамки */
 .istina-aura-edge {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   box-shadow:
-    inset 0 0 18px 4px rgba(255, 236, 214, 0.85),
-    inset 0 0 42px 12px rgba(196, 138, 108, 0.58),
-    inset 0 0 86px 22px rgba(81, 51, 46, 0.36);
+    inset 0 0 18px 2px rgba(255, 240, 224, 0.72),
+    inset 0 0 40px 6px rgba(176, 124, 98, 0.36),
+    inset 0 0 68px 10px rgba(81, 51, 46, 0.18);
   opacity: 0;
-  animation: istinaAuraEdgeGlow 1750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: istinaAuraEdgeGlow 2300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Вертикальная дугообразная волна оптического размытия и света, прокатывающаяся снизу вверх */
+/* Бесшовная мягкая световая полоса, плавно стекающая СВЕРХУ ВНИЗ (0% -> 100% без резких краёв) */
 .istina-aura-sweep {
   position: absolute;
-  left: -24%;
-  width: 148%;
-  height: 52%;
-  bottom: -54%;
-  border-radius: 50% 50% 35% 35% / 48% 48% 22% 22%;
-  background: radial-gradient(
-    ellipse 82% 66% at 50% 36%,
-    rgba(255, 248, 240, 0.78) 0%,
-    rgba(235, 192, 156, 0.62) 22%,
-    rgba(168, 108, 84, 0.48) 46%,
-    rgba(81, 51, 46, 0.24) 70%,
+  left: -10%;
+  width: 120%;
+  height: 360px;
+  top: -360px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 248, 240, 0) 0%,
+    rgba(222, 182, 152, 0.22) 28%,
+    rgba(255, 246, 236, 0.48) 50%,
+    rgba(160, 108, 86, 0.24) 72%,
     rgba(81, 51, 46, 0) 100%
   );
-  backdrop-filter: blur(26px) saturate(1.35) brightness(1.06);
-  -webkit-backdrop-filter: blur(26px) saturate(1.35) brightness(1.06);
-  mask-image: radial-gradient(ellipse 76% 58% at 50% 42%, #000 12%, rgba(0, 0, 0, 0.65) 48%, transparent 88%);
-  -webkit-mask-image: radial-gradient(ellipse 76% 58% at 50% 42%, #000 12%, rgba(0, 0, 0, 0.65) 48%, transparent 88%);
+  backdrop-filter: blur(12px) saturate(1.22);
+  -webkit-backdrop-filter: blur(12px) saturate(1.22);
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.25) 20%,
+    #000 50%,
+    rgba(0, 0, 0, 0.25) 80%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.25) 20%,
+    #000 50%,
+    rgba(0, 0, 0, 0.25) 80%,
+    transparent 100%
+  );
   will-change: transform, opacity;
-  animation: istinaAuraSweepUp 1180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: istinaAuraSweepDown 2250ms cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
 }
 
-/* Яркая тонкая призматическая кромка гребня волны (как на f_07 / f_08 в Swift-референсе) */
-.istina-aura-rim {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border-top: 6px solid rgba(255, 245, 234, 0.92);
-  box-shadow:
-    0 -8px 26px rgba(244, 198, 156, 0.75),
-    0 12px 34px rgba(138, 86, 68, 0.55);
-  filter: blur(6px);
-}
-
-/* Деликатные мерцающие искорки внутри проходящей волны */
+/* Деликатные светящиеся пылинки внутри проходящей волны */
 .istina-aura-sparkles {
   position: absolute;
-  inset: 10% 16%;
+  inset: 22% 14%;
   background-image:
-    radial-gradient(1.6px 1.6px at 12% 36%, rgba(255, 252, 248, 0.98), transparent),
-    radial-gradient(2.2px 2.2px at 22% 48%, rgba(255, 242, 224, 0.92), transparent),
-    radial-gradient(1.4px 1.4px at 31% 28%, rgba(255, 255, 255, 0.95), transparent),
-    radial-gradient(2px 2px at 42% 44%, rgba(255, 248, 238, 0.95), transparent),
-    radial-gradient(1.5px 1.5px at 53% 34%, rgba(255, 255, 255, 0.92), transparent),
-    radial-gradient(2.2px 2.2px at 64% 52%, rgba(255, 238, 218, 0.9), transparent),
-    radial-gradient(1.4px 1.4px at 74% 38%, rgba(255, 255, 255, 0.95), transparent),
-    radial-gradient(1.8px 1.8px at 85% 46%, rgba(255, 246, 232, 0.9), transparent),
-    radial-gradient(1.5px 1.5px at 28% 64%, rgba(255, 250, 242, 0.85), transparent),
-    radial-gradient(1.6px 1.6px at 48% 60%, rgba(255, 255, 255, 0.88), transparent),
-    radial-gradient(2px 2px at 69% 26%, rgba(255, 246, 234, 0.92), transparent),
-    radial-gradient(1.4px 1.4px at 80% 62%, rgba(255, 255, 255, 0.85), transparent);
-  opacity: 0.95;
+    radial-gradient(1.5px 1.5px at 14% 42%, rgba(255, 255, 255, 0.9), transparent),
+    radial-gradient(1.8px 1.8px at 27% 56%, rgba(255, 244, 232, 0.8), transparent),
+    radial-gradient(1.2px 1.2px at 41% 36%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1.6px 1.6px at 56% 50%, rgba(255, 248, 240, 0.88), transparent),
+    radial-gradient(1.4px 1.4px at 71% 40%, rgba(255, 255, 255, 0.82), transparent),
+    radial-gradient(1.8px 1.8px at 84% 58%, rgba(255, 242, 226, 0.78), transparent);
+  opacity: 0.75;
 }
 
-@keyframes istinaAuraSweepUp {
+@keyframes istinaAuraSweepDown {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14%, 0) scaleX(0.9) scaleY(0.78);
+    transform: translate3d(0, 0, 0);
   }
-  16% {
+  15% {
     opacity: 1;
-    transform: translate3d(0, -64%, 0) scaleX(1.04) scaleY(1.06);
   }
-  58% {
-    opacity: 0.96;
-    transform: translate3d(0, -198%, 0) scaleX(1.08) scaleY(1.14);
+  82% {
+    opacity: 0.9;
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -330%, 0) scaleX(1.14) scaleY(0.95);
+    transform: translate3d(0, calc(100vh + 360px), 0);
   }
 }
 
@@ -3173,11 +3171,11 @@ istina-studio-map-3d {
   0% {
     opacity: 0;
   }
-  18% {
+  22% {
     opacity: 1;
   }
-  62% {
-    opacity: 0.82;
+  70% {
+    opacity: 0.65;
   }
   100% {
     opacity: 0;
