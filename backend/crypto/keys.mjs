@@ -10,6 +10,7 @@ import { hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const CRYPTO_DOMAINS = Object.freeze([
   'pii-encryption',
+  'pii-mac',
   'blind-index',
   'session-signing',
   'audit-hash',
