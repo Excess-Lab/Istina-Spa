@@ -2967,8 +2967,83 @@ istina-studio-map-3d {
     opacity: 1;
   }
   50% {
-    transform: translate3d(0, -3.5px, 0);
-    opacity: 0.82;
+    transform: translate3d(0, -5px, 0);
+    opacity: 0.78;
+  }
+}
+
+/* Многослойная живая волна (в духе libraries.dev/waves) при отправке и уведомлениях */
+.istina-waves-fx {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 220px;
+  pointer-events: none;
+  z-index: 45;
+  overflow: hidden;
+  animation: istinaWavesLifecycle 2200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.istina-waves-svg {
+  width: 150%;
+  height: 100%;
+  display: block;
+}
+
+.istina-wave-layer {
+  will-change: transform;
+}
+
+.istina-wave-layer--1 {
+  fill: rgba(81, 51, 46, 0.14);
+  animation: istinaWaveShift 2200ms linear infinite;
+}
+
+.istina-wave-layer--2 {
+  fill: rgba(81, 51, 46, 0.1);
+  animation: istinaWaveShiftRev 2800ms linear infinite;
+}
+
+.istina-wave-layer--3 {
+  fill: rgba(255, 255, 255, 0.42);
+  animation: istinaWaveShift 1900ms linear infinite;
+}
+
+@keyframes istinaWaveShift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-220px, 0, 0);
+  }
+}
+
+@keyframes istinaWaveShiftRev {
+  0% {
+    transform: translate3d(-200px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes istinaWavesLifecycle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 75%, 0);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(0, 8%, 0);
+  }
+  65% {
+    opacity: 0.92;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 35%, 0);
   }
 }
 

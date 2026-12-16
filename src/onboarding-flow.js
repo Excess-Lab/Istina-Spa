@@ -695,6 +695,27 @@ export class IstinaApp extends LitElement {
             : nothing}
         </div>
 
+        ${this.topNotice
+          ? html`
+              <div class="istina-waves-fx" aria-hidden="true" data-key=${this.topNoticeKey}>
+                <svg class="istina-waves-svg" viewBox="0 0 440 160" preserveAspectRatio="none">
+                  <path
+                    class="istina-wave-layer istina-wave-layer--1"
+                    d="M0 90 Q 55 45, 110 90 T 220 90 T 330 90 T 440 90 T 550 90 T 660 90 L 660 160 L 0 160 Z"
+                  />
+                  <path
+                    class="istina-wave-layer istina-wave-layer--2"
+                    d="M0 102 Q 65 62, 130 102 T 260 102 T 390 102 T 520 102 T 650 102 L 650 160 L 0 160 Z"
+                  />
+                  <path
+                    class="istina-wave-layer istina-wave-layer--3"
+                    d="M0 114 Q 50 82, 100 114 T 200 114 T 300 114 T 400 114 T 500 114 T 600 114 L 600 160 L 0 160 Z"
+                  />
+                </svg>
+              </div>
+            `
+          : nothing}
+
         ${this.stage === 'home'
           ? html`
               <istina-home

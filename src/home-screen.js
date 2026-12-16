@@ -777,6 +777,7 @@ export class IstinaHome extends LitElement {
         recipientPhone: this.hintRecipientPhone,
       }),
     }).catch(() => {});
+    this._showToast('намёк бережно передан');
     this.hintStep = 4;
   }
 
