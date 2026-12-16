@@ -76,6 +76,7 @@ export class IstinaAdmin extends LitElement {
     privacyPhone: { type: String },
     adjustClientId: { type: Number },
     adjustPoints: { type: Number },
+    isNight: { type: Boolean },
   };
 
   constructor() {
@@ -137,6 +138,7 @@ export class IstinaAdmin extends LitElement {
     this.privacyPhone = '';
     this.adjustClientId = 1;
     this.adjustPoints = 100;
+    this.isNight = false;
     this._toastTimer = null;
   }
 
@@ -624,17 +626,47 @@ export class IstinaAdmin extends LitElement {
     `;
   }
 
+  async _handleLogout() {
+    try {
+      await this._api('/api/auth/logout', { method: 'POST', body: {} });
+    } catch {
+      // ignore
+    }
+    this.authenticated = false;
+  }
+
+  _toggleTheme() {
+    this.isNight = !this.isNight;
+  }
+
+  _todayLabel() {
+    return new Intl.DateTimeFormat('ru-RU', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(new Date());
+  }
+
   render() {
     if (!this.authenticated) return this._renderLogin();
 
+    const metrics = [
+      { value: this.clients.length, label: 'клиенты' },
+      { value: this.hints.length, label: 'намёки' },
+      { value: this.subscriptions.length, label: 'абонементы' },
+      { value: this.certificates.length, label: 'сертификаты' },
+      { value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
+      { value: this.backupRuns.length, label: 'бэкапы' },
+    ];
+
     return html`
-      <div class="admin-layout">
-        <header class="admin-header">
+      <div class="admin-shell ${this.isNight ? 'is-night' : ''}">
+        <aside class="admin-sidebar">
           <div class="admin-brand-row">
-            <span class="admin-brand">ИСтИНа</span>
+            <span class="admin-brand">ISTINA</span>
             <span class="admin-badge">админка</span>
           </div>
-          <nav class="admin-tabs">
+          <nav class="admin-nav">
             ${ADMIN_TABS.map(
               (t) => html`
                 <button
@@ -649,9 +681,40 @@ export class IstinaAdmin extends LitElement {
               `,
             )}
           </nav>
-        </header>
+        </aside>
 
-        <main class="admin-main">
+        <section class="admin-workspace">
+          <header class="admin-workspace-head">
+            <div>
+              <p class="admin-date-label">${this._todayLabel()}</p>
+              <h1 class="admin-hero-title">рабочее пространство</h1>
+            </div>
+            <div class="admin-head-actions">
+              <button type="button" class="admin-pill-btn" @click=${this._toggleTheme}>
+                ${this.isNight ? 'светлая тема' : 'тёмная тема'}
+              </button>
+              <button type="button" class="admin-pill-btn admin-pill-btn--primary" @click=${this._loadAll}>
+                обновить
+              </button>
+              <button type="button" class="admin-pill-btn" @click=${this._handleLogout}>
+                выйти
+              </button>
+            </div>
+          </header>
+
+          <div class="admin-metrics-bar">
+            ${metrics.map(
+              (m) => html`
+                <span class="admin-metric-item">
+                  <span class="admin-metric-val">${m.value}</span>
+                  <span>${m.label}</span>
+                </span>
+              `,
+            )}
+          </div>
+
+          <div class="admin-panel">
+            <main class="admin-main">
           ${this.activeTab === 'clients'
             ? html`
                 <div class="admin-card">
@@ -1459,7 +1522,9 @@ export class IstinaAdmin extends LitElement {
                 </div>
               `
             : nothing}
-        </main>
+            </main>
+          </div>
+        </section>
 
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </div>
