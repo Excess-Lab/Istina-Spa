@@ -1,0 +1,11 @@
+{
+  "name": "Истина — студия спа и массажа",
+  "short_name": "Истина",
+  "description": "Студия спа и массажа в Волжском",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#51332e",
+  "theme_color": "#51332e"
+}
