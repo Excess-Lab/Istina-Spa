@@ -13,6 +13,7 @@
 import { LitElement, html, nothing } from 'lit';
 
 const ADMIN_TABS = Object.freeze([
+  { id: 'calendar', label: 'календарь' },
   { id: 'clients', label: 'клиенты' },
   { id: 'hints', label: 'намёки' },
   { id: 'loyalty', label: 'лояльность' },
@@ -22,6 +23,16 @@ const ADMIN_TABS = Object.freeze([
   { id: 'backups', label: 'бэкапы и аудит' },
   { id: 'settings', label: 'настройки' },
 ]);
+
+const QUICK_SLOTS = Object.freeze(['10:00', '11:30', '13:00', '15:00', '17:00', '19:00', '20:30']);
+
+function toLocalDateKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function readCookie(name) {
   const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -80,12 +91,24 @@ export class IstinaAdmin extends LitElement {
     newClientName: { type: String },
     newClientPhone: { type: String },
     newClientBirth: { type: String },
+    appointments: { type: Array },
+    calendarDate: { type: String },
+    calendarWeekOffset: { type: Number },
+    qbClientId: { type: String },
+    qbGuestName: { type: String },
+    qbGuestPhone: { type: String },
+    qbMasterId: { type: String },
+    qbServiceName: { type: String },
+    qbDate: { type: String },
+    qbTime: { type: String },
+    qbDuration: { type: Number },
+    qbNotes: { type: String },
   };
 
   constructor() {
     super();
     this.authenticated = false;
-    this.activeTab = 'clients';
+    this.activeTab = 'calendar';
     this.loginEmail = '';
     this.loginPassword = '';
     this.loginTotp = '';
@@ -145,6 +168,18 @@ export class IstinaAdmin extends LitElement {
     this.newClientName = '';
     this.newClientPhone = '';
     this.newClientBirth = '';
+    this.appointments = [];
+    this.calendarDate = toLocalDateKey(new Date());
+    this.calendarWeekOffset = 0;
+    this.qbClientId = '';
+    this.qbGuestName = '';
+    this.qbGuestPhone = '';
+    this.qbMasterId = '';
+    this.qbServiceName = 'тайга и тёплые камни';
+    this.qbDate = toLocalDateKey(new Date());
+    this.qbTime = '15:00';
+    this.qbDuration = 90;
+    this.qbNotes = '';
     this._toastTimer = null;
   }
 
@@ -218,6 +253,7 @@ export class IstinaAdmin extends LitElement {
   async _loadAll() {
     try {
       const [
+        calendarRes,
         clientsRes,
         hintsRes,
         loyaltyRes,
@@ -232,6 +268,7 @@ export class IstinaAdmin extends LitElement {
         servicesRes,
         passkeysRes,
       ] = await Promise.all([
+        this._api('/api/istina/calendar'),
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
         this._api('/api/istina/hints'),
         this._api('/api/istina/loyalty'),
@@ -246,6 +283,7 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/services'),
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
       ]);
+      this.appointments = calendarRes?.appointments || [];
       this.clients = clientsRes.clients || [];
       this.hints = hintsRes.hints || [];
       this.loyaltyAccounts = loyaltyRes.accounts || [];
@@ -632,6 +670,85 @@ export class IstinaAdmin extends LitElement {
     `;
   }
 
+  _getCalendarWeekDays() {
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + this.calendarWeekOffset * 7);
+    const fmtWd = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' });
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      const key = toLocalDateKey(d);
+      const count = this.appointments.filter((a) => String(a.startAt || '').startsWith(key)).length;
+      days.push({
+        key,
+        weekday: fmtWd.format(d),
+        dayNum: d.getDate(),
+        count,
+      });
+    }
+    return days;
+  }
+
+  async _handleQuickBook(e) {
+    e.preventDefault();
+    try {
+      let clientId = this.qbClientId ? Number(this.qbClientId) : 0;
+      if (!clientId) {
+        if (!this.qbGuestName.trim() || !this.qbGuestPhone.trim()) {
+          this._notify('выберите гостя или введите имя и телефон');
+          return;
+        }
+        const created = await this._api('/api/istina/clients', {
+          method: 'POST',
+          body: { fullName: this.qbGuestName.trim(), phone: this.qbGuestPhone.trim() },
+        });
+        clientId = created.client?.id;
+      }
+
+      const startIso = `${this.qbDate}T${this.qbTime}:00`;
+      const startDate = new Date(startIso);
+      const endDate = new Date(startDate.getTime() + (Number(this.qbDuration) || 60) * 60000);
+      const pad = (n) => String(n).padStart(2, '0');
+      const endIso = `${toLocalDateKey(endDate)}T${pad(endDate.getHours())}:${pad(endDate.getMinutes())}:00`;
+
+      const notesParts = [];
+      if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
+      if (this.qbNotes.trim()) notesParts.push(this.qbNotes.trim());
+
+      await this._api('/api/istina/appointments/create', {
+        method: 'POST',
+        body: {
+          clientId,
+          masterId: this.qbMasterId ? Number(this.qbMasterId) : this.masters[0]?.id || null,
+          startAt: startIso,
+          endAt: endIso,
+          notes: notesParts.join(', ') || null,
+        },
+      });
+
+      this.calendarDate = this.qbDate;
+      this.qbGuestName = '';
+      this.qbGuestPhone = '';
+      this.qbNotes = '';
+      await this._loadAll();
+      this._notify('запись создана в календаре');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleApptStatus(id, status) {
+    try {
+      await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
+      await this._loadAll();
+      this._notify('статус записи обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
   async _handleCreateClient(e) {
     e.preventDefault();
     if (!this.newClientName.trim() || !this.newClientPhone.trim()) {
@@ -681,7 +798,11 @@ export class IstinaAdmin extends LitElement {
   render() {
     if (!this.authenticated) return this._renderLogin();
 
+    const todayKey = toLocalDateKey(new Date());
+    const todayApptsCount = this.appointments.filter((a) => String(a.startAt || '').startsWith(todayKey)).length;
+
     const tabCounts = {
+      calendar: todayApptsCount || this.appointments.length,
       clients: this.clients.length,
       hints: this.hints.filter((h) => h.status === 'new').length || this.hints.length,
       loyalty: this.loyaltyAccounts.length,
@@ -693,10 +814,10 @@ export class IstinaAdmin extends LitElement {
     };
 
     const kpiCards = [
+      { tab: 'calendar', value: todayApptsCount, label: 'записи сегодня' },
       { tab: 'clients', value: this.clients.length, label: 'клиенты' },
       { tab: 'hints', value: this.hints.length, label: 'намёки' },
-      { tab: 'passes', value: this.subscriptions.length, label: 'абонементы' },
-      { tab: 'passes', value: this.certificates.length, label: 'сертификаты' },
+      { tab: 'passes', value: this.subscriptions.length + this.certificates.length, label: 'абон. и серт.' },
       { tab: 'push', value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
       { tab: 'backups', value: this.backupRuns.length, label: 'бэкапы' },
     ];
@@ -771,6 +892,16 @@ export class IstinaAdmin extends LitElement {
               <button type="submit" class="admin-pill-btn admin-pill-btn--primary">принять код</button>
             </form>
             <div class="admin-quick-actions">
+              <button
+                type="button"
+                class="admin-chip is-on"
+                @click=${() => {
+                  this.activeTab = 'calendar';
+                  this.qbDate = this.calendarDate;
+                }}
+              >
+                + быстрая запись
+              </button>
               <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'passes'; }}>
                 + абонемент / серт
               </button>
@@ -802,6 +933,271 @@ export class IstinaAdmin extends LitElement {
 
           <div class="admin-panel">
             <main class="admin-main">
+          ${this.activeTab === 'calendar'
+            ? (() => {
+                const weekDays = this._getCalendarWeekDays();
+                const dayAppts = this.appointments
+                  .filter((a) => String(a.startAt || '').startsWith(this.calendarDate))
+                  .sort((a, b) => String(a.startAt).localeCompare(String(b.startAt)));
+                const clientMap = new Map(this.clients.map((c) => [c.id, c]));
+                const masterMap = new Map(this.masters.map((m) => [m.id, m]));
+                return html`
+                  <div class="admin-grid-2">
+                    <div class="admin-card admin-stack">
+                      <div class="admin-cal-head">
+                        <div>
+                          <h2 class="admin-h2">календарь записей</h2>
+                          <p class="admin-sub">выберите день, чтобы посмотреть записи и поменять статус</p>
+                        </div>
+                        <div class="admin-row-actions">
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset -= 1;
+                            }}
+                          >
+                            ←
+                          </button>
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset = 0;
+                              this.calendarDate = toLocalDateKey(new Date());
+                              this.qbDate = this.calendarDate;
+                            }}
+                          >
+                            сегодня
+                          </button>
+                          <button
+                            type="button"
+                            class="admin-chip"
+                            @click=${() => {
+                              this.calendarWeekOffset += 1;
+                            }}
+                          >
+                            →
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="admin-cal-strip">
+                        ${weekDays.map(
+                          (d) => html`
+                            <button
+                              type="button"
+                              class="admin-cal-day ${this.calendarDate === d.key ? 'is-active' : ''}"
+                              @click=${() => {
+                                this.calendarDate = d.key;
+                                this.qbDate = d.key;
+                              }}
+                            >
+                              <span class="admin-cal-wd">${d.weekday}</span>
+                              <span class="admin-cal-num">${d.dayNum}</span>
+                              <span class="admin-cal-cnt">${d.count || ''}</span>
+                            </button>
+                          `,
+                        )}
+                      </div>
+
+                      <div class="admin-list">
+                        ${dayAppts.length
+                          ? dayAppts.map((a) => {
+                              const cl = clientMap.get(a.clientId);
+                              const ms = masterMap.get(a.masterId);
+                              const timeRange = `${String(a.startAt || '').slice(11, 16)} - ${String(a.endAt || '').slice(11, 16)}`;
+                              return html`
+                                <div class="admin-list-row">
+                                  <div>
+                                    <div class="admin-row-title">
+                                      ${timeRange} ${cl?.fullName || `клиент #${a.clientId}`}
+                                    </div>
+                                    <div class="admin-row-meta">
+                                      ${ms ? `мастер: ${ms.name}` : 'мастер не выбран'}${a.notes ? `, ${a.notes}` : ''}
+                                    </div>
+                                    <div class="admin-row-meta">статус: ${a.status}</div>
+                                  </div>
+                                  <div class="admin-row-actions">
+                                    <button
+                                      type="button"
+                                      class="admin-chip ${a.status === 'confirmed' ? 'is-on' : ''}"
+                                      @click=${() => this._handleApptStatus(a.id, 'confirmed')}
+                                    >
+                                      подтвердить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="admin-chip ${a.status === 'completed' ? 'is-on' : ''}"
+                                      @click=${() => this._handleApptStatus(a.id, 'completed')}
+                                    >
+                                      завершить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="admin-chip"
+                                      @click=${() => this._handleApptStatus(a.id, 'cancelled')}
+                                    >
+                                      отмена
+                                    </button>
+                                  </div>
+                                </div>
+                              `;
+                            })
+                          : html`<div class="admin-empty">на ${this.calendarDate} записей пока нет</div>`}
+                      </div>
+                    </div>
+
+                    <form class="admin-card admin-stack" @submit=${this._handleQuickBook}>
+                      <h2 class="admin-h2">быстрая запись</h2>
+                      <p class="admin-sub">выберите существующего гостя или сразу введите нового</p>
+
+                      <label class="admin-field">
+                        <span>существующий гость</span>
+                        <select
+                          class="admin-input"
+                          .value=${this.qbClientId}
+                          @change=${(e) => {
+                            this.qbClientId = e.target.value;
+                          }}
+                        >
+                          <option value="">новый гость (ввести ниже)</option>
+                          ${this.clients.map(
+                            (c) => html`
+                              <option value=${String(c.id)}>
+                                ${c.fullName || 'без имени'} (${c.phoneFormatted || `#${c.id}`})
+                              </option>
+                            `,
+                          )}
+                        </select>
+                      </label>
+
+                      ${!this.qbClientId
+                        ? html`
+                            <div class="admin-inline-form">
+                              <input
+                                class="admin-input"
+                                type="text"
+                                placeholder="имя гостя"
+                                .value=${this.qbGuestName}
+                                @input=${(e) => {
+                                  this.qbGuestName = e.target.value;
+                                }}
+                              />
+                              <input
+                                class="admin-input"
+                                type="tel"
+                                placeholder="+7 999 000 00 00"
+                                .value=${this.qbGuestPhone}
+                                @input=${(e) => {
+                                  this.qbGuestPhone = e.target.value;
+                                }}
+                              />
+                            </div>
+                          `
+                        : nothing}
+
+                      <div class="admin-inline-form">
+                        <label class="admin-field" style="flex: 1">
+                          <span>дата</span>
+                          <input
+                            type="date"
+                            .value=${this.qbDate}
+                            @input=${(e) => {
+                              this.qbDate = e.target.value;
+                            }}
+                          />
+                        </label>
+                        <label class="admin-field" style="width: 120px">
+                          <span>время</span>
+                          <input
+                            type="time"
+                            .value=${this.qbTime}
+                            @input=${(e) => {
+                              this.qbTime = e.target.value;
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <div class="admin-row-actions">
+                        ${QUICK_SLOTS.map(
+                          (slot) => html`
+                            <button
+                              type="button"
+                              class="admin-chip ${this.qbTime === slot ? 'is-on' : ''}"
+                              @click=${() => {
+                                this.qbTime = slot;
+                              }}
+                            >
+                              ${slot}
+                            </button>
+                          `,
+                        )}
+                      </div>
+
+                      <div class="admin-inline-form">
+                        <label class="admin-field" style="flex: 1">
+                          <span>мастер</span>
+                          <select
+                            class="admin-input"
+                            .value=${this.qbMasterId}
+                            @change=${(e) => {
+                              this.qbMasterId = e.target.value;
+                            }}
+                          >
+                            ${this.masters.map(
+                              (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
+                            )}
+                          </select>
+                        </label>
+                        <label class="admin-field" style="width: 120px">
+                          <span>длительность</span>
+                          <select
+                            class="admin-input"
+                            .value=${String(this.qbDuration)}
+                            @change=${(e) => {
+                              this.qbDuration = Number(e.target.value) || 60;
+                            }}
+                          >
+                            <option value="60">60 мин</option>
+                            <option value="90">90 мин</option>
+                            <option value="120">120 мин</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <label class="admin-field">
+                        <span>процедура</span>
+                        <input
+                          type="text"
+                          placeholder="тайга и тёплые камни"
+                          .value=${this.qbServiceName}
+                          @input=${(e) => {
+                            this.qbServiceName = e.target.value;
+                          }}
+                        />
+                      </label>
+
+                      <label class="admin-field">
+                        <span>заметка массажисту (шифруется)</span>
+                        <input
+                          type="text"
+                          placeholder="например: тишина, бережно в шее"
+                          .value=${this.qbNotes}
+                          @input=${(e) => {
+                            this.qbNotes = e.target.value;
+                          }}
+                        />
+                      </label>
+
+                      <button type="submit" class="btn-primary home-cta-btn">записать гостя</button>
+                    </form>
+                  </div>
+                `;
+              })()
+            : nothing}
+
           ${this.activeTab === 'clients'
             ? html`
                 <div class="admin-card">

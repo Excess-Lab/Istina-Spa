@@ -712,3 +712,62 @@
   line-height: 1.4;
   color: var(--adm-muted);
 }
+
+/* --- Календарь записей --- */
+.admin-cal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-cal-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.admin-cal-day {
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-radius-sm);
+  background: var(--adm-bg);
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  color: var(--adm-ink);
+  transition: background 160ms var(--adm-ease), border-color 160ms var(--adm-ease);
+}
+
+.admin-cal-day:hover {
+  border-color: var(--adm-border-strong);
+}
+
+.admin-cal-day.is-active {
+  background: var(--adm-accent);
+  color: var(--adm-accent-ink);
+  border-color: transparent;
+}
+
+.admin-cal-wd {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  opacity: 0.7;
+  text-transform: lowercase;
+}
+
+.admin-cal-num {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.admin-cal-cnt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  min-height: 11px;
+  opacity: 0.75;
+}
