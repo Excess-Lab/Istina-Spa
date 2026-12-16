@@ -772,17 +772,6 @@ export class IstinaApp extends LitElement {
                 @click=${this._closeNotifDrawer}
               >
                 <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
-                  <div class="top-notif-head">
-                    <span class="top-notif-title">уведомления</span>
-                    <button
-                      type="button"
-                      class="top-notif-read-btn"
-                      @click=${this._markAllNotificationsRead}
-                    >
-                      прочитано
-                    </button>
-                  </div>
-
                   <div class="top-notif-list">
                     ${this.notifications.map(
                       (n) => html`
@@ -796,6 +785,14 @@ export class IstinaApp extends LitElement {
                       `,
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn"
+                    @click=${this._markAllNotificationsRead}
+                  >
+                    прочитать всё
+                  </button>
 
                   <div class="top-notif-handle" @click=${this._closeNotifDrawer}></div>
                 </div>
