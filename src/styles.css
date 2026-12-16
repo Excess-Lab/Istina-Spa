@@ -70,15 +70,14 @@ istina-app {
   height: 100%;
 }
 
-/* Основной мобильный фрейм 440x956 (на телефоне — на весь экран) */
+/* Основной мобильный фрейм (на телефоне — на весь экран, на десктопе — чистая колонка 440px без рамки-скругления) */
 .istina-viewport {
   position: relative;
   width: min(100vw, 440px);
-  height: min(100dvh, 956px);
+  height: 100dvh;
   background: var(--bg-page);
   overflow: hidden;
-  border-radius: 44px;
-  corner-shape: squircle;
+  border-radius: 0;
   user-select: none;
 }
 
