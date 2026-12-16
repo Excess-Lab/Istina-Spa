@@ -3149,28 +3149,20 @@ istina-aura-wave,
 
 .aura-wave-lens {
   position: absolute;
-  left: -26%;
-  width: 152%;
-  height: 250px;
-  top: 0;
+  inset: 0;
   opacity: 0;
-  backdrop-filter: blur(16px) saturate(1.25) contrast(1.04);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25) contrast(1.04);
-  mask-image: radial-gradient(
-    ellipse 64% 48% at 50% 50%,
-    #000 0%,
-    rgba(0, 0, 0, 0.72) 34%,
-    rgba(0, 0, 0, 0.16) 66%,
-    transparent 94%
-  );
-  -webkit-mask-image: radial-gradient(
-    ellipse 64% 48% at 50% 50%,
-    #000 0%,
-    rgba(0, 0, 0, 0.72) 34%,
-    rgba(0, 0, 0, 0.16) 66%,
-    transparent 94%
-  );
-  will-change: transform, opacity;
+  backdrop-filter: blur(26px) saturate(1.28) brightness(1.03);
+  -webkit-backdrop-filter: blur(26px) saturate(1.28) brightness(1.03);
+  will-change: opacity, mask-image;
+}
+
+.aura-wave-rim {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  backdrop-filter: blur(8px) contrast(1.08) brightness(1.07);
+  -webkit-backdrop-filter: blur(8px) contrast(1.08) brightness(1.07);
+  will-change: opacity, mask-image;
 }
 
 .home-cta-btn:active,

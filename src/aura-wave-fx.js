@@ -1,12 +1,13 @@
 /*
-  Живой Canvas-эффект световой волны 1:1 по мотивам Swift DistortionWavesKit
-  в тёплой палитре Истины (жемчуг, тёплое золото, терракота, глубокий шоколад):
-  - плавная изогнутая дуга-фронт с 3-слойным тёплым хроматическим переливом,
-    проходящая сверху вниз за ~2.2 сек;
-  - синхронная локальная линза размытия (backdrop-filter: blur) строго в дуге
-    без резких границ;
-  - 65 мерцающих частиц-искорок, вспыхивающих в гребне волны;
-  - живой переливающийся ореол по периметру рамки экрана.
+  Живой Canvas + Radial-Lens эффект волны-искажения 1:1 по Swift-референсу
+  DistortionWavesKit (f_06..f_11) в тёплой палитре Истины:
+  - глубокий изогнутый купол волны (расходящееся радиальное кольцо сверху вниз),
+    без резких границ и без просадок FPS (без тяжёлого ctx.filter);
+  - синхронная изогнутая линза размытия (radial-gradient mask + backdrop-filter: blur(26px))
+    и тонкий преломляющий гребень строго по дуге купола;
+  - 120 тонких мерцающих искорок (звёздная пыль) внутри и за гребнем волны;
+  - органичное переливающееся свечение по всему периметру экрана (как на f_09..f_11),
+    мягко скользящее вдоль краёв и растворяющееся после прохода волны.
 */
 import { LitElement, html } from 'lit';
 
@@ -40,6 +41,7 @@ export class IstinaAuraWave extends LitElement {
     cancelAnimationFrame(this._raf);
     const canvas = this.querySelector('.aura-wave-canvas');
     const lens = this.querySelector('.aura-wave-lens');
+    const rim = this.querySelector('.aura-wave-rim');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -52,191 +54,219 @@ export class IstinaAuraWave extends LitElement {
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 65 мелких звёздочек/искорок по всей площади экрана, вспыхивающих при проходе волны
-    const sparkles = Array.from({ length: 65 }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      r: 0.7 + Math.random() * 1.5,
-      twinkle: Math.random() * Math.PI * 2,
-      driftX: (Math.random() - 0.5) * 0.35,
-      driftY: 0.18 + Math.random() * 0.45,
+    // Центр расходящегося купола сверху по центру экрана
+    const cx = w * 0.5;
+    const cy = -h * 0.14;
+    const maxR = Math.hypot(w * 0.58, h * 1.18) + 220;
+
+    // 120 мелких звёздочек/искорок (как в f_07 / f_08)
+    const sparkles = Array.from({ length: 120 }, () => {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      return {
+        x,
+        y,
+        r: 0.55 + Math.random() * 0.95,
+        bright: Math.random() > 0.82,
+        twinkle: Math.random() * Math.PI * 2,
+        speed: 0.008 + Math.random() * 0.01,
+        driftX: (Math.random() - 0.5) * 0.18,
+        driftY: 0.12 + Math.random() * 0.28,
+      };
+    });
+
+    // 12 органичных «облачков» свечения, скользящих по периметру экрана (как в f_09..f_11)
+    const edgeColors = [
+      [244, 202, 160], // тёплое шампанское золото
+      [214, 138, 108], // розовая терракота
+      [255, 248, 240], // жемчужный свет
+      [164, 98, 78], // тёплая бронза
+      [236, 180, 140], // карамель
+      [112, 68, 58], // мягкий эспрессо
+    ];
+    const edgeBlobs = Array.from({ length: 12 }, (_, idx) => ({
+      offset: idx / 12,
+      speed: 0.09 + (idx % 3) * 0.032,
+      size: 62 + (idx % 4) * 24,
+      color: edgeColors[idx % edgeColors.length],
+      phase: idx * 1.15,
     }));
 
-    const duration = 2250;
+    const perimeter = 2 * (w + h);
+    const pointOnPerimeter = (u) => {
+      const d = (((u % 1) + 1) % 1) * perimeter;
+      if (d < w) return { x: d, y: 0 };
+      if (d < w + h) return { x: w, y: d - w };
+      if (d < 2 * w + h) return { x: w - (d - w - h), y: h };
+      return { x: 0, y: h - (d - 2 * w - h) };
+    };
+
+    const waveDuration = 1750;
+    const totalDuration = 2700;
     const start = performance.now();
 
-    const drawArc = (yCenter, thickness, colorStops, curveAmp, phase) => {
-      ctx.save();
-      ctx.beginPath();
-      const steps = 28;
-      // Верхняя дуга гребня (выгнутая вниз, как на f_07/f_08 в Swift-референсе)
-      for (let i = 0; i <= steps; i += 1) {
-        const t = i / steps;
-        const x = -20 + t * (w + 40);
-        const arch = Math.sin(t * Math.PI) * curveAmp;
-        const ripple = Math.sin(t * Math.PI * 3 + phase) * 5;
-        const y = yCenter - thickness * 0.45 + arch + ripple;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      // Нижняя дуга
-      for (let i = steps; i >= 0; i -= 1) {
-        const t = i / steps;
-        const x = -20 + t * (w + 40);
-        const arch = Math.sin(t * Math.PI) * (curveAmp * 0.65);
-        const y = yCenter + thickness * 0.55 + arch;
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-
-      const grad = ctx.createLinearGradient(0, yCenter - thickness * 0.6, 0, yCenter + thickness * 0.75);
-      for (const [stop, col] of colorStops) {
-        grad.addColorStop(stop, col);
-      }
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.restore();
+    // Плавная S-кривая без рывков
+    const easeWave = (t) => {
+      const clamped = Math.max(0, Math.min(1, t));
+      const smooth = clamped < 0.5
+        ? 2 * clamped * clamped
+        : 1 - Math.pow(-2 * clamped + 2, 2) / 2;
+      const out = 1 - Math.pow(1 - clamped, 2.2);
+      return smooth * 0.55 + out * 0.45;
     };
 
     const tick = (now) => {
       const elapsed = now - start;
-      const p = Math.min(1, elapsed / duration);
-      // Плавная iOS-кривая хода волны сверху вниз
-      const eased = 1 - Math.pow(1 - p, 2.35);
-      const frontY = -h * 0.22 + eased * (h * 1.48);
+      const totalP = Math.min(1, elapsed / totalDuration);
+      const waveP = Math.min(1, elapsed / waveDuration);
+      const R = easeWave(waveP) * maxR;
 
-      // Общая огибающая прозрачности волны
-      const envelope =
-        p < 0.14 ? p / 0.14 : p > 0.76 ? Math.max(0, (1 - p) / 0.24) : 1;
+      // Плавная огибающая самой волны-купола
+      const waveEnv =
+        waveP < 0.12
+          ? waveP / 0.12
+          : waveP > 0.78
+            ? Math.max(0, (1 - waveP) / 0.22)
+            : 1;
 
       ctx.clearRect(0, 0, w, h);
 
-      // 1. Синхронизируем локальную линзу размытия (backdrop-filter) строго по центру дуги
+      // 1. Синхронизируем изогнутую радиальную линзу размытия (backdrop-filter: blur(26px))
       if (lens) {
-        lens.style.opacity = String((envelope * 0.96).toFixed(3));
-        lens.style.transform = `translate3d(0, ${Math.round(frontY - 125)}px, 0)`;
+        if (waveEnv > 0.005) {
+          const r0 = Math.max(0, Math.round(R - 195));
+          const r1 = Math.max(0, Math.round(R - 68));
+          const r2 = Math.max(0, Math.round(R + 18));
+          const r3 = Math.max(1, Math.round(R + 128));
+          const mask = `radial-gradient(circle at 50% -14%, transparent ${r0}px, rgba(0,0,0,0.92) ${r1}px, rgba(0,0,0,0.98) ${r2}px, transparent ${r3}px)`;
+          lens.style.maskImage = mask;
+          lens.style.webkitMaskImage = mask;
+          lens.style.opacity = (waveEnv * 0.98).toFixed(3);
+        } else {
+          lens.style.opacity = '0';
+        }
       }
 
-      // 2. Трёхслойная тёплая призматическая дуга (эффект хроматического расщепления в цветах Истины)
-      ctx.save();
-      ctx.globalAlpha = envelope;
-      ctx.filter = 'blur(18px)';
-
-      // Слой A: глубокий шоколад / терракота (чуть выше фронта)
-      drawArc(
-        frontY - 16,
-        150,
-        [
-          [0, 'rgba(81, 51, 46, 0)'],
-          [0.35, 'rgba(138, 80, 66, 0.36)'],
-          [0.62, 'rgba(81, 51, 46, 0.22)'],
-          [1, 'rgba(81, 51, 46, 0)'],
-        ],
-        48,
-        p * 5,
-      );
-
-      // Слой B: тёплое розовое золото / карамель (центр фронта)
-      drawArc(
-        frontY + 4,
-        125,
-        [
-          [0, 'rgba(232, 174, 138, 0)'],
-          [0.42, 'rgba(236, 184, 146, 0.56)'],
-          [0.68, 'rgba(196, 126, 98, 0.34)'],
-          [1, 'rgba(196, 126, 98, 0)'],
-        ],
-        54,
-        p * 6 + 1.1,
-      );
-
-      // Слой C: яркий жемчужно-кремовый блик на самом гребне волны
-      ctx.filter = 'blur(10px)';
-      drawArc(
-        frontY + 18,
-        54,
-        [
-          [0, 'rgba(255, 250, 244, 0)'],
-          [0.48, 'rgba(255, 248, 240, 0.78)'],
-          [1, 'rgba(255, 250, 244, 0)'],
-        ],
-        58,
-        p * 7 + 2.2,
-      );
-      ctx.restore();
-
-      // 3. Живые мерцающие звёздочки/искорки внутри и сразу за гребнем волны
-      ctx.save();
-      for (let i = 0; i < sparkles.length; i += 1) {
-        const s = sparkles[i];
-        const dist = Math.abs(s.y - frontY);
-        if (dist > 180) continue;
-        const proximity = Math.max(0, 1 - dist / 180);
-        const twinkle = 0.55 + 0.45 * Math.sin(elapsed * 0.012 + s.twinkle);
-        const alpha = proximity * proximity * twinkle * envelope * 0.95;
-        if (alpha < 0.03) continue;
-
-        s.x += s.driftX;
-        s.y += s.driftY;
-
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 250, 244, ${alpha.toFixed(3)})`;
-        ctx.fill();
+      // 2. Тонкий преломляющий гребень чуть впереди основного размытия
+      if (rim) {
+        if (waveEnv > 0.005) {
+          const rr0 = Math.max(0, Math.round(R - 12));
+          const rr1 = Math.max(0, Math.round(R + 22));
+          const rr2 = Math.max(1, Math.round(R + 68));
+          const rimMask = `radial-gradient(circle at 50% -14%, transparent ${rr0}px, rgba(0,0,0,0.9) ${rr1}px, transparent ${rr2}px)`;
+          rim.style.maskImage = rimMask;
+          rim.style.webkitMaskImage = rimMask;
+          rim.style.opacity = (waveEnv * 0.85).toFixed(3);
+        } else {
+          rim.style.opacity = '0';
+        }
       }
-      ctx.restore();
 
-      // 4. Живое многоцветное свечение по периметру рамки (как на f_09 / f_10 в Swift-референсе)
-      const edgeEnv = p < 0.2 ? p / 0.2 : p > 0.7 ? Math.max(0, (1 - p) / 0.3) : 1;
-      if (edgeEnv > 0.01) {
+      // 3. Многослойный тёплый призматический купол волны (чистые радиальные градиенты, 120fps)
+      if (waveEnv > 0.005 && R > 8) {
+        const innerBand = Math.max(0, R - 210);
+        const outerBand = R + 115;
+        const domeGrad = ctx.createRadialGradient(cx, cy, innerBand, cx, cy, outerBand);
+        const span = Math.max(1, outerBand - innerBand);
+        const s = (rVal) => Math.max(0, Math.min(1, (rVal - innerBand) / span));
+
+        domeGrad.addColorStop(0, 'rgba(81, 51, 46, 0)');
+        // Мягкий шлейф позади гребня (глубокий тёплый эспрессо-терракота)
+        domeGrad.addColorStop(s(R - 115), `rgba(116, 68, 56, ${(0.16 * waveEnv).toFixed(3)})`);
+        // Тёплая розовая терракота / карамель
+        domeGrad.addColorStop(s(R - 38), `rgba(210, 134, 102, ${(0.32 * waveEnv).toFixed(3)})`);
+        // Тёплое шампанское золото
+        domeGrad.addColorStop(s(R + 8), `rgba(244, 198, 154, ${(0.42 * waveEnv).toFixed(3)})`);
+        // Светящийся жемчужно-белый гребень фронта волны
+        domeGrad.addColorStop(s(R + 30), `rgba(255, 252, 246, ${(0.76 * waveEnv).toFixed(3)})`);
+        // Лёгкий тёплый блик сразу перед гребнем
+        domeGrad.addColorStop(s(R + 58), `rgba(232, 174, 134, ${(0.22 * waveEnv).toFixed(3)})`);
+        domeGrad.addColorStop(1, 'rgba(232, 174, 134, 0)');
+
+        ctx.fillStyle = domeGrad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // 4. Звёздная пыль (120 мелких искорок строго внутри и за гребнем купола)
+      if (waveEnv > 0.01) {
         ctx.save();
-        ctx.globalAlpha = edgeEnv * 0.72;
-        ctx.lineWidth = 10;
-        ctx.filter = 'blur(7px)';
+        for (let i = 0; i < sparkles.length; i += 1) {
+          const sp = sparkles[i];
+          const distFromCenter = Math.hypot(sp.x - cx, sp.y - cy);
+          const delta = distFromCenter - R;
+          // Искорки видны в зоне от -175px позади гребня до +40px впереди
+          if (delta < -175 || delta > 40) continue;
+          const norm = delta < 0 ? 1 - Math.abs(delta) / 175 : 1 - delta / 40;
+          const prox = Math.pow(Math.max(0, norm), 1.6);
+          const twinkle = 0.45 + 0.55 * Math.sin(elapsed * sp.speed + sp.twinkle);
+          const alpha = prox * twinkle * waveEnv * (sp.bright ? 0.96 : 0.72);
+          if (alpha < 0.03) continue;
 
-        // Левый край — перелив тёплого золота и терракоты
-        const leftGrad = ctx.createLinearGradient(0, frontY - 220, 0, frontY + 260);
-        leftGrad.addColorStop(0, 'rgba(242, 206, 172, 0)');
-        leftGrad.addColorStop(0.38, 'rgba(232, 182, 144, 0.9)');
-        leftGrad.addColorStop(0.66, 'rgba(154, 96, 78, 0.85)');
-        leftGrad.addColorStop(1, 'rgba(81, 51, 46, 0)');
-        ctx.strokeStyle = leftGrad;
-        ctx.beginPath();
-        ctx.moveTo(2, 0);
-        ctx.lineTo(2, h);
-        ctx.stroke();
+          sp.x += sp.driftX;
+          sp.y += sp.driftY;
 
-        // Правый край — перелив карамели и жемчуга
-        const rightGrad = ctx.createLinearGradient(0, frontY - 240, 0, frontY + 240);
-        rightGrad.addColorStop(0, 'rgba(255, 244, 232, 0)');
-        rightGrad.addColorStop(0.4, 'rgba(182, 118, 94, 0.85)');
-        rightGrad.addColorStop(0.7, 'rgba(244, 204, 168, 0.9)');
-        rightGrad.addColorStop(1, 'rgba(81, 51, 46, 0)');
-        ctx.strokeStyle = rightGrad;
-        ctx.beginPath();
-        ctx.moveTo(w - 2, 0);
-        ctx.lineTo(w - 2, h);
-        ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 252, 246, ${alpha.toFixed(3)})`;
+          ctx.fill();
 
-        // Верхний и нижний край
-        const topGrad = ctx.createLinearGradient(0, 0, w, 0);
-        topGrad.addColorStop(0, 'rgba(232, 182, 144, 0.65)');
-        topGrad.addColorStop(0.5, 'rgba(255, 248, 240, 0.9)');
-        topGrad.addColorStop(1, 'rgba(154, 96, 78, 0.65)');
-        ctx.strokeStyle = topGrad;
-        ctx.beginPath();
-        ctx.moveTo(0, 2);
-        ctx.lineTo(w, 2);
-        ctx.stroke();
-
+          if (sp.bright && alpha > 0.35) {
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sp.r * 2.4, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(244, 206, 168, ${(alpha * 0.28).toFixed(3)})`;
+            ctx.fill();
+          }
+        }
         ctx.restore();
       }
 
-      if (p < 1) {
+      // 5. Органичное переливающееся свечение по периметру рамки (1:1 по f_09..f_11)
+      const edgeFadeIn = Math.min(1, Math.max(0, (totalP - 0.08) / 0.22));
+      const edgeFadeOut = totalP > 0.68 ? Math.max(0, (1 - totalP) / 0.32) : 1;
+      const edgeEnv = edgeFadeIn * (edgeFadeOut * edgeFadeOut);
+
+      if (edgeEnv > 0.008) {
+        ctx.save();
+        for (let i = 0; i < edgeBlobs.length; i += 1) {
+          const b = edgeBlobs[i];
+          const u = b.offset + (elapsed / 1000) * b.speed;
+          const pt = pointOnPerimeter(u);
+          const pulse = 0.82 + 0.18 * Math.sin(elapsed * 0.004 + b.phase);
+          const rad = b.size * pulse;
+          const [rCol, gCol, bCol] = b.color;
+
+          const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, rad);
+          g.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.52 * edgeEnv).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(${rCol}, ${gCol}, ${bCol}, ${(0.22 * edgeEnv).toFixed(3)})`);
+          g.addColorStop(1, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
+
+          ctx.fillStyle = g;
+          ctx.fillRect(
+            Math.max(0, pt.x - rad),
+            Math.max(0, pt.y - rad),
+            rad * 2,
+            rad * 2,
+          );
+        }
+
+        // Тонкий шёлковый световой контур по внутреннему краю экрана
+        const rimGrad = ctx.createLinearGradient(0, 0, w, h);
+        rimGrad.addColorStop(0, `rgba(244, 202, 160, ${(0.58 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(0.35, `rgba(214, 138, 108, ${(0.48 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(0.7, `rgba(255, 248, 240, ${(0.64 * edgeEnv).toFixed(3)})`);
+        rimGrad.addColorStop(1, `rgba(148, 88, 70, ${(0.45 * edgeEnv).toFixed(3)})`);
+        ctx.strokeStyle = rimGrad;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+        ctx.restore();
+      }
+
+      if (totalP < 1) {
         this._raf = requestAnimationFrame(tick);
       } else {
         ctx.clearRect(0, 0, w, h);
         if (lens) lens.style.opacity = '0';
+        if (rim) rim.style.opacity = '0';
       }
     };
 
@@ -247,6 +277,7 @@ export class IstinaAuraWave extends LitElement {
     return html`
       <div class="aura-wave-root" aria-hidden="true">
         <div class="aura-wave-lens"></div>
+        <div class="aura-wave-rim"></div>
         <canvas class="aura-wave-canvas"></canvas>
       </div>
     `;

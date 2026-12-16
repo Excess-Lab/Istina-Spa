@@ -117,7 +117,7 @@ export class IstinaApp extends LitElement {
     });
     this._waveTimer = setTimeout(() => {
       this.waveActive = false;
-    }, 2350);
+    }, 2800);
   }
 
   _showNotifBannerTemporarily() {
