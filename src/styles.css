@@ -2468,14 +2468,19 @@ istina-studio-map-3d {
   color: var(--ink);
 }
 
-.profile-rider-card {
+.profile-rider-single {
+  border: none;
   background: var(--white);
   border-radius: 32px;
   corner-shape: squircle;
-  padding: 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
 }
 
 .profile-links-card {

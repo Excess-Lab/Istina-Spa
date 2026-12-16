@@ -33,9 +33,6 @@ import './rider-flow.js';
 const TABS = Object.freeze([
   { id: 'home', label: 'главная' },
   { id: 'programs', label: 'программы' },
-  { id: 'rider', label: 'райдер' },
-  { id: 'loyalty', label: 'лояльность' },
-  { id: 'history', label: 'визиты' },
 ]);
 
 const PROGRAM_BUILDER_ITEMS = Object.freeze([
@@ -1886,31 +1883,18 @@ export class IstinaHome extends LitElement {
           </div>
         </div>
 
-        <!-- Анкета и данные для массажиста -->
-        <div class="profile-rider-card">
-          <button
-            type="button"
-            class="profile-inner-row"
-            @click=${() => this._openSheet('rider')}
-          >
-            <span class="priv-row-title">анкета и предпочтения</span>
-            <span class="priv-row-sub">райдер гостя заполнен, можно изменить</span>
-          </button>
-
-          <div class="profile-inner-row profile-inner-row--static">
-            <span class="priv-row-title">данные для массажиста</span>
-            <textarea
-              rows="2"
-              class="profile-masseur-input"
-              placeholder="произвольные заметки вне райдера: бережно в области шеи"
-              .value=${this.masseurNotes}
-              @input=${(e) => {
-                this.masseurNotes = e.target.value;
-              }}
-              @blur=${this._saveMasseurNotes}
-            ></textarea>
-          </div>
-        </div>
+        <!-- Анкета и предпочтения (единая белая карточка по Figma 91:282) -->
+        <button
+          type="button"
+          class="profile-rider-single"
+          @click=${() => {
+            triggerStepHaptic();
+            this._openSheet('rider');
+          }}
+        >
+          <span class="priv-row-title">анкета и предпочтения</span>
+          <span class="priv-row-sub">райдер гостя заполнен, можно изменить</span>
+        </button>
 
         <!-- Быстрые карточки: лояльность + абонементы и сертификаты -->
         <div class="home-quick-row">
