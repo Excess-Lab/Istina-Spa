@@ -132,12 +132,23 @@ export function createMvpExtension({ keyRing }) {
       settings.coords = { lat: Number(patch.coords.lat), lon: Number(patch.coords.lon) };
     }
     if (Array.isArray(patch.loyaltyTiers) && patch.loyaltyTiers.length > 0) {
-      settings.loyaltyTiers = patch.loyaltyTiers.slice(0, 5).map((t, idx) => ({
-        key: String(t.key || `tier_${idx}`),
-        name: String(t.name || '').trim().slice(0, 60) || `уровень ${idx + 1}`,
-        percent: Math.max(0, Math.min(50, Number(t.percent) || 0)),
-        minVisits: Math.max(0, Number(t.minVisits) || 0),
-      }));
+      // Нормализуем и сортируем уровни, чтобы пороги визитов никогда не пересекались и не конфликтовали
+      const normalized = patch.loyaltyTiers
+        .slice(0, 5)
+        .map((t, idx) => ({
+          key: String(t.key || `tier_${idx}`),
+          name: String(t.name || '').trim().slice(0, 60) || `уровень ${idx + 1}`,
+          percent: Math.max(0, Math.min(50, Math.round(Number(t.percent) || 0))),
+          minVisits: Math.max(0, Math.round(Number(t.minVisits) || 0)),
+        }))
+        .sort((a, b) => a.minVisits - b.minVisits);
+
+      let prevMin = -1;
+      settings.loyaltyTiers = normalized.map((t, idx) => {
+        const minVisits = idx === 0 ? 0 : Math.max(prevMin + 1, t.minVisits);
+        prevMin = minVisits;
+        return { ...t, minVisits };
+      });
     }
     if (Array.isArray(patch.riderTemplate) && patch.riderTemplate.length > 0) {
       settings.riderTemplate = patch.riderTemplate.slice(0, 12);

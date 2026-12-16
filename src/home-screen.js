@@ -1129,19 +1129,26 @@ export class IstinaHome extends LitElement {
 
           <div class="sheet-section-title">какие уровни бывают?</div>
           <div class="loyalty-tiers-list">
-            ${(this.studioConfig?.loyaltyTiers || []).map(
-              (tier) => html`
+            ${(this.studioConfig?.loyaltyTiers || []).map((tier, idx, arr) => {
+              const next = arr[idx + 1];
+              const rangeLabel =
+                idx === 0 && next
+                  ? `до ${Math.max(1, next.minVisits - 1)} визитов`
+                  : next
+                    ? `от ${tier.minVisits} до ${Math.max(tier.minVisits, next.minVisits - 1)} визитов`
+                    : `от ${tier.minVisits} визитов`;
+              return html`
                 <div class="loyalty-tier-item">
                   <div class="loyalty-tier-head">
                     <span class="loyalty-tier-name">${tier.name}</span>
                     <span class="loyalty-tier-pct">${tier.percent}%</span>
                   </div>
                   <div class="loyalty-tier-desc">
-                    от ${tier.minVisits} визитов, кэшбэк баллами от оплаченной услуги
+                    ${rangeLabel}, кэшбэк баллами от оплаченной услуги
                   </div>
                 </div>
-              `,
-            )}
+              `;
+            })}
           </div>
         </div>
       </div>
@@ -1585,11 +1592,11 @@ export class IstinaHome extends LitElement {
               class="profile-inner-row"
               @click=${() => {
                 triggerStepHaptic();
-                this._showToast('запрос выгрузки данных (152-фз) отправлен');
+                this._showToast('запрос выгрузки данных отправлен');
               }}
             >
               <span class="priv-row-title">скачать мои данные</span>
-              <span class="priv-row-sub">выгрузка профиля и анкет (152-фз)</span>
+              <span class="priv-row-sub">выгрузка профиля и анкет</span>
             </button>
 
             <button

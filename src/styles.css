@@ -3803,6 +3803,92 @@ istina-aura-wave,
 .sheet-panel > *:nth-child(6),
 .home-subpage > *:nth-child(6) { animation-delay: 200ms; }
 
+/* ==========================================================================
+   Мягкий «желейный» spring-отклик на кнопках, переключателях и слайдерах
+   ========================================================================== */
+:root {
+  --ease-jelly: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.btn-primary,
+.btn-secondary,
+.home-cta-btn,
+.home-quick-card,
+.profile-link-tile,
+.profile-rider-single,
+.program-visual-card,
+.home-nav-tab,
+.home-profile-btn,
+.stepper-btn,
+.body-metric-tab,
+.profile-inner-row {
+  transition:
+    transform 340ms var(--ease-jelly),
+    background-color 220ms ease,
+    box-shadow 260ms ease,
+    opacity 220ms ease;
+}
+
+.btn-primary:active,
+.btn-secondary:active,
+.home-cta-btn:active {
+  transform: scale(0.955, 0.935);
+}
+
+.home-quick-card:active,
+.profile-link-tile:active,
+.profile-rider-single:active,
+.program-visual-card:active,
+.profile-inner-row:active {
+  transform: scale(0.968, 0.955);
+}
+
+.home-nav-tab:active,
+.body-metric-tab:active {
+  transform: scale(0.92, 0.96);
+}
+
+.home-profile-btn:active,
+.stepper-btn:active {
+  transform: scale(0.89, 0.93);
+}
+
+/* Желейный iOS-переключатель (вытягивается по ширине при нажатии) */
+.istina-switch {
+  transition: background-color 280ms var(--ease-jelly), transform 280ms var(--ease-jelly);
+}
+
+.istina-switch:active {
+  transform: scale(0.96, 1.04);
+}
+
+.istina-switch > span {
+  transition:
+    transform 360ms var(--ease-jelly),
+    width 240ms var(--ease-jelly);
+}
+
+.istina-switch:active > span {
+  width: 26px;
+}
+
+/* Желейный ползунок на всех слайдерах (райдер, оценка визита) */
+input[type='range']::-webkit-slider-thumb {
+  transition: transform 320ms var(--ease-jelly), box-shadow 240ms ease;
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.22, 1.12);
+}
+
+input[type='range']::-moz-range-thumb {
+  transition: transform 320ms var(--ease-jelly), box-shadow 240ms ease;
+}
+
+input[type='range']:active::-moz-range-thumb {
+  transform: scale(1.22, 1.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-section-card,
   .home-hero-card,
