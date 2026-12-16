@@ -237,6 +237,15 @@ export function createApp({
           recipientName: body.recipientName || '',
           recipientPhone: body.recipientPhone,
         });
+        // Намёк отправляет реальный Web Push сайту (подписанным устройствам)
+        pushService
+          .sendCampaign({
+            title: 'новый намёк на подарок',
+            body: `${hint.serviceTitle}${hint.recipientName ? ` для ${hint.recipientName}` : ''}`,
+            url: '/admin.html',
+            tag: `istina-hint-${hint.id}`,
+          })
+          .catch(() => {});
         return sendJson(res, 201, { ok: true, id: hint.id });
       }
 
@@ -266,6 +275,56 @@ export function createApp({
           masseurNotes: body.masseurNotes || '',
         });
         return sendJson(res, 200, { ok: true, rider: saved });
+      }
+
+      if (method === 'GET' && path === '/api/client/dashboard') {
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        const client = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        const cid = client ? client.id : null;
+        const settings = mvp.getSettings();
+        const masters = mvp.listMasters().filter((m) => m.isActive);
+        const services = await dataStore.listServices();
+        const allAppointments = cid ? (await dataStore.listAppointments()).filter((a) => a.clientId === cid) : [];
+        const nowMs = Date.now();
+        const upcoming =
+          allAppointments
+            .filter((a) => a.status !== 'cancelled' && a.status !== 'completed' && Date.parse(a.endAt || a.startAt) >= nowMs - 15 * 60000)
+            .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0] || null;
+        const history = allAppointments
+          .filter((a) => a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs)
+          .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+        const subscription = cid ? mvp.listSubscriptions().find((s) => s.clientId === cid) || null : null;
+        const certificate = cid ? mvp.listCertificates().find((c) => c.clientId === cid) || null : null;
+        const loyaltyAcc = cid ? mvp.getOrCreateLoyaltyAccount(cid) : null;
+        const rider = cid ? mvp.getClientRider(cid) : null;
+
+        return sendJson(res, 200, {
+          authenticated: Boolean(client),
+          profile: client
+            ? {
+                id: client.id,
+                fullName: client.fullName || '',
+                birthDate: client.birthDate || '',
+                heightCm: client.heightCm || null,
+                weightKg: client.weightKg || null,
+                onboardingCompleted: Boolean(client.onboardingCompleted),
+              }
+            : null,
+          upcomingAppointment: upcoming,
+          history,
+          subscription,
+          certificate,
+          loyalty: {
+            points: loyaltyAcc?.points ?? 0,
+            visitsCount: loyaltyAcc?.visitsCount ?? history.length,
+            cardNumber: loyaltyAcc?.cardNumber ?? '',
+            tiers: settings.loyaltyTiers || [],
+          },
+          masters,
+          services,
+          rider,
+          settings,
+        });
       }
 
       if (method === 'GET' && path === '/api/client/notifications') {
@@ -659,6 +718,9 @@ export function createApp({
           const body = await readJsonBody(req);
           const appointment = await dataStore.updateAppointment(Number(apptMatch[1]), body);
           if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
+          if (body.status === 'completed' && appointment.clientId) {
+            mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+          }
           await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));
           return sendJson(res, 200, { appointment });
         }

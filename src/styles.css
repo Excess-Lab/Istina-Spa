@@ -1220,12 +1220,12 @@ istina-home {
 
 .home-sheet-backdrop.is-closing {
   pointer-events: none;
-  animation: backdrop-fade-out 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: backdrop-fade-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .home-sheet-backdrop.is-closing .home-bottom-sheet,
 .home-sheet-backdrop.is-closing .sheet-handle-outer {
-  animation: sheet-drop-down 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sheet-drop-down 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .home-sheet-backdrop.is-closing .master-spotlight-card {
@@ -3670,6 +3670,62 @@ istina-aura-wave,
     transform: translate3d(0, 0, 0) scale(1);
     filter: blur(0);
   }
+}
+
+@keyframes istinaTabIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.988);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes istinaHomeReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.982);
+    filter: blur(9px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.home-tab-view {
+  animation: istinaTabIn 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.home-main-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-sheet {
+  animation: istinaHomeReveal 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.home-nav-wrap {
+  animation: istinaSmoothEnter 620ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+.returning-stage {
+  animation: istinaHomeReveal 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.returning-stage.is-leaving {
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1), filter 480ms ease, transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  filter: blur(10px);
+  transform: scale(0.96);
 }
 
 .home-section-card,

@@ -127,6 +127,12 @@ export class IstinaAdmin extends LitElement {
     newClientPhone: { type: String },
     newClientBirth: { type: String },
     appointments: { type: Array },
+    editingApptId: { type: Number },
+    editApptDate: { type: String },
+    editApptTime: { type: String },
+    editApptDuration: { type: Number },
+    editApptMasterId: { type: String },
+    editApptNotes: { type: String },
     calendarDate: { type: String },
     calendarWeekOffset: { type: Number },
     qbClientId: { type: String },
@@ -209,6 +215,12 @@ export class IstinaAdmin extends LitElement {
     this.newClientPhone = '';
     this.newClientBirth = '';
     this.appointments = [];
+    this.editingApptId = null;
+    this.editApptDate = '';
+    this.editApptTime = '12:00';
+    this.editApptDuration = 60;
+    this.editApptMasterId = '';
+    this.editApptNotes = '';
     this.calendarDate = toLocalDateKey(new Date());
     this.calendarWeekOffset = 0;
     this.qbClientId = '';
@@ -860,6 +872,44 @@ export class IstinaAdmin extends LitElement {
     }
   }
 
+  _startEditAppt(a) {
+    this.editingApptId = a.id;
+    this.editApptDate = String(a.startAt || '').slice(0, 10) || this.calendarDate;
+    this.editApptTime = String(a.startAt || '').slice(11, 16) || '12:00';
+    const durMin = Math.max(
+      15,
+      Math.round((Date.parse(a.endAt) - Date.parse(a.startAt)) / 60000) || 60,
+    );
+    this.editApptDuration = durMin;
+    this.editApptMasterId = a.masterId ? String(a.masterId) : '';
+    this.editApptNotes = a.notes || '';
+  }
+
+  async _saveEditAppt(e) {
+    e.preventDefault();
+    if (!this.editingApptId) return;
+    try {
+      const startIso = `${this.editApptDate}T${this.editApptTime}:00`;
+      const endMs = Date.parse(startIso) + (Number(this.editApptDuration) || 60) * 60000;
+      const endDate = new Date(endMs);
+      const endIso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}T${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}:00`;
+      await this._api(`/api/istina/appointments/${this.editingApptId}`, {
+        method: 'PATCH',
+        body: {
+          startAt: startIso,
+          endAt: endIso,
+          masterId: this.editApptMasterId ? Number(this.editApptMasterId) : null,
+          notes: this.editApptNotes.trim() || null,
+        },
+      });
+      this.editingApptId = null;
+      await this._loadAll();
+      this._notify('запись обновлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
   async _handleCreateClient(e) {
     e.preventDefault();
     if (!this.newClientName.trim() || !this.newClientPhone.trim()) {
@@ -1133,6 +1183,16 @@ export class IstinaAdmin extends LitElement {
                                   <div class="admin-row-actions">
                                     <button
                                       type="button"
+                                      class="admin-chip ${this.editingApptId === a.id ? 'is-on' : ''}"
+                                      @click=${() => {
+                                        if (this.editingApptId === a.id) this.editingApptId = null;
+                                        else this._startEditAppt(a);
+                                      }}
+                                    >
+                                      изменить
+                                    </button>
+                                    <button
+                                      type="button"
                                       class="admin-chip ${a.status === 'confirmed' ? 'is-on' : ''}"
                                       @click=${() => this._handleApptStatus(a.id, 'confirmed')}
                                     >
@@ -1154,6 +1214,91 @@ export class IstinaAdmin extends LitElement {
                                     </button>
                                   </div>
                                 </div>
+                                ${this.editingApptId === a.id
+                                  ? html`
+                                      <form class="admin-card admin-stack" @submit=${this._saveEditAppt}>
+                                        <div class="admin-row-title">редактировать запись #${a.id}</div>
+                                        <div class="admin-grid-2">
+                                          <label class="admin-field">
+                                            <span>дата</span>
+                                            <input
+                                              type="date"
+                                              class="admin-input"
+                                              .value=${this.editApptDate}
+                                              @input=${(e) => {
+                                                this.editApptDate = e.target.value;
+                                              }}
+                                            />
+                                          </label>
+                                          <label class="admin-field">
+                                            <span>время</span>
+                                            <input
+                                              type="time"
+                                              class="admin-input"
+                                              .value=${this.editApptTime}
+                                              @input=${(e) => {
+                                                this.editApptTime = e.target.value;
+                                              }}
+                                            />
+                                          </label>
+                                        </div>
+                                        <div class="admin-grid-2">
+                                          <label class="admin-field">
+                                            <span>длительность (мин)</span>
+                                            <input
+                                              type="number"
+                                              min="15"
+                                              max="300"
+                                              step="15"
+                                              class="admin-input"
+                                              .value=${String(this.editApptDuration)}
+                                              @input=${(e) => {
+                                                this.editApptDuration = Number(e.target.value) || 60;
+                                              }}
+                                            />
+                                          </label>
+                                          <label class="admin-field">
+                                            <span>мастер</span>
+                                            <select
+                                              class="admin-input"
+                                              .value=${this.editApptMasterId}
+                                              @change=${(e) => {
+                                                this.editApptMasterId = e.target.value;
+                                              }}
+                                            >
+                                              <option value="">не выбран</option>
+                                              ${this.masters.map(
+                                                (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
+                                              )}
+                                            </select>
+                                          </label>
+                                        </div>
+                                        <label class="admin-field">
+                                          <span>заметка</span>
+                                          <input
+                                            type="text"
+                                            class="admin-input"
+                                            .value=${this.editApptNotes}
+                                            @input=${(e) => {
+                                              this.editApptNotes = e.target.value;
+                                            }}
+                                          />
+                                        </label>
+                                        <div class="admin-row-actions">
+                                          <button type="submit" class="admin-btn-primary">сохранить</button>
+                                          <button
+                                            type="button"
+                                            class="admin-chip"
+                                            @click=${() => {
+                                              this.editingApptId = null;
+                                            }}
+                                          >
+                                            отмена
+                                          </button>
+                                        </div>
+                                      </form>
+                                    `
+                                  : nothing}
                               `;
                             })
                           : html`<div class="admin-empty">на ${this.calendarDate} записей пока нет</div>`}

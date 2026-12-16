@@ -138,6 +138,8 @@ export class IstinaHome extends LitElement {
     toastText: { type: String },
     clientData: { type: Object },
     studioConfig: { type: Object },
+    dashboardData: { type: Object },
+    selectedMaster: { type: Object },
     visitRatingScore: { type: Number },
     masseurNotes: { type: String },
     privateAvatarUrl: { type: String },
@@ -202,6 +204,8 @@ export class IstinaHome extends LitElement {
       riderTemplate: null,
       masters: [],
     };
+    this.dashboardData = null;
+    this.selectedMaster = null;
     this.visitRatingScore = 76;
     this.masseurNotes = '';
     this.privateAvatarUrl = '';
@@ -250,6 +254,7 @@ export class IstinaHome extends LitElement {
     super.connectedCallback();
     this._restartCarouselTimer();
     this._loadStudioConfig();
+    this._loadClientDashboard();
     if (typeof window !== 'undefined') {
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(() => preloadStudioMap3d(), { timeout: 1500 });
@@ -348,69 +353,121 @@ export class IstinaHome extends LitElement {
     }
   }
 
+  async _loadClientDashboard() {
+    try {
+      const res = await fetch('/api/client/dashboard', { credentials: 'include' });
+      if (res.ok) {
+        const dash = await res.json();
+        this.dashboardData = dash;
+        if (dash.settings) {
+          this.studioConfig = { ...this.studioConfig, ...dash.settings, masters: dash.masters || [] };
+        }
+        if (dash.profile) {
+          if (dash.profile.fullName && !this.guestName) this.guestName = dash.profile.fullName;
+          if (dash.profile.heightCm) this.guestHeightCm = dash.profile.heightCm;
+          if (dash.profile.weightKg) this.guestWeightKg = dash.profile.weightKg;
+        }
+      }
+    } catch {
+      // Сервер недоступен — показываем честные пустые состояния
+    }
+  }
+
   _getHomeData() {
     if (this.clientData) {
       return this.clientData;
     }
-    if (!this._isLocalhost) {
-      return {
-        appointment: null,
-        subscription: null,
-        certificate: null,
-        loyalty: { points: 0, tierLabel: 'базовый уровень', cardNumber: '', visitEndIso: null },
-        history: [],
-      };
-    }
 
-    const now = Date.now();
-    const liveMaster = Array.isArray(this.studioConfig?.masters) && this.studioConfig.masters[0]
-      ? this.studioConfig.masters[0]
+    const dash = this.dashboardData;
+    const rawMasters =
+      (Array.isArray(dash?.masters) && dash.masters.length ? dash.masters : this.studioConfig?.masters) || [];
+    const masters = rawMasters.map((m) => ({
+      id: m.id,
+      name: m.name || 'мастер истины',
+      experience: m.experienceLabel || (m.experienceYears ? `${m.experienceYears} лет опыта` : ''),
+      bio: m.bio || '',
+      videoUrl: String(m.videoUrl || '').trim(),
+    }));
+    const primaryMaster = this.selectedMaster || masters[0] || null;
+
+    const services = Array.isArray(dash?.services) ? dash.services : [];
+    const upcoming = dash?.upcomingAppointment || null;
+    const apptMaster = upcoming?.masterId
+      ? masters.find((m) => m.id === upcoming.masterId) || primaryMaster
+      : primaryMaster;
+    const apptService = upcoming?.serviceId
+      ? services.find((s) => s.id === upcoming.serviceId)
       : null;
-    const masterName = liveMaster?.name || 'валерия';
-    const masterExperience = liveMaster?.experienceYears ? `${liveMaster.experienceYears} лет опыта` : '10 лет опыта';
-    const masterVideoUrl = liveMaster ? String(liveMaster.videoUrl || '').trim() : '';
+
+    const appointment = upcoming
+      ? {
+          title: apptService?.title || 'запись в истину',
+          subtitle: `${new Intl.DateTimeFormat('ru-RU', {
+            day: 'numeric',
+            month: 'long',
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(new Date(upcoming.startAt))}${apptMaster ? `, мастер ${apptMaster.name}` : ''}`,
+          masterName: apptMaster?.name || '',
+          masterExperience: apptMaster?.experience || '',
+          masterVideoUrl: apptMaster?.videoUrl || '',
+        }
+      : null;
+
+    const sub = dash?.subscription || null;
+    const subscription = sub
+      ? {
+          title: sub.title || 'абонемент',
+          subtitle: `осталось ${Math.max(0, sub.totalVisits - sub.usedVisits)} из ${sub.totalVisits} визитов`,
+          totalVisits: sub.totalVisits,
+          usedVisits: sub.usedVisits,
+        }
+      : null;
+
+    const cert = dash?.certificate || null;
+    const certificate = cert
+      ? {
+          title: 'сертификат',
+          kind: cert.kind || 'deposit',
+          subtitle:
+            cert.kind === 'service'
+              ? `на услугу, ${cert.serviceTitle || 'ритуал истины'}`
+              : `депозит ${Number(cert.balanceRub || cert.amountRub || 0).toLocaleString('ru-RU')} ₽`,
+        }
+      : null;
+
+    const tiers = dash?.loyalty?.tiers || this.studioConfig?.loyaltyTiers || [];
+    const visitsCount = Number(dash?.loyalty?.visitsCount || 0);
+    const activeTier =
+      [...tiers].reverse().find((t) => visitsCount >= (t.minVisits || 0)) ||
+      tiers[0] || { name: 'базовый уровень', percent: 3 };
+
+    const history = (Array.isArray(dash?.history) ? dash.history : []).map((h) => {
+      const svc = services.find((s) => s.id === h.serviceId);
+      const mst = masters.find((m) => m.id === h.masterId);
+      const dateStr = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(new Date(h.startAt));
+      return {
+        title: svc?.title || 'визит в истину',
+        date: mst ? `${dateStr}, мастер ${mst.name}` : dateStr,
+      };
+    });
 
     return {
-      master: {
-        name: masterName,
-        experience: masterExperience,
-        videoUrl: masterVideoUrl,
-      },
-      appointment: this.previewHasVisit
-        ? {
-            title: 'тайга и тёплые камни',
-            subtitle: `завтра в 18:30, мастер ${masterName}`,
-            masterName,
-            masterExperience,
-            masterVideoUrl,
-          }
-        : null,
-      subscription: {
-        title: 'абонемент',
-        subtitle: 'осталось 1 из 5 визитов',
-        totalVisits: 5,
-        usedVisits: 4,
-      },
-      certificate: {
-        title: 'сертификат',
-        kind: this.previewCertificateKind,
-        subtitle:
-          this.previewCertificateKind === 'service'
-            ? 'на услугу, аромаритуал тишины'
-            : 'депозит 5 000 ₽',
-      },
+      masters,
+      master: primaryMaster,
+      services,
+      appointment,
+      subscription,
+      certificate,
       loyalty: {
-        points: 1841,
-        tierLabel: 'средний уровень',
-        cardNumber: 'ISTINA 4820 1941',
-        visitEndIso: this.previewLoyaltyWindow ? new Date(now + 10 * 60 * 1000).toISOString() : null,
+        points: Number(dash?.loyalty?.points || 0),
+        tierLabel: activeTier.name,
+        tierPercent: activeTier.percent ?? 3,
+        cardNumber: dash?.loyalty?.cardNumber || '',
+        visitEndIso: upcoming?.endAt || null,
       },
-      history: this.previewHasVisit
-        ? [
-            { title: 'аромаритуал тишины', date: '18 ноября, мастер анна' },
-            { title: 'тайга и тёплые камни', date: '2 ноября, мастер валерия' },
-          ]
-        : [],
+      history,
+      riderFilled: Boolean(dash?.rider && Object.keys(dash.rider.answers || {}).length > 0),
     };
   }
 
@@ -534,7 +591,7 @@ export class IstinaHome extends LitElement {
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();
-    }, 460);
+    }, 540);
   }
 
   _closeMasterCard() {
@@ -2025,64 +2082,91 @@ export class IstinaHome extends LitElement {
     `;
   }
 
-  _openMasterCard() {
+  _openMasterCard(master = null) {
+    if (master) this.selectedMaster = master;
     this.masterCardClosing = false;
     this.masterCardOpen = true;
   }
 
   _renderProgramsTab(data) {
-    const master = data.master || { name: 'валерия', experience: '10 лет опыта', videoUrl: '' };
+    const mastersWithVideo = (data.masters || []).filter((m) => Boolean(m.videoUrl));
+    const services = data.services || [];
     return html`
-      <div class="programs-stack">
-        <!-- Видеовизитка мастера показывается только если у мастера загружено видео -->
-        ${master.videoUrl
+      <div class="programs-stack home-tab-view">
+        ${mastersWithVideo.length
           ? html`
-              <button
-                type="button"
-                class="program-visual-card"
-                @click=${() => {
-                  triggerStepHaptic();
-                  this._openMasterCard();
-                }}
-              >
-                <video
-                  class="program-visual-video"
-                  .src=${master.videoUrl}
-                  autoplay
-                  loop
-                  muted
-                  playsinline
-                ></video>
-                <div class="program-visual-scrim" aria-hidden="true"></div>
-                <div class="program-visual-info">
-                  <div class="program-visual-title">${master.name}</div>
-                  <div class="program-visual-sub">${master.experience}</div>
-                </div>
-              </button>
+              <div class="programs-section-title">
+                ${mastersWithVideo.length === 1 ? 'наш мастер' : 'наши мастера'}
+              </div>
+              ${mastersWithVideo.map(
+                (master) => html`
+                  <button
+                    type="button"
+                    class="program-visual-card"
+                    @click=${() => {
+                      triggerStepHaptic();
+                      this._openMasterCard(master);
+                    }}
+                  >
+                    <video
+                      class="program-visual-video"
+                      .src=${master.videoUrl}
+                      autoplay
+                      loop
+                      muted
+                      playsinline
+                    ></video>
+                    <div class="program-visual-scrim" aria-hidden="true"></div>
+                    <div class="program-visual-info">
+                      <div class="program-visual-title">${master.name}</div>
+                      <div class="program-visual-sub">${master.experience}</div>
+                    </div>
+                  </button>
+                `,
+              )}
             `
           : nothing}
 
         <!-- Секция «вам подходит» -->
         <div class="programs-section-title">вам подходит</div>
 
-        ${RECOMMENDED_PROGRAMS.map(
-          (prog) => html`
-            <button
-              type="button"
-              class="program-visual-card program-visual-card--soft"
-              @click=${() => {
-                triggerStepHaptic();
-                this.activeProgram = prog;
-                this._openSheet('program-details');
-              }}
-            >
-              <div class="program-visual-info">
-                <div class="program-visual-title program-visual-title--dark">${prog.title}</div>
-                <div class="program-visual-sub program-visual-sub--dark">${prog.subtitle}</div>
+        ${services.length
+          ? services.map(
+              (svc) => html`
+                <button
+                  type="button"
+                  class="program-visual-card program-visual-card--soft"
+                  @click=${() => {
+                    triggerStepHaptic();
+                    this.activeProgram = {
+                      title: svc.title,
+                      subtitle: `${svc.durationMinutes || 60} мин`,
+                      duration: `${svc.durationMinutes || 60} мин`,
+                      price: svc.priceRub ? `${Number(svc.priceRub).toLocaleString('ru-RU')} ₽` : '',
+                      desc: svc.description || 'индивидуальная программа восстановления в студии «истина»',
+                    };
+                    this._openSheet('program-details');
+                  }}
+                >
+                  <div class="program-visual-info">
+                    <div class="program-visual-title program-visual-title--dark">${svc.title}</div>
+                    <div class="program-visual-sub program-visual-sub--dark">
+                      ${svc.durationMinutes || 60} мин${svc.priceRub ? `, ${Number(svc.priceRub).toLocaleString('ru-RU')} ₽` : ''}
+                    </div>
+                  </div>
+                </button>
+              `,
+            )
+          : html`
+              <div class="program-visual-card program-visual-card--soft">
+                <div class="program-visual-info">
+                  <div class="program-visual-title program-visual-title--dark">программы скоро появятся</div>
+                  <div class="program-visual-sub program-visual-sub--dark">
+                    добавьте услуги в админ-панели студии
+                  </div>
+                </div>
               </div>
-            </button>
-          `,
-        )}
+            `}
       </div>
     `;
   }
@@ -2125,12 +2209,12 @@ export class IstinaHome extends LitElement {
   }
 
   _renderProfileTab(data) {
-    const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
-    const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : '168 см';
-    const displayWeight = this.guestWeightKg ? `${this.guestWeightKg} кг` : '56 кг';
+    const displayName = this.guestName || 'гость истины';
+    const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : 'не указан';
+    const displayWeight = this.guestWeightKg ? `${this.guestWeightKg} кг` : 'не указан';
 
     return html`
-      <div class="profile-stack">
+      <div class="profile-stack home-tab-view">
         <!-- Шапка имени по центру (Figma 91:282) -->
         <div class="profile-hero-card">
           <div class="profile-hero-name">${displayName}</div>
@@ -2158,14 +2242,16 @@ export class IstinaHome extends LitElement {
           }}
         >
           <span class="priv-row-title">анкета и предпочтения</span>
-          <span class="priv-row-sub">райдер гостя заполнен, можно изменить</span>
+          <span class="priv-row-sub">
+            ${data.riderFilled ? 'райдер гостя заполнен, можно изменить' : 'заполните предпочтения для мастера'}
+          </span>
         </button>
 
         <!-- Быстрые карточки: лояльность + абонементы и сертификаты -->
         <div class="home-quick-row">
           <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
             <span class="home-quick-title">карта<br />лояльности</span>
-            <span class="home-quick-desc">${data.loyalty.points} балл, 5%</span>
+            <span class="home-quick-desc">${data.loyalty.points} баллов, ${data.loyalty.tierPercent ?? 3}%</span>
           </button>
           <button
             type="button"
@@ -2206,6 +2292,7 @@ export class IstinaHome extends LitElement {
         <div class="home-scroll">
           ${this.activeTab === 'home'
             ? html`
+                <div class="home-tab-view home-main-view">
                 <div class="home-carousel-card">
                   <div class="carousel-dots" role="tablist" aria-label="карточки главной">
                     ${slides.map(
@@ -2291,6 +2378,7 @@ export class IstinaHome extends LitElement {
                     </button>
                   </div>
                 </div>
+                </div>
               `
             : this.activeTab === 'health'
               ? this._renderHealthTab()
@@ -2373,37 +2461,7 @@ export class IstinaHome extends LitElement {
 
       ${this._isLocalhost
         ? html`
-            <div class="home-dev-toggles" role="toolbar" aria-label="состояния превью">
-              <button
-                type="button"
-                class="dev-preview-btn ${this.previewHasVisit ? 'is-on' : ''}"
-                aria-current=${this.previewHasVisit ? 'true' : 'false'}
-                @click=${() => {
-                  this.previewHasVisit = !this.previewHasVisit;
-                }}
-              >
-                ${this.previewHasVisit ? 'визит: есть' : 'визит: нет'}
-              </button>
-              <button
-                type="button"
-                class="dev-preview-btn ${this.previewLoyaltyWindow ? 'is-on' : ''}"
-                aria-current=${this.previewLoyaltyWindow ? 'true' : 'false'}
-                @click=${() => {
-                  this.previewLoyaltyWindow = !this.previewLoyaltyWindow;
-                }}
-              >
-                ${this.previewLoyaltyWindow ? 'код: 15 мин' : 'код: скрыт'}
-              </button>
-              <button
-                type="button"
-                class="dev-preview-btn"
-                @click=${() => {
-                  this.previewCertificateKind =
-                    this.previewCertificateKind === 'deposit' ? 'service' : 'deposit';
-                }}
-              >
-                серт: ${this.previewCertificateKind === 'deposit' ? 'депозит' : 'услуга'}
-              </button>
+            <div class="home-dev-toggles" role="toolbar" aria-label="dev-инструменты">
               <button
                 type="button"
                 class="dev-preview-btn"

@@ -22,7 +22,7 @@ import { triggerStepHaptic } from './core/haptics.js';
 import './home-screen.js';
 import './aura-wave-fx.js';
 
-const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'home'];
+const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'returning', 'home'];
 
 const LOGO_GLYPHS = Object.freeze([
   {
@@ -102,6 +102,7 @@ export class IstinaApp extends LitElement {
     this._notificationsLoaded = false;
     this._bannerLeaveTimer = null;
     this._metricsSaveTimer = null;
+    this._authenticatedClient = null;
     try {
       const saved = JSON.parse(window.localStorage.getItem('istina_body_metrics') || 'null');
       if (saved && Number.isFinite(Number(saved.heightCm))) {
@@ -341,14 +342,36 @@ export class IstinaApp extends LitElement {
     const initial = params.get('stage');
     if (initial && STAGES.includes(initial)) {
       this.stage = initial;
+      if (initial === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
+      }
       return;
     }
 
+    // Параллельно с анимацией логотипа проверяем, авторизован ли гость
+    fetch('/api/client/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.client && (data.client.onboardingCompleted || data.client.fullName)) {
+          this._authenticatedClient = data.client;
+          if (data.client.fullName) this.guestName = data.client.fullName;
+          if (data.client.heightCm) this.heightCm = clampHeight(data.client.heightCm);
+          if (data.client.weightKg) this.weightKg = clampWeight(data.client.weightKg);
+        }
+      })
+      .catch(() => {});
+
     // Спокойный ритм: прорисовка контура (~1.6 с) -> волна заполнения слева направо (~1.45 с) ->
-    // короткая пауза и плавный перелёт логотипа на верхнюю позицию входа.
+    // если уже авторизован — персональное приветствие по времени суток и плавное растворение в Главную.
     this._stageTimer = setTimeout(() => {
       if (this.stage === 'loading') {
-        this.stage = 'login';
+        if (this._authenticatedClient) {
+          this._goToStage('returning');
+        } else {
+          this.stage = 'login';
+        }
       }
     }, 3350);
   }
@@ -411,13 +434,21 @@ export class IstinaApp extends LitElement {
       this.leaving = false;
       this.stage = 'loading';
       this._stageTimer = setTimeout(() => {
-        if (this.stage === 'loading') this.stage = 'login';
+        if (this.stage === 'loading') {
+          if (this._authenticatedClient) this._goToStage('returning');
+          else this.stage = 'login';
+        }
       }, 3350);
       return;
     }
 
     if (this.stage === 'loading') {
       this.stage = nextStage;
+      if (nextStage === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
+      }
       return;
     }
 
@@ -430,6 +461,10 @@ export class IstinaApp extends LitElement {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'intro') this._goToStage('birth');
         }, 1850);
+      } else if (nextStage === 'returning') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'returning') this._goToStage('home');
+        }, 1900);
       } else if (nextStage === 'farewell') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'farewell') {
@@ -824,6 +859,20 @@ export class IstinaApp extends LitElement {
       `;
     }
 
+    if (this.stage === 'returning') {
+      const cleanName = String(this.guestName || '').trim().toLowerCase();
+      const greetLine = cleanName ? `${this._greeting.text},` : `${this._greeting.text}!`;
+      const tier = getFarewellSizeTier(cleanName || this._greeting.text);
+      return html`
+        <div class="stage-panel center-stage returning-stage ${leaveClass}">
+          <h1 class="stage-title farewell-title" data-size=${tier}>
+            <span>${greetLine}</span>
+            ${cleanName ? html`<span class="farewell-name">${cleanName}</span>` : nothing}
+          </h1>
+        </div>
+      `;
+    }
+
     return nothing;
   }
 
@@ -838,6 +887,7 @@ export class IstinaApp extends LitElement {
       weight: '5 вес',
       name: '6 имя',
       farewell: '7 привет',
+      returning: '7б вход',
       home: '8 главная',
     };
     return html`
