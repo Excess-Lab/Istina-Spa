@@ -66,6 +66,8 @@ export class IstinaApp extends LitElement {
     topNoticeKey: { type: Number },
     notifications: { type: Array },
     notifBannerVisible: { type: Boolean },
+    notifBannerLeaving: { type: Boolean },
+    notifCountSwap: { type: Number },
     notifDrawerOpen: { type: Boolean },
     notifDrawerClosing: { type: Boolean },
     waveActive: { type: Boolean },
@@ -91,11 +93,14 @@ export class IstinaApp extends LitElement {
     this.topNoticeKey = 0;
     this.notifications = [];
     this.notifBannerVisible = false;
+    this.notifBannerLeaving = false;
+    this.notifCountSwap = 0;
     this.notifDrawerOpen = false;
     this.notifDrawerClosing = false;
     this.waveActive = false;
     this.waveDirection = 'down';
     this._notificationsLoaded = false;
+    this._bannerLeaveTimer = null;
     this._noticeTimer = null;
     this._bannerHideTimer = null;
     this._waveTimer = null;
@@ -128,6 +133,23 @@ export class IstinaApp extends LitElement {
     }, 2800);
   }
 
+  _hasSeenNotifWave() {
+    try {
+      return window.localStorage.getItem('istina_notif_wave_shown') === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  _setSeenNotifWave(seen) {
+    try {
+      if (seen) window.localStorage.setItem('istina_notif_wave_shown', '1');
+      else window.localStorage.removeItem('istina_notif_wave_shown');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   async _loadNotificationsFromDb() {
     if (this._notificationsLoaded) return;
     this._notificationsLoaded = true;
@@ -139,7 +161,13 @@ export class IstinaApp extends LitElement {
         this.notifications = data.notifications;
         if (data.unreadCount > 0) {
           this._showNotifBannerTemporarily();
-          this._triggerAuraWave('down');
+          // Волну показываем только один раз при первом получении; при обновлении страницы — уже без волны
+          if (!this._hasSeenNotifWave()) {
+            this._setSeenNotifWave(true);
+            this._triggerAuraWave('down');
+          }
+        } else {
+          this._setSeenNotifWave(false);
         }
       }
     } catch {
@@ -149,11 +177,17 @@ export class IstinaApp extends LitElement {
 
   _showNotifBannerTemporarily() {
     clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
+    this.notifBannerLeaving = false;
     this.notifBannerVisible = true;
-    // Показываем текст «у вас N уведомлений» 18 секунд, затем мягко возвращаем логотип ИСТИНА
+    // Показываем текст «у вас N уведомлений» 12 секунд, затем мягко через блюр возвращаем логотип ИСТИНА
     this._bannerHideTimer = setTimeout(() => {
-      this.notifBannerVisible = false;
-    }, 18000);
+      this.notifBannerLeaving = true;
+      this._bannerLeaveTimer = setTimeout(() => {
+        this.notifBannerVisible = false;
+        this.notifBannerLeaving = false;
+      }, 420);
+    }, 12000);
   }
 
   _openNotifDrawer() {
@@ -185,6 +219,7 @@ export class IstinaApp extends LitElement {
     if (!title) return;
     const body = String(event?.detail?.body || 'студия «истина» отправила вам сообщение').trim();
     const nowTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date());
+    const hadUnreadBefore = this._getUnreadNotifications().length > 0;
     const tempItem = {
       id: Date.now() + Math.random(),
       title,
@@ -193,8 +228,14 @@ export class IstinaApp extends LitElement {
       isRead: false,
     };
     this.notifications = [tempItem, ...(this.notifications || [])].slice(0, 40);
+    this.notifCountSwap += 1;
     this._showNotifBannerTemporarily();
-    this._triggerAuraWave('down');
+
+    // Волна только на первое уведомление; если уже есть непрочитанные — просто плавная смена текста через блюр
+    if (!hadUnreadBefore && !this._hasSeenNotifWave()) {
+      this._setSeenNotifWave(true);
+      this._triggerAuraWave('down');
+    }
 
     try {
       const resp = await fetch('/api/client/notifications', {
@@ -226,9 +267,12 @@ export class IstinaApp extends LitElement {
 
   async _markAllNotificationsRead() {
     clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
     this._closeNotifDrawer();
     this.notifBannerVisible = false;
+    this.notifBannerLeaving = false;
     this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
+    this._setSeenNotifWave(false);
     // При прочтении — волна идёт в обратную сторону (снизу вверх)
     this._triggerAuraWave('up');
 
@@ -297,6 +341,9 @@ export class IstinaApp extends LitElement {
   _clearAllTimers() {
     clearTimeout(this._idleTimer);
     clearTimeout(this._stageTimer);
+    clearTimeout(this._bannerHideTimer);
+    clearTimeout(this._bannerLeaveTimer);
+    clearTimeout(this._waveTimer);
     this._stopHold();
   }
 
@@ -794,7 +841,7 @@ export class IstinaApp extends LitElement {
         </span>
 
         <div
-          class="brand-logo-wrap ${this.notifBannerVisible || this.topNotice ? 'is-notifying' : ''} ${this._getUnreadNotifications().length ? 'has-unread' : ''}"
+          class="brand-logo-wrap ${(this.notifBannerVisible && !this.notifBannerLeaving) || this.topNotice ? 'is-notifying' : ''} ${this._getUnreadNotifications().length ? 'has-unread' : ''}"
           @click=${() => {
             if (this.stage !== 'home') return;
             if (this.notifDrawerOpen) {
@@ -844,11 +891,13 @@ export class IstinaApp extends LitElement {
               ? html`
                   <button
                     type="button"
-                    class="top-wave-notice"
+                    class="top-wave-notice ${this.notifBannerLeaving ? 'is-leaving' : ''}"
                     role="status"
                     aria-live="polite"
                   >
-                    ${this._formatNotifCount(this._getUnreadNotifications().length)}
+                    <span class="top-wave-notice-text ${this.notifCountSwap % 2 === 0 ? 'is-swap-a' : 'is-swap-b'}">
+                      ${this._formatNotifCount(this._getUnreadNotifications().length)}
+                    </span>
                   </button>
                 `
               : nothing}
