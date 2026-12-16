@@ -77,6 +77,9 @@ export class IstinaAdmin extends LitElement {
     adjustClientId: { type: Number },
     adjustPoints: { type: Number },
     isNight: { type: Boolean },
+    newClientName: { type: String },
+    newClientPhone: { type: String },
+    newClientBirth: { type: String },
   };
 
   constructor() {
@@ -139,6 +142,9 @@ export class IstinaAdmin extends LitElement {
     this.adjustClientId = 1;
     this.adjustPoints = 100;
     this.isNight = false;
+    this.newClientName = '';
+    this.newClientPhone = '';
+    this.newClientBirth = '';
     this._toastTimer = null;
   }
 
@@ -626,6 +632,31 @@ export class IstinaAdmin extends LitElement {
     `;
   }
 
+  async _handleCreateClient(e) {
+    e.preventDefault();
+    if (!this.newClientName.trim() || !this.newClientPhone.trim()) {
+      this._notify('укажите имя и телефон гостя');
+      return;
+    }
+    try {
+      await this._api('/api/istina/clients', {
+        method: 'POST',
+        body: {
+          fullName: this.newClientName.trim(),
+          phone: this.newClientPhone.trim(),
+          birthDate: this.newClientBirth.trim() || null,
+        },
+      });
+      this.newClientName = '';
+      this.newClientPhone = '';
+      this.newClientBirth = '';
+      await this._loadAll();
+      this._notify('клиент добавлен');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
   async _handleLogout() {
     try {
       await this._api('/api/auth/logout', { method: 'POST', body: {} });
@@ -650,13 +681,24 @@ export class IstinaAdmin extends LitElement {
   render() {
     if (!this.authenticated) return this._renderLogin();
 
-    const metrics = [
-      { value: this.clients.length, label: 'клиенты' },
-      { value: this.hints.length, label: 'намёки' },
-      { value: this.subscriptions.length, label: 'абонементы' },
-      { value: this.certificates.length, label: 'сертификаты' },
-      { value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
-      { value: this.backupRuns.length, label: 'бэкапы' },
+    const tabCounts = {
+      clients: this.clients.length,
+      hints: this.hints.filter((h) => h.status === 'new').length || this.hints.length,
+      loyalty: this.loyaltyAccounts.length,
+      passes: this.subscriptions.length + this.certificates.length,
+      masters: this.masters.length,
+      push: this.pushStatus?.subscribersCount ?? 0,
+      backups: this.backupRuns.length,
+      settings: this.services.length,
+    };
+
+    const kpiCards = [
+      { tab: 'clients', value: this.clients.length, label: 'клиенты' },
+      { tab: 'hints', value: this.hints.length, label: 'намёки' },
+      { tab: 'passes', value: this.subscriptions.length, label: 'абонементы' },
+      { tab: 'passes', value: this.certificates.length, label: 'сертификаты' },
+      { tab: 'push', value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
+      { tab: 'backups', value: this.backupRuns.length, label: 'бэкапы' },
     ];
 
     return html`
@@ -676,11 +718,23 @@ export class IstinaAdmin extends LitElement {
                     this.activeTab = t.id;
                   }}
                 >
-                  ${t.label}
+                  <span>${t.label}</span>
+                  ${tabCounts[t.id] > 0 ? html`<span class="admin-tab-count">${tabCounts[t.id]}</span>` : nothing}
                 </button>
               `,
             )}
           </nav>
+
+          <div class="admin-sidebar-footer">
+            <div class="admin-status-dot-row">
+              <span class="admin-dot ${this.pushStatus?.configured ? '' : 'admin-dot--warn'}"></span>
+              <span>push: ${this.pushStatus?.configured ? 'vapid активен' : 'dev-ключ'}</span>
+            </div>
+            <div class="admin-status-dot-row">
+              <span class="admin-dot ${this.backupStatus?.vkConfigured ? '' : 'admin-dot--warn'}"></span>
+              <span>vk-бэкап: ${this.backupStatus?.vkConfigured ? 'подключён' : 'локально'}</span>
+            </div>
+          </div>
         </aside>
 
         <section class="admin-workspace">
@@ -702,13 +756,46 @@ export class IstinaAdmin extends LitElement {
             </div>
           </header>
 
-          <div class="admin-metrics-bar">
-            ${metrics.map(
+          <div class="admin-quickbar">
+            <form class="admin-quick-code-form" @submit=${this._handleRedeemCode}>
+              <input
+                class="admin-quick-code-input"
+                type="text"
+                inputmode="numeric"
+                placeholder="быстрый код гостя (6 цифр)"
+                .value=${this.redeemCode}
+                @input=${(e) => {
+                  this.redeemCode = e.target.value;
+                }}
+              />
+              <button type="submit" class="admin-pill-btn admin-pill-btn--primary">принять код</button>
+            </form>
+            <div class="admin-quick-actions">
+              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'passes'; }}>
+                + абонемент / серт
+              </button>
+              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'push'; }}>
+                отправить пуш
+              </button>
+              <button type="button" class="admin-chip" @click=${this._handleDownloadBackup}>
+                скачать бэкап
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-kpi-grid">
+            ${kpiCards.map(
               (m) => html`
-                <span class="admin-metric-item">
-                  <span class="admin-metric-val">${m.value}</span>
-                  <span>${m.label}</span>
-                </span>
+                <button
+                  type="button"
+                  class="admin-kpi-card"
+                  @click=${() => {
+                    this.activeTab = m.tab;
+                  }}
+                >
+                  <span class="admin-kpi-val">${m.value}</span>
+                  <span class="admin-kpi-label">${m.label}</span>
+                </button>
               `,
             )}
           </div>
@@ -724,13 +811,44 @@ export class IstinaAdmin extends LitElement {
                     <input
                       class="admin-input"
                       type="search"
-                      placeholder="имя или +7..."
+                      placeholder="поиск: имя или +7..."
                       .value=${this.searchQuery}
                       @input=${(e) => {
                         this.searchQuery = e.target.value;
                       }}
                     />
                     <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">найти</button>
+                  </form>
+
+                  <form class="admin-inline-form" @submit=${this._handleCreateClient}>
+                    <input
+                      class="admin-input"
+                      type="text"
+                      placeholder="добавить гостя: имя"
+                      .value=${this.newClientName}
+                      @input=${(e) => {
+                        this.newClientName = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input"
+                      type="tel"
+                      placeholder="+7 999 000 00 00"
+                      .value=${this.newClientPhone}
+                      @input=${(e) => {
+                        this.newClientPhone = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="text"
+                      placeholder="дд.мм"
+                      .value=${this.newClientBirth}
+                      @input=${(e) => {
+                        this.newClientBirth = e.target.value;
+                      }}
+                    />
+                    <button type="submit" class="btn-secondary home-cta-btn admin-btn-sm">+ добавить</button>
                   </form>
 
                   <div class="admin-list">
