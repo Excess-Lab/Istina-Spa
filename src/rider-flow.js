@@ -53,6 +53,7 @@ export class IstinaRiderFlow extends LitElement {
     stepIndex: { type: Number },
     answers: { type: Object },
     saving: { type: Boolean },
+    shakeError: { type: Boolean },
   };
 
   constructor() {
@@ -61,6 +62,7 @@ export class IstinaRiderFlow extends LitElement {
     this.stepIndex = 0;
     this.answers = { intensity: 2, zones: ['шея и плечи', 'спина'], silence: 'silence' };
     this.saving = false;
+    this.shakeError = false;
   }
 
   createRenderRoot() {
@@ -81,9 +83,37 @@ export class IstinaRiderFlow extends LitElement {
     this.answers = { ...this.answers, [key]: next };
   }
 
+  _isStepAnswered(step) {
+    if (!step) return true;
+    const val = this.answers[step.id];
+    if (step.type === 'multi') return Array.isArray(val) && val.length > 0;
+    if (step.type === 'cards') return Boolean(val);
+    if (step.type === 'text') return String(val || '').trim().length > 0;
+    return true;
+  }
+
+  _goPrev() {
+    if (this.stepIndex <= 0) return;
+    triggerStepHaptic();
+    this.shakeError = false;
+    this.stepIndex -= 1;
+  }
+
   async _goNext() {
     triggerStepHaptic();
     const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
+    const step = list[Math.min(this.stepIndex, list.length - 1)];
+    if (!this._isStepAnswered(step)) {
+      this.shakeError = false;
+      requestAnimationFrame(() => {
+        this.shakeError = true;
+      });
+      setTimeout(() => {
+        this.shakeError = false;
+      }, 520);
+      return;
+    }
+    this.shakeError = false;
     if (this.stepIndex < list.length - 1) {
       this.stepIndex += 1;
       return;
@@ -125,7 +155,7 @@ export class IstinaRiderFlow extends LitElement {
             ${String(step.title || '').split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
           </h2>
 
-          <div class="rider-control-center">
+          <div class="rider-control-center ${this.shakeError ? 'is-shake' : ''}">
             ${step.type === 'slider'
               ? html`
                   <div class="rider-slider-wrap">
@@ -212,10 +242,10 @@ export class IstinaRiderFlow extends LitElement {
             >
               ${isLast ? 'сохранить' : 'далее'}
             </button>
-            ${step.skippable && !isLast
+            ${this.stepIndex > 0
               ? html`
-                  <button type="button" class="btn-secondary home-cta-btn" @click=${this._goNext}>
-                    пропустить
+                  <button type="button" class="btn-secondary home-cta-btn" @click=${this._goPrev}>
+                    назад
                   </button>
                 `
               : nothing}
