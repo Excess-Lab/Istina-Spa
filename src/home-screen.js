@@ -1083,6 +1083,34 @@ export class IstinaHome extends LitElement {
     const selectedService = HINT_SERVICES[this.hintServiceIndex];
     const confirmation = buildHintConfirmationCopy(this.hintRecipientName, selectedService?.title);
 
+    if (this.hintStep === 4) {
+      return html`
+        <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+          <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+          <div
+            class="home-bottom-sheet hint-done-sheet"
+            @click=${(e) => e.stopPropagation()}
+            @touchstart=${this._onSheetTouchStart}
+            @touchmove=${this._onSheetTouchMove}
+            @touchend=${this._onSheetTouchEnd}
+            @pointerdown=${this._onSheetTouchStart}
+            @pointermove=${this._onSheetTouchMove}
+            @pointerup=${this._onSheetTouchEnd}
+          >
+            <h2 class="hint-title hint-success-title">${confirmation.title}</h2>
+            <p class="hint-subtitle hint-success-body">${confirmation.body}</p>
+            <button
+              type="button"
+              class="btn-primary home-cta-btn"
+              @click=${this._closeSheet}
+            >
+              на главную
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     return html`
       <div
         class="hint-overlay-screen ${this.closingSheet ? 'is-closing' : ''}"
@@ -1259,25 +1287,6 @@ export class IstinaHome extends LitElement {
                     @click=${this._submitHintPhone}
                   >
                     далее
-                  </button>
-                </div>
-              </div>
-            `
-          : nothing}
-
-        ${this.hintStep === 4
-          ? html`
-              <div class="hint-step-wrap hint-success-wrap">
-                <div class="hint-success-orb" aria-hidden="true"></div>
-                <h2 class="hint-title hint-success-title">${confirmation.title}</h2>
-                <p class="hint-subtitle hint-success-body">${confirmation.body}</p>
-                <div class="hint-actions">
-                  <button
-                    type="button"
-                    class="btn-primary home-cta-btn"
-                    @click=${this._closeSheet}
-                  >
-                    на главную
                   </button>
                 </div>
               </div>
