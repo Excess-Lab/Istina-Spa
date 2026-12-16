@@ -558,7 +558,9 @@ istina-app {
   display: inline-flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
+  padding: 6px 10px;
+  overflow: visible;
   font-family: var(--font-display);
   font-weight: 700;
   color: var(--ink);
@@ -571,14 +573,15 @@ istina-app {
 
 .metric-value {
   font-size: 40px;
-  line-height: 1;
+  line-height: 1.18;
+  padding: 2px 2px 4px;
   font-variant-numeric: tabular-nums;
 }
 
 .metric-unit {
   font-size: 10px;
-  line-height: 1;
-  margin-top: 3px;
+  line-height: 1.1;
+  margin-top: 8px;
 }
 
 .stepper-pills {
