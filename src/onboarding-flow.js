@@ -135,9 +135,8 @@ export class IstinaApp extends LitElement {
   }
 
   _handleTopNotify(event) {
-    const text = String(event?.detail?.text || '').trim();
-    if (!text) return;
-    const title = String(event?.detail?.title || text).trim();
+    const title = String(event?.detail?.title || event?.detail?.text || '').trim();
+    if (!title) return;
     const body = String(event?.detail?.body || 'студия «истина» отправила вам сообщение').trim();
     const nowTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date());
     const item = {
