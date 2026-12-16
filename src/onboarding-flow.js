@@ -63,6 +63,9 @@ export class IstinaApp extends LitElement {
     authError: { type: String },
     topNotice: { type: String },
     topNoticeKey: { type: Number },
+    notifications: { type: Array },
+    notifDrawerOpen: { type: Boolean },
+    waveActive: { type: Boolean },
   };
 
   constructor() {
@@ -82,7 +85,11 @@ export class IstinaApp extends LitElement {
     this.authError = '';
     this.topNotice = '';
     this.topNoticeKey = 0;
+    this.notifications = [];
+    this.notifDrawerOpen = false;
+    this.waveActive = false;
     this._noticeTimer = null;
+    this._waveTimer = null;
     this._idleTimer = null;
     this._stageTimer = null;
     this._holdTimer = null;
@@ -94,15 +101,46 @@ export class IstinaApp extends LitElement {
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
   }
 
+  _triggerAuraWave() {
+    clearTimeout(this._waveTimer);
+    this.waveActive = false;
+    this.topNoticeKey += 1;
+    requestAnimationFrame(() => {
+      this.waveActive = true;
+    });
+    this._waveTimer = setTimeout(() => {
+      this.waveActive = false;
+    }, 1800);
+  }
+
+  _formatNotifCount(count) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return `у вас ${count} уведомление`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `у вас ${count} уведомления`;
+    return `у вас ${count} уведомлений`;
+  }
+
   _handleTopNotify(event) {
     const text = String(event?.detail?.text || '').trim();
     if (!text) return;
-    clearTimeout(this._noticeTimer);
-    this.topNotice = text;
-    this.topNoticeKey += 1;
-    this._noticeTimer = setTimeout(() => {
-      this.topNotice = '';
-    }, 3200);
+    const title = String(event?.detail?.title || text).trim();
+    const body = String(event?.detail?.body || 'студия «истина» отправила вам сообщение').trim();
+    const nowTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date());
+    const item = {
+      id: Date.now() + Math.random(),
+      title,
+      body,
+      time: nowTime,
+    };
+    this.notifications = [item, ...(this.notifications || [])].slice(0, 10);
+    this._triggerAuraWave();
+  }
+
+  _markAllNotificationsRead() {
+    this.notifDrawerOpen = false;
+    this.notifications = [];
+    this._triggerAuraWave();
   }
 
   createRenderRoot() {
@@ -645,7 +683,7 @@ export class IstinaApp extends LitElement {
           <i></i><i></i><i></i><i></i><i></i><i></i>
         </span>
 
-        <div class="brand-logo-wrap ${this.topNotice ? 'is-notifying' : ''}">
+        <div class="brand-logo-wrap ${this.notifications.length ? 'is-notifying' : ''}">
           <svg
             class="brand-logo-svg"
             viewBox="0 0 200.703 39.5"
@@ -680,20 +718,74 @@ export class IstinaApp extends LitElement {
             </g>
           </svg>
 
-          ${this.topNotice
+          ${this.notifications.length
             ? html`
-                <div class="top-wave-notice" role="status" aria-live="polite" data-key=${this.topNoticeKey}>
-                  ${this.topNotice}
-                </div>
+                <button
+                  type="button"
+                  class="top-wave-notice"
+                  role="status"
+                  aria-live="polite"
+                  @click=${() => {
+                    this.notifDrawerOpen = !this.notifDrawerOpen;
+                  }}
+                >
+                  ${this._formatNotifCount(this.notifications.length)}
+                </button>
               `
             : nothing}
         </div>
 
-        ${this.topNotice
+        ${this.notifDrawerOpen
+          ? html`
+              <div
+                class="top-notif-backdrop"
+                @click=${() => {
+                  this.notifDrawerOpen = false;
+                }}
+              >
+                <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
+                  <div class="top-notif-head">
+                    <span class="top-notif-title">уведомления</span>
+                    <button
+                      type="button"
+                      class="top-notif-read-btn"
+                      @click=${this._markAllNotificationsRead}
+                    >
+                      прочитано
+                    </button>
+                  </div>
+
+                  <div class="top-notif-list">
+                    ${this.notifications.map(
+                      (n) => html`
+                        <div class="top-notif-card">
+                          <div class="top-notif-card-top">
+                            <span class="top-notif-card-title">${n.title}</span>
+                            <span class="top-notif-card-time">${n.time}</span>
+                          </div>
+                          <div class="top-notif-card-body">${n.body}</div>
+                        </div>
+                      `,
+                    )}
+                  </div>
+
+                  <div
+                    class="top-notif-handle"
+                    @click=${() => {
+                      this.notifDrawerOpen = false;
+                    }}
+                  ></div>
+                </div>
+              </div>
+            `
+          : nothing}
+
+        ${this.waveActive
           ? html`
               <div class="istina-aura-wave" aria-hidden="true" data-key=${this.topNoticeKey}>
                 <div class="istina-aura-edge"></div>
                 <div class="istina-aura-sweep">
+                  <div class="istina-aura-rim"></div>
                   <div class="istina-aura-sparkles"></div>
                 </div>
               </div>
