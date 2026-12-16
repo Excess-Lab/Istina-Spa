@@ -2884,6 +2884,19 @@ istina-studio-map-3d {
   will-change: transform;
 }
 
+.hint-done-sheet {
+  padding: 28px 24px calc(env(safe-area-inset-bottom, 0px) + 26px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.hint-done-sheet .hint-success-body {
+  margin: 0 0 8px;
+}
+
 .home-cta-btn:active,
 .home-quick-card:active,
 .profile-rider-single:active,
