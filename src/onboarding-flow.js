@@ -241,7 +241,7 @@ export class IstinaApp extends LitElement {
         body: JSON.stringify({
           heightCm: nextH,
           weightKg: nextW,
-          fullName: this.guestName || undefined,
+          name: this.guestName || undefined,
         }),
       }).catch(() => {});
     }, 450);
@@ -383,21 +383,28 @@ export class IstinaApp extends LitElement {
     fetch('/api/client/me', { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.client && (data.client.onboardingCompleted || data.client.fullName)) {
+        if (data?.client) {
           this._authenticatedClient = data.client;
           if (data.client.fullName) this.guestName = data.client.fullName;
-          if (data.client.heightCm) this.heightCm = clampHeight(data.client.heightCm);
-          if (data.client.weightKg) this.weightKg = clampWeight(data.client.weightKg);
+          const h = data.client.heightCm ?? data.client.metadata?.heightCm;
+          const w = data.client.weightKg ?? data.client.metadata?.weightKg;
+          if (h) this.heightCm = clampHeight(h);
+          if (w) this.weightKg = clampWeight(w);
         }
       })
       .catch(() => {});
 
     // Спокойный ритм: прорисовка контура (~1.6 с) -> волна заполнения слева направо (~1.45 с) ->
-    // если уже авторизован — персональное приветствие по времени суток и плавное растворение в Главную.
+    // если уже авторизован и прошёл онбординг — персональное приветствие и плавное растворение в Главную;
+    // если авторизован, но онбординг не завершён — сразу к знакомству.
     this._stageTimer = setTimeout(() => {
       if (this.stage === 'loading') {
         if (this._authenticatedClient) {
-          this._goToStage('returning');
+          const done = Boolean(
+            this._authenticatedClient.onboardingCompleted ||
+              this._authenticatedClient.metadata?.onboardingCompletedAt,
+          );
+          this._goToStage(done ? 'returning' : 'intro');
         } else {
           this.stage = 'login';
         }
@@ -473,7 +480,11 @@ export class IstinaApp extends LitElement {
 
     if (this.stage === 'loading') {
       this.stage = nextStage;
-      if (nextStage === 'returning') {
+      if (nextStage === 'intro') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'intro') this._goToStage('birth');
+        }, 1850);
+      } else if (nextStage === 'returning') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'returning') this._goToStage('home');
         }, 1900);
@@ -530,7 +541,7 @@ export class IstinaApp extends LitElement {
     this.authError = '';
 
     try {
-      const response = await fetch('/api/auth/yandex/url?returnTo=/onboarding');
+      const response = await fetch('/api/auth/yandex/url?returnTo=/');
       const data = await response.json().catch(() => ({}));
       if (response.ok && data?.url) {
         window.location.href = data.url;
@@ -616,6 +627,7 @@ export class IstinaApp extends LitElement {
     // Сохраняем параметры онбординга в зашифрованную БД, если клиент вошёл через Яндекс ID.
     fetch('/api/client/onboarding', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         name: this.guestName.trim(),

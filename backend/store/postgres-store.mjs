@@ -27,6 +27,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
   function decryptClientRow(row) {
     if (!row) return null;
     const phone = row.phone_enc ? decryptField(keyRing, row.phone_enc, { aad: `clients:phone:${row.id}` }) : null;
+    const metadata = row.metadata_enc ? decryptJson(keyRing, row.metadata_enc, { aad: `clients:metadata:${row.id}` }) : null;
     return {
       id: Number(row.id),
       phone,
@@ -35,7 +36,10 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       email: row.email_enc ? decryptField(keyRing, row.email_enc, { aad: `clients:email:${row.id}` }) : null,
       birthDate: row.birth_date_enc ? decryptField(keyRing, row.birth_date_enc, { aad: `clients:birth_date:${row.id}` }) : null,
       visitsCount: Number(row.visits_count || 0),
-      metadata: row.metadata_enc ? decryptJson(keyRing, row.metadata_enc, { aad: `clients:metadata:${row.id}` }) : null,
+      heightCm: metadata?.heightCm ?? null,
+      weightKg: metadata?.weightKg ?? null,
+      onboardingCompleted: Boolean(metadata?.onboardingCompletedAt),
+      metadata,
       anonymizedAt: row.anonymized_at ? new Date(row.anonymized_at).toISOString() : null,
       createdAt: new Date(row.created_at).toISOString(),
       updatedAt: new Date(row.updated_at).toISOString(),

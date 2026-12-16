@@ -377,9 +377,9 @@ export function createApp({
                 id: client.id,
                 fullName: client.fullName || '',
                 birthDate: client.birthDate || '',
-                heightCm: client.heightCm || null,
-                weightKg: client.weightKg || null,
-                onboardingCompleted: Boolean(client.onboardingCompleted),
+                heightCm: client.heightCm ?? client.metadata?.heightCm ?? null,
+                weightKg: client.weightKg ?? client.metadata?.weightKg ?? null,
+                onboardingCompleted: Boolean(client.onboardingCompleted || client.metadata?.onboardingCompletedAt),
               }
             : null,
           upcomingAppointment: upcoming,
@@ -490,7 +490,12 @@ export function createApp({
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const body = await readJsonBody(req);
-        const name = String(body.name || '').trim();
+        const existingClient = await dataStore.getClientById(clientSession.clientId);
+        if (!existingClient) return sendJson(res, 404, { error: 'Client not found.' });
+        const nameProvided = body.name !== undefined || body.fullName !== undefined;
+        const name = nameProvided
+          ? String(body.name ?? body.fullName ?? '').trim()
+          : existingClient.fullName || '';
         if (!name || name.length > 80) {
           return sendJson(res, 400, { error: 'Name must be between 1 and 80 characters.' });
         }
