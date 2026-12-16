@@ -44,7 +44,7 @@
 
 1. **Мастер-ключ шифрования (`ISTINA_MASTER_KEY`):**
    ```bash
-   node -e "import('./backend/crypto/index.mjs').then(m => console.log('v1:' + m.generateMasterKey()))"
+   node -e "import('./backend/crypto/index.mjs').then(m => console.log(m.generateMasterKey('v1')))"
    ```
 2. **Учётная запись администратора (`ISTINA_ADMIN_USERS`) с scrypt + TOTP:**
    ```bash
