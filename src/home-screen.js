@@ -587,9 +587,16 @@ export class IstinaHome extends LitElement {
   _showToast(message) {
     clearTimeout(this._toastTimer);
     this.toastText = message;
+    this.dispatchEvent(
+      new CustomEvent('istina:notify', {
+        bubbles: true,
+        composed: true,
+        detail: { text: String(message || '') },
+      }),
+    );
     this._toastTimer = setTimeout(() => {
       this.toastText = '';
-    }, 2400);
+    }, 3200);
   }
 
   _handleBookClick() {
@@ -2179,8 +2186,6 @@ export class IstinaHome extends LitElement {
                 ? this._renderProgramsTab(data)
                 : this._renderProfileTab(data)}
         </div>
-
-        ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
       </section>
 
       <!-- Нижний таббар: все свёрстанные разделы и Профиль -->

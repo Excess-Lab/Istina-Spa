@@ -61,6 +61,8 @@ export class IstinaApp extends LitElement {
     metricTick: { type: Boolean },
     authLoading: { type: Boolean },
     authError: { type: String },
+    topNotice: { type: String },
+    topNoticeKey: { type: Number },
   };
 
   constructor() {
@@ -78,6 +80,9 @@ export class IstinaApp extends LitElement {
     this.metricTick = false;
     this.authLoading = false;
     this.authError = '';
+    this.topNotice = '';
+    this.topNoticeKey = 0;
+    this._noticeTimer = null;
     this._idleTimer = null;
     this._stageTimer = null;
     this._holdTimer = null;
@@ -87,6 +92,17 @@ export class IstinaApp extends LitElement {
     this._isLocalhost =
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  }
+
+  _handleTopNotify(event) {
+    const text = String(event?.detail?.text || '').trim();
+    if (!text) return;
+    clearTimeout(this._noticeTimer);
+    this.topNotice = text;
+    this.topNoticeKey += 1;
+    this._noticeTimer = setTimeout(() => {
+      this.topNotice = '';
+    }, 3200);
   }
 
   createRenderRoot() {
@@ -629,7 +645,7 @@ export class IstinaApp extends LitElement {
           <i></i><i></i><i></i><i></i><i></i><i></i>
         </span>
 
-        <div class="brand-logo-wrap">
+        <div class="brand-logo-wrap ${this.topNotice ? 'is-notifying' : ''}">
           <svg
             class="brand-logo-svg"
             viewBox="0 0 200.703 39.5"
@@ -663,6 +679,20 @@ export class IstinaApp extends LitElement {
               ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="#ffffff" />`)}
             </g>
           </svg>
+
+          ${this.topNotice
+            ? html`
+                <div class="top-wave-notice" role="status" aria-live="polite" data-key=${this.topNoticeKey}>
+                  ${Array.from(this.topNotice).map(
+                    (ch, idx) => html`
+                      <span class="wave-char" style="--i: ${idx}"
+                        >${ch === ' ' ? '\u00A0' : ch}</span
+                      >
+                    `,
+                  )}
+                </div>
+              `
+            : nothing}
         </div>
 
         ${this.stage === 'home'
@@ -672,6 +702,7 @@ export class IstinaApp extends LitElement {
                 .guestBirthDate=${this.birthDay && this.birthMonth ? `${this.birthDay}.${this.birthMonth}` : ''}
                 .guestHeightCm=${this.heightCm}
                 .guestWeightKg=${this.weightKg}
+                @istina:notify=${this._handleTopNotify}
               ></istina-home>
             `
           : html`
