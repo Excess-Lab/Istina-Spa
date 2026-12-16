@@ -140,8 +140,40 @@ export function createApp({
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
+  const hintLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
-  const mvp = createMvpExtension({ keyRing: ring });
+  const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
+  const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
+  if (pgPool) {
+    mvp.hydrateFromPostgres().catch(() => {});
+  }
+  const SITE_UPLOADS_DIR = join(process.cwd(), 'uploads/site');
+  const ICON_MIME_TO_EXT = Object.freeze({
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+  });
+  const MAX_ICON_BYTES = 2 * 1024 * 1024;
+  function isValidVideoMagic(buf, ext) {
+    if (!buf || buf.length < 12) return false;
+    if (ext === 'webm') return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+    return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  function isValidIconMagic(buf, ext) {
+    if (!buf || buf.length < 4) return false;
+    if (ext === 'png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    if (ext === 'webp') return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (ext === 'ico') return buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00;
+    if (ext === 'svg') {
+      const txt = buf.toString('utf8');
+      if (!/<svg[\s>]/i.test(txt)) return false;
+      if (/<script[\s>]|on[a-z]+\s*=|javascript:/i.test(txt)) return false;
+      return true;
+    }
+    return false;
+  }
   const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn });
   const vkBackupService = createVkBackupService({
     keyRing: ring,
@@ -184,6 +216,35 @@ export function createApp({
       }
 
       // Раздача загруженных видеовизиток мастеров (с поддержкой Range для Safari/iOS)
+      const siteIconMatch = /^\/api\/uploads\/site\/([a-zA-Z0-9._-]+)$/.exec(path);
+      if (method === 'GET' && siteIconMatch) {
+        const fileName = siteIconMatch[1];
+        if (!SAFE_UPLOAD_FILE_RE.test(fileName) || fileName.includes('..')) {
+          return sendJson(res, 400, { error: 'Invalid filename.' });
+        }
+        const filePath = join(SITE_UPLOADS_DIR, fileName);
+        try {
+          const buf = readFileSync(filePath);
+          const mime = fileName.endsWith('.svg')
+            ? 'image/svg+xml'
+            : fileName.endsWith('.webp')
+              ? 'image/webp'
+              : fileName.endsWith('.ico')
+                ? 'image/x-icon'
+                : 'image/png';
+          res.writeHead(200, {
+            'content-type': mime,
+            'content-length': buf.length,
+            'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'; sandbox",
+          });
+          return res.end(buf);
+        } catch {
+          return sendJson(res, 404, { error: 'Icon not found.' });
+        }
+      }
+
       const uploadMatch = /^\/api\/uploads\/masters\/([a-zA-Z0-9._-]+)$/.exec(path);
       if (method === 'GET' && uploadMatch) {
         const fileName = uploadMatch[1];
@@ -228,6 +289,10 @@ export function createApp({
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
+        const rate = hintLimiter.consume(`hint:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много намёков за короткое время. Попробуйте позже.' });
+        }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         const body = await readJsonBody(req);
         const hint = mvp.createGiftHint({
@@ -237,13 +302,14 @@ export function createApp({
           recipientName: body.recipientName || '',
           recipientPhone: body.recipientPhone,
         });
-        // Намёк отправляет реальный Web Push сайту (подписанным устройствам)
+        // Намёк пушит СТРОГО подписанные устройства администраторов (audience: 'admin')
         pushService
           .sendCampaign({
             title: 'новый намёк на подарок',
             body: `${hint.serviceTitle}${hint.recipientName ? ` для ${hint.recipientName}` : ''}`,
             url: '/admin.html',
             tag: `istina-hint-${hint.id}`,
+            audience: 'admin',
           })
           .catch(() => {});
         return sendJson(res, 201, { ok: true, id: hint.id });
@@ -254,6 +320,9 @@ export function createApp({
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (isProd && !clientSession) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
         const body = await readJsonBody(req);
         const rating = mvp.createVisitRating({
           clientId: clientSession?.clientId || null,
@@ -269,6 +338,9 @@ export function createApp({
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (isProd && !clientSession) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
         const body = await readJsonBody(req);
         const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
           answers: body.answers || {},
@@ -334,6 +406,9 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/notifications') {
+        if (isProd) {
+          return sendJson(res, 403, { error: 'Direct notification creation is disabled in production.' });
+        }
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
@@ -736,6 +811,9 @@ export function createApp({
           if (!buf.length) {
             return sendJson(res, 400, { error: 'Пустой файл видео.' });
           }
+          if (!isValidVideoMagic(buf, ext)) {
+            return sendJson(res, 400, { error: 'Содержимое файла не соответствует mp4/webm/mov.' });
+          }
           mkdirSync(MASTER_UPLOADS_DIR, { recursive: true });
           const fileName = `master-${randomUUID()}.${ext}`;
           writeFileSync(join(MASTER_UPLOADS_DIR, fileName), buf);
@@ -774,6 +852,35 @@ export function createApp({
           const settings = mvp.updateSettings(body);
           await audit('settings.update', 'settings', 'studio', Object.keys(body));
           return sendJson(res, 200, { settings });
+        }
+        if (method === 'POST' && path === '/api/istina/settings/upload-icon') {
+          const rawType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          const ext = ICON_MIME_TO_EXT[rawType];
+          if (!ext) {
+            return sendJson(res, 400, { error: 'Поддерживаются только PNG, WebP, SVG или ICO.' });
+          }
+          const buf = await readBinaryBody(req, MAX_ICON_BYTES);
+          if (!buf.length || !isValidIconMagic(buf, ext)) {
+            return sendJson(res, 400, { error: 'Файл не прошёл проверку формата иконки.' });
+          }
+          mkdirSync(SITE_UPLOADS_DIR, { recursive: true });
+          const fileName = `icon-${randomUUID()}.${ext}`;
+          writeFileSync(join(SITE_UPLOADS_DIR, fileName), buf);
+          const siteIconUrl = `/api/uploads/site/${fileName}`;
+          const settings = mvp.updateSettings({ siteIconUrl });
+          await audit('settings.upload_icon', 'settings', 'studio', ['siteIconUrl']);
+          return sendJson(res, 201, { siteIconUrl, settings });
+        }
+        if (method === 'POST' && path === '/api/istina/push/subscribe-admin') {
+          const body = await readJsonBody(req);
+          const result = pushService.subscribe({
+            clientId: null,
+            audience: 'admin',
+            subscription: body.subscription || body,
+            userAgent,
+          });
+          await audit('push.subscribe_admin', 'push_subscription', result.id);
+          return sendJson(res, 201, { ok: true, ...result });
         }
 
         // Gift Hints («Намекнуть»)

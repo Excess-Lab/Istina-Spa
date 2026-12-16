@@ -53,17 +53,19 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
   }
 
   function getStatus() {
+    const all = Array.from(subscriptions.values());
     return {
       configured,
       ephemeral,
       publicKey,
       subject,
-      subscribersCount: subscriptions.size,
+      subscribersCount: all.filter((s) => s.audience !== 'admin').length,
+      adminSubscribersCount: all.filter((s) => s.audience === 'admin').length,
       campaignsCount: campaigns.length,
     };
   }
 
-  function subscribe({ clientId = null, subscription, userAgent = '' } = {}) {
+  function subscribe({ clientId = null, audience = 'client', subscription, userAgent = '' } = {}) {
     const endpoint = String(subscription?.endpoint || '').trim();
     const p256dh = String(subscription?.keys?.p256dh || '').trim();
     const auth = String(subscription?.keys?.auth || '').trim();
@@ -81,9 +83,11 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
     const hash = endpointHash(endpoint);
     const existing = subscriptions.get(hash);
     const normalized = { endpoint, keys: { p256dh, auth } };
+    const safeAudience = audience === 'admin' ? 'admin' : 'client';
     const record = {
       id: existing ? existing.id : seqSub++,
       clientId: clientId ? Number(clientId) : existing?.clientId || null,
+      audience: safeAudience,
       endpointHash: hash,
       subEnc: encryptSub(normalized),
       userAgent: String(userAgent || '').slice(0, 180),
@@ -119,7 +123,7 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
   }
 
   async function sendCampaign(
-    { title, body, url = '/', tag = 'istina-news', clientIds = null } = {},
+    { title, body, url = '/', tag = 'istina-news', clientIds = null, audience = 'client' } = {},
     { dryRun = false } = {},
   ) {
     const cleanTitle = String(title || '').trim().slice(0, 80);
@@ -140,8 +144,11 @@ export function createPushService({ keyRing, env = process.env, senderFn = null 
       ? new Set(clientIds.map(Number))
       : null;
 
+    const targetAudience = audience === 'admin' ? 'admin' : 'client';
     const targets = Array.from(subscriptions.values()).filter(
-      (s) => !filterIds || (s.clientId && filterIds.has(s.clientId)),
+      (s) =>
+        (s.audience || 'client') === targetAudience &&
+        (!filterIds || (s.clientId && filterIds.has(s.clientId))),
     );
 
     const payload = JSON.stringify({

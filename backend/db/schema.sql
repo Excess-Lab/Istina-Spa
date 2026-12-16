@@ -237,7 +237,17 @@ CREATE TABLE IF NOT EXISTS certificates (
 CREATE TABLE IF NOT EXISTS loyalty_accounts (
   client_id BIGINT PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
   points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+  visits_count INTEGER NOT NULL DEFAULT 0 CHECK (visits_count >= 0),
   card_number TEXT NOT NULL UNIQUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE loyalty_accounts ADD COLUMN IF NOT EXISTS visits_count INTEGER NOT NULL DEFAULT 0;
+
+-- Зашифрованные ответы райдера гостя.
+CREATE TABLE IF NOT EXISTS client_riders (
+  client_id BIGINT PRIMARY KEY,
+  data_enc TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -254,12 +264,15 @@ CREATE TABLE IF NOT EXISTS visit_ratings (
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id BIGSERIAL PRIMARY KEY,
   client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  audience TEXT NOT NULL DEFAULT 'client' CHECK (audience IN ('client', 'admin')),
   endpoint_hash TEXT NOT NULL UNIQUE,
   subscription_enc TEXT NOT NULL,
   user_agent TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'client';
 
 CREATE TABLE IF NOT EXISTS push_campaigns (
   id BIGSERIAL PRIMARY KEY,

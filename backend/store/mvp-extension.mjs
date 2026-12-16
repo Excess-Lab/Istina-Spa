@@ -56,6 +56,7 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   siteTitle: 'Истина — студия спа и массажа',
   siteDescription:
     'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
+  siteIconUrl: '',
   bookingUrl: 'https://dikidi.net/',
   address: 'ул. 40 лет Победы, 1, Волжский',
   addressHint: 'вход со стороны проспекта, домофон 1',
@@ -73,27 +74,25 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
-export function createMvpExtension({ keyRing }) {
+export function createMvpExtension({ keyRing, pool = null }) {
   let nextId = 100;
   const genId = () => nextId++;
+  const bumpId = (id) => {
+    const n = Number(id);
+    if (Number.isFinite(n) && n >= nextId) nextId = n + 1;
+  };
+
+  function pgExec(sql, params = []) {
+    if (!pool) return;
+    pool.query(sql, params).catch((err) => {
+      console.error('[mvp-pg] query error:', err.message);
+    });
+  }
 
   let settings = structuredClone(DEFAULT_STUDIO_SETTINGS);
 
-  const masters = new Map([
-    [
-      1,
-      {
-        id: 1,
-        name: 'валерия',
-        experienceYears: 10,
-        experienceLabel: '10 лет опыта',
-        bio: 'глубокий расслабляющий массаж и работа с тёплыми камнями',
-        videoUrl: '/assets/hero-flower.mp4',
-        isActive: true,
-        updatedAt: new Date().toISOString(),
-      },
-    ],
-  ]);
+  // Никаких захардкоженных мастеров — всё настраивается в админке и хранится в PostgreSQL
+  const masters = new Map();
 
   const rawHints = new Map();
   const subscriptions = new Map();
@@ -114,6 +113,12 @@ export function createMvpExtension({ keyRing }) {
     }
     if (typeof patch.siteDescription === 'string' && patch.siteDescription.trim()) {
       settings.siteDescription = patch.siteDescription.trim().slice(0, 320);
+    }
+    if (typeof patch.siteIconUrl === 'string') {
+      const iconUrl = patch.siteIconUrl.trim().slice(0, 300);
+      if (!iconUrl || /^(\/api\/uploads\/site\/|https?:\/\/)/i.test(iconUrl)) {
+        settings.siteIconUrl = iconUrl;
+      }
     }
     if (typeof patch.bookingUrl === 'string' && patch.bookingUrl.trim()) {
       const url = patch.bookingUrl.trim();
@@ -153,6 +158,12 @@ export function createMvpExtension({ keyRing }) {
     if (Array.isArray(patch.riderTemplate) && patch.riderTemplate.length > 0) {
       settings.riderTemplate = patch.riderTemplate.slice(0, 12);
     }
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('studio', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(settings)],
+    );
     return getSettings();
   }
 
@@ -175,15 +186,24 @@ export function createMvpExtension({ keyRing }) {
       experienceYears: years,
       experienceLabel: String(payload.experienceLabel || '').trim() || `${years} лет опыта`,
       bio: String(payload.bio || '').trim().slice(0, 300),
-      videoUrl: String(payload.videoUrl || existing?.videoUrl || '/assets/hero-flower.mp4').trim(),
+      videoUrl: payload.videoUrl !== undefined ? String(payload.videoUrl || '').trim() : String(existing?.videoUrl || '').trim(),
       isActive: payload.isActive !== false,
       updatedAt: new Date().toISOString(),
     };
     masters.set(masterId, record);
+    pgExec(
+      `INSERT INTO masters (id, name, specialty, experience_years, bio, video_url, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE
+       SET name = EXCLUDED.name, specialty = EXCLUDED.specialty, experience_years = EXCLUDED.experience_years,
+           bio = EXCLUDED.bio, video_url = EXCLUDED.video_url, is_active = EXCLUDED.is_active`,
+      [record.id, record.name, record.experienceLabel, record.experienceYears, record.bio, record.videoUrl, record.isActive],
+    );
     return record;
   }
 
   function deleteMaster(id) {
+    pgExec('DELETE FROM masters WHERE id = $1', [Number(id)]);
     return masters.delete(Number(id));
   }
 
@@ -208,6 +228,11 @@ export function createMvpExtension({ keyRing }) {
       createdAt: new Date().toISOString(),
     };
     rawHints.set(id, row);
+    pgExec(
+      `INSERT INTO gift_hints (id, sender_client_id, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [row.id, row.senderClientId, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
+    );
     return decryptHintRow(row);
   }
 
@@ -237,6 +262,7 @@ export function createMvpExtension({ keyRing }) {
       throw Object.assign(new Error('Invalid hint status.'), { statusCode: 400 });
     }
     row.status = status;
+    pgExec('UPDATE gift_hints SET status = $2 WHERE id = $1', [row.id, status]);
     return decryptHintRow(row);
   }
 
@@ -261,6 +287,11 @@ export function createMvpExtension({ keyRing }) {
       createdAt: new Date().toISOString(),
     };
     subscriptions.set(id, sub);
+    pgExec(
+      `INSERT INTO subscriptions (id, client_id, title, total_visits, used_visits, claim_token_hash, claimed_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sub.id, sub.clientId, sub.title, sub.totalVisits, sub.usedVisits, sub.claimTokenHash, sub.claimedAt, sub.createdAt],
+    );
     return { subscription: sub, claimUrl: `/claim?type=subscription&token=${claimToken}` };
   }
 
@@ -272,6 +303,7 @@ export function createMvpExtension({ keyRing }) {
     }
     sub.usedVisits += 1;
     sub.updatedAt = new Date().toISOString();
+    pgExec('UPDATE subscriptions SET used_visits = $2 WHERE id = $1', [sub.id, sub.usedVisits]);
     return sub;
   }
 
@@ -299,6 +331,11 @@ export function createMvpExtension({ keyRing }) {
       createdAt: new Date().toISOString(),
     };
     certificates.set(id, cert);
+    pgExec(
+      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.createdAt],
+    );
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
   }
 
@@ -306,13 +343,19 @@ export function createMvpExtension({ keyRing }) {
   function getOrCreateLoyaltyAccount(clientId) {
     const cid = Number(clientId);
     if (!loyaltyAccounts.has(cid)) {
-      loyaltyAccounts.set(cid, {
+      const fresh = {
         clientId: cid,
         points: 0,
         visitsCount: 0,
         cardNumber: `ISTINA ${String(1000 + cid).slice(-4)} ${String(4800 + cid * 7).slice(-4)}`,
         updatedAt: new Date().toISOString(),
-      });
+      };
+      loyaltyAccounts.set(cid, fresh);
+      pgExec(
+        `INSERT INTO loyalty_accounts (client_id, points, visits_count, card_number, updated_at)
+         VALUES ($1, $2, $3, $4, NOW()) ON CONFLICT (client_id) DO NOTHING`,
+        [fresh.clientId, fresh.points, fresh.visitsCount, fresh.cardNumber],
+      );
     }
     const acc = loyaltyAccounts.get(cid);
     const tier = [...settings.loyaltyTiers]
@@ -331,6 +374,13 @@ export function createMvpExtension({ keyRing }) {
     raw.points = Math.max(0, raw.points + (Number(deltaPoints) || 0));
     raw.visitsCount = Math.max(0, raw.visitsCount + (Number(deltaVisits) || 0));
     raw.updatedAt = new Date().toISOString();
+    pgExec(
+      `INSERT INTO loyalty_accounts (client_id, points, visits_count, card_number, updated_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (client_id) DO UPDATE
+       SET points = EXCLUDED.points, visits_count = EXCLUDED.visits_count, updated_at = NOW()`,
+      [raw.clientId, raw.points, raw.visitsCount, raw.cardNumber],
+    );
     return getOrCreateLoyaltyAccount(clientId);
   }
 
@@ -386,6 +436,11 @@ export function createMvpExtension({ keyRing }) {
       createdAt: new Date().toISOString(),
     };
     ratings.set(id, item);
+    pgExec(
+      `INSERT INTO visit_ratings (id, client_id, appointment_id, score, comment_enc, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [item.id, item.clientId, item.appointmentId, item.score, item.commentEnc, item.createdAt],
+    );
     return {
       id: item.id,
       clientId: item.clientId,
@@ -417,7 +472,14 @@ export function createMvpExtension({ keyRing }) {
       masseurNotes: String(masseurNotes || '').trim().slice(0, 500),
       updatedAt: new Date().toISOString(),
     };
-    clientRiders.set(cid, encryptField(keyRing, JSON.stringify(payload), { aad: `riders:data:${cid}` }));
+    const enc = encryptField(keyRing, JSON.stringify(payload), { aad: `riders:data:${cid}` });
+    clientRiders.set(cid, enc);
+    pgExec(
+      `INSERT INTO client_riders (client_id, data_enc, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (client_id) DO UPDATE SET data_enc = EXCLUDED.data_enc, updated_at = NOW()`,
+      [cid, enc],
+    );
     return payload;
   }
 
@@ -448,6 +510,11 @@ export function createMvpExtension({ keyRing }) {
       time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
     };
     notifications.set(id, item);
+    pgExec(
+      `INSERT INTO client_notifications (id, client_id, title, body, is_read, created_at)
+       VALUES ($1, $2, $3, $4, FALSE, $5)`,
+      [item.id, item.clientId || null, item.title, item.body, item.createdAt],
+    );
     return { ...item };
   }
 
@@ -474,12 +541,134 @@ export function createMvpExtension({ keyRing }) {
         item.isRead = true;
         item.readAt = nowIso;
         updated += 1;
+        pgExec('UPDATE client_notifications SET is_read = TRUE, read_at = $2 WHERE id = $1', [item.id, nowIso]);
       }
     }
     return { updated, ...listClientNotifications(cid) };
   }
 
+  async function hydrateFromPostgres() {
+    if (!pool) return;
+    try {
+      const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
+      if (sRes.rows[0]?.value_json) {
+        settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
+      }
+
+      const mRes = await pool.query('SELECT * FROM masters ORDER BY id ASC');
+      masters.clear();
+      for (const r of mRes.rows) {
+        bumpId(r.id);
+        masters.set(Number(r.id), {
+          id: Number(r.id),
+          name: r.name,
+          experienceYears: Number(r.experience_years || 0),
+          experienceLabel: r.specialty || `${Number(r.experience_years || 0)} лет опыта`,
+          bio: r.bio || '',
+          videoUrl: r.video_url || '',
+          isActive: r.is_active !== false,
+          updatedAt: new Date(r.created_at || Date.now()).toISOString(),
+        });
+      }
+
+      const hRes = await pool.query('SELECT * FROM gift_hints ORDER BY id ASC');
+      for (const r of hRes.rows) {
+        bumpId(r.id);
+        rawHints.set(Number(r.id), {
+          id: Number(r.id),
+          senderClientId: r.sender_client_id ? Number(r.sender_client_id) : null,
+          senderNameEnc: null,
+          serviceTitle: r.service_title,
+          recipientNameEnc: r.recipient_name_enc,
+          recipientPhoneEnc: r.recipient_phone_enc,
+          recipientPhoneBidx: r.recipient_phone_bidx,
+          status: r.status,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const subRes = await pool.query('SELECT * FROM subscriptions ORDER BY id ASC');
+      for (const r of subRes.rows) {
+        bumpId(r.id);
+        subscriptions.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          title: r.title,
+          totalVisits: Number(r.total_visits),
+          usedVisits: Number(r.used_visits),
+          claimTokenHash: r.claim_token_hash,
+          claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const certRes = await pool.query('SELECT * FROM certificates ORDER BY id ASC');
+      for (const r of certRes.rows) {
+        bumpId(r.id);
+        certificates.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          kind: r.kind,
+          amountRub: Number(r.amount_rub),
+          balanceRub: Number(r.balance_rub),
+          serviceTitle: r.service_title || '',
+          claimTokenHash: r.claim_token_hash,
+          claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const loyRes = await pool.query('SELECT * FROM loyalty_accounts');
+      for (const r of loyRes.rows) {
+        loyaltyAccounts.set(Number(r.client_id), {
+          clientId: Number(r.client_id),
+          points: Number(r.points || 0),
+          visitsCount: Number(r.visits_count || 0),
+          cardNumber: r.card_number,
+          updatedAt: new Date(r.updated_at).toISOString(),
+        });
+      }
+
+      const rRes = await pool.query('SELECT * FROM visit_ratings ORDER BY id ASC');
+      for (const r of rRes.rows) {
+        bumpId(r.id);
+        ratings.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : null,
+          appointmentId: r.appointment_id ? Number(r.appointment_id) : null,
+          score: Number(r.score),
+          commentEnc: r.comment_enc,
+          createdAt: new Date(r.created_at).toISOString(),
+        });
+      }
+
+      const ridRes = await pool.query('SELECT * FROM client_riders');
+      for (const r of ridRes.rows) {
+        clientRiders.set(Number(r.client_id), r.data_enc);
+      }
+
+      const nRes = await pool.query('SELECT * FROM client_notifications ORDER BY id DESC LIMIT 200');
+      for (const r of nRes.rows) {
+        bumpId(r.id);
+        const dt = new Date(r.created_at);
+        notifications.set(Number(r.id), {
+          id: Number(r.id),
+          clientId: r.client_id ? Number(r.client_id) : 0,
+          title: r.title,
+          body: r.body || '',
+          isRead: Boolean(r.is_read),
+          readAt: r.read_at ? new Date(r.read_at).toISOString() : null,
+          createdAt: dt.toISOString(),
+          time: `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+        });
+      }
+    } catch (err) {
+      console.error('[mvp-pg] hydrate failed:', err.message);
+    }
+  }
+
   return {
+    hydrateFromPostgres,
     getSettings,
     updateSettings,
     listMasters,

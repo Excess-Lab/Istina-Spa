@@ -486,6 +486,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
 
   return Object.freeze({
     close: () => db.end(),
+    getPool: () => db,
     createClient,
     upsertClientByYandexId,
     saveClientOnboarding,

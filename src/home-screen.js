@@ -281,6 +281,22 @@ export class IstinaHome extends LitElement {
               .querySelector('meta[property="og:description"]')
               ?.setAttribute('content', cfg.siteDescription);
           }
+          if (cfg.siteIconUrl) {
+            let fav = document.querySelector('link[rel="icon"]');
+            if (!fav) {
+              fav = document.createElement('link');
+              fav.rel = 'icon';
+              document.head.appendChild(fav);
+            }
+            fav.href = cfg.siteIconUrl;
+            let apple = document.querySelector('link[rel="apple-touch-icon"]');
+            if (!apple) {
+              apple = document.createElement('link');
+              apple.rel = 'apple-touch-icon';
+              document.head.appendChild(apple);
+            }
+            apple.href = cfg.siteIconUrl;
+          }
         }
       }
     } catch {

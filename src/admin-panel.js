@@ -658,6 +658,62 @@ export class IstinaAdmin extends LitElement {
     }
   }
 
+  async _handleIconUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      this._notify('иконка слишком большая (максимум 2 мб)');
+      return;
+    }
+    try {
+      const res = await fetch('/api/istina/settings/upload-icon', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': file.type || 'image/png',
+          'x-csrf-token': this.csrfToken || '',
+        },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить иконку');
+      this.settings = { ...this.settings, ...data.settings };
+      this._notify('иконка сайта обновлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleSubscribeAdminPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      this._notify('браузер не поддерживает web push');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        this._notify('разрешите уведомления в браузере');
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const keyRes = await fetch('/api/public/push-key');
+      const { publicKey } = await keyRes.json();
+      const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+      const appServerKey = Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+      const sub =
+        (await reg.pushManager.getSubscription()) ||
+        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appServerKey }));
+      await this._api('/api/istina/push/subscribe-admin', {
+        method: 'POST',
+        body: { subscription: sub.toJSON() },
+      });
+      await this._loadAll();
+      this._notify('push-уведомления админу о новых намёках включены');
+    } catch (err) {
+      this._notify(err.message || 'push будут активны на https');
+    }
+  }
+
   async _handleSaveSettings(e) {
     e.preventDefault();
     try {
@@ -2164,6 +2220,66 @@ export class IstinaAdmin extends LitElement {
                       <div class="admin-push-preview-body">
                         ${this.settings.siteDescription || 'Описание студии'}
                       </div>
+                    </div>
+
+                    <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px; margin-top: 4px" class="admin-stack">
+                      <h3 class="admin-h2" style="font-size: 15px">иконка сайта (favicon / iOS)</h3>
+                      <p class="admin-sub">
+                        рекомендуемые размеры: квадрат 512×512 PNG для экрана домой iOS/PWA, 180×180 Apple Touch Icon, 32×32 PNG или SVG для вкладки браузера (до 2 МБ)
+                      </p>
+                      <div class="admin-row-actions" style="align-items: center; gap: 12px">
+                        ${this.settings.siteIconUrl
+                          ? html`
+                              <img
+                                src=${this.settings.siteIconUrl}
+                                alt="иконка сайта"
+                                style="width: 48px; height: 48px; border-radius: 12px; object-fit: cover; border: 1px solid rgba(81,51,46,0.14)"
+                              />
+                              <img
+                                src=${this.settings.siteIconUrl}
+                                alt="favicon 16px"
+                                style="width: 18px; height: 18px; border-radius: 4px; object-fit: cover"
+                              />
+                            `
+                          : html`<span class="admin-sub">иконка не загружена</span>`}
+                        <label class="admin-chip" style="cursor: pointer">
+                          загрузить иконку
+                          <input
+                            type="file"
+                            accept="image/png,image/svg+xml,image/webp,image/x-icon"
+                            style="display: none"
+                            @change=${this._handleIconUpload}
+                          />
+                        </label>
+                        ${this.settings.siteIconUrl
+                          ? html`
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                @click=${async () => {
+                                  this.settings = { ...this.settings, siteIconUrl: '' };
+                                  await this._api('/api/istina/settings', {
+                                    method: 'PATCH',
+                                    body: { siteIconUrl: '' },
+                                  });
+                                  this._notify('иконка сайта убрана');
+                                }}
+                              >
+                                убрать
+                              </button>
+                            `
+                          : nothing}
+                      </div>
+                    </div>
+
+                    <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px" class="admin-stack">
+                      <h3 class="admin-h2" style="font-size: 15px">push-уведомления админу о намёках</h3>
+                      <p class="admin-sub">
+                        подписанных устройств админа: ${this.pushStatus?.adminSubscribersCount || 0} (намёки приходят только вам, клиенты их не видят)
+                      </p>
+                      <button type="button" class="admin-chip" @click=${this._handleSubscribeAdminPush}>
+                        включить push о новых намёках на этом устройстве
+                      </button>
                     </div>
                   </div>
                 </div>
