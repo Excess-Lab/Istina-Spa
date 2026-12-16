@@ -2897,6 +2897,81 @@ istina-studio-map-3d {
   margin: 0 0 8px;
 }
 
+/* Верхние уведомления на месте логотипа (Figma 98:281) + волновая анимация (waves) */
+.brand-logo-wrap .brand-logo-svg {
+  transition:
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-logo-wrap.is-notifying .brand-logo-svg {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.94);
+  filter: blur(5px);
+}
+
+.top-wave-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  max-width: calc(100vw - 48px);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(42, 24, 20, 0.42);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.wave-char {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 7px, 0);
+  filter: blur(4px);
+  animation:
+    istinaWaveCharIn 520ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i) * 22ms) forwards,
+    istinaWaveCharFloat 1400ms ease-in-out calc(520ms + var(--i) * 32ms) 1;
+}
+
+@keyframes istinaWaveCharIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.92);
+    filter: blur(4px);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -2.5px, 0) scale(1.03);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes istinaWaveCharFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0);
+    opacity: 0.82;
+  }
+}
+
 .home-cta-btn:active,
 .home-quick-card:active,
 .profile-rider-single:active,
