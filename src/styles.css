@@ -3195,15 +3195,15 @@ istina-studio-map-3d {
   transform: translate3d(0, -50%, 0) scale(0.35);
 }
 
-/* Когда открыта любая шторка, скрываем «у вас N уведомлений» и оставляем чистый логотип */
-.istina-viewport:has(.home-sheet-backdrop:not(.is-closing), .top-notif-backdrop:not(.is-closing)) .top-wave-notice {
+/* Когда открыта любая шторка, скрываем «у вас N уведомлений» (но не короткий статус-тост действия) и оставляем чистый логотип */
+.istina-viewport:has(.home-sheet-backdrop:not(.is-closing), .top-notif-backdrop:not(.is-closing)) .top-wave-notice:not(.top-wave-notice--passive) {
   opacity: 0 !important;
   filter: blur(6px);
   pointer-events: none !important;
   transition: opacity 260ms ease, filter 260ms ease;
 }
 
-.istina-viewport:has(.home-sheet-backdrop:not(.is-closing), .top-notif-backdrop:not(.is-closing)) .brand-logo-wrap.is-notifying .brand-logo-svg {
+.istina-viewport:has(.home-sheet-backdrop:not(.is-closing), .top-notif-backdrop:not(.is-closing)):not(:has(.top-wave-notice--passive)) .brand-logo-wrap.is-notifying .brand-logo-svg {
   opacity: 1;
   transform: none;
   filter: none;
@@ -3217,6 +3217,12 @@ istina-studio-map-3d {
 .top-wave-notice--passive {
   pointer-events: none;
   cursor: default;
+  width: max-content;
+  max-width: min(336px, calc(100vw - 40px));
+  white-space: normal;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.25;
 }
 
 /* Живой Canvas-эффект волны-искажения (istina-aura-wave) */
