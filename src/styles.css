@@ -2183,6 +2183,13 @@ istina-home {
   align-items: center;
   justify-content: center;
   gap: 16px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.hint-deck-area:active {
+  cursor: grabbing;
 }
 
 .hint-deck-stack {
@@ -2197,7 +2204,7 @@ istina-home {
   top: 50%;
   width: 286px;
   height: 152px;
-  border: none;
+  border: 1px solid rgba(81, 51, 46, 0.06);
   border-radius: 26px;
   corner-shape: squircle;
   padding: 20px 22px;
@@ -2207,43 +2214,53 @@ istina-home {
   align-items: flex-start;
   text-align: left;
   gap: 6px;
-  cursor: pointer;
+  cursor: grab;
+  will-change: transform, filter, opacity;
   transition:
-    transform 460ms var(--ease-spring),
-    opacity 320ms var(--ease-soft),
-    background 320ms var(--ease-soft);
+    transform 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hint-deck-card.is-pos-0 {
   z-index: 5;
-  background: #ded9d5;
+  background: var(--white);
+  filter: blur(0px);
+  opacity: 1;
   transform: translate3d(-50%, -50%, 0) rotate(0deg) scale(1);
 }
 
 .hint-deck-card.is-pos--1 {
   z-index: 4;
-  background: var(--white);
-  transform: translate3d(-50%, -82%, 0) rotate(-2.4deg) scale(0.94);
+  background: #e9e4df;
+  filter: blur(1.4px);
+  opacity: 0.92;
+  transform: translate3d(-50%, -84%, 0) rotate(-2.6deg) scale(0.93);
 }
 
 .hint-deck-card.is-pos-1 {
   z-index: 4;
-  background: var(--white);
-  transform: translate3d(-50%, -18%, 0) rotate(2.4deg) scale(0.94);
+  background: #e9e4df;
+  filter: blur(1.4px);
+  opacity: 0.92;
+  transform: translate3d(-50%, -16%, 0) rotate(2.6deg) scale(0.93);
 }
 
 .hint-deck-card.is-pos--2 {
   z-index: 3;
-  background: #e2dfdc;
-  opacity: 0.78;
-  transform: translate3d(-48%, -104%, 0) rotate(4.2deg) scale(0.88);
+  background: #dbd4cd;
+  filter: blur(2.8px);
+  opacity: 0.68;
+  transform: translate3d(-48%, -106%, 0) rotate(4.2deg) scale(0.86);
 }
 
 .hint-deck-card.is-pos-2 {
   z-index: 3;
-  background: #e2dfdc;
-  opacity: 0.78;
-  transform: translate3d(-48%, 6%, 0) rotate(-3.6deg) scale(0.88);
+  background: #dbd4cd;
+  filter: blur(2.8px);
+  opacity: 0.68;
+  transform: translate3d(-48%, 8%, 0) rotate(-3.8deg) scale(0.86);
 }
 
 .hint-deck-title {

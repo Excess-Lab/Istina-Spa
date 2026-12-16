@@ -663,16 +663,63 @@ export class IstinaHome extends LitElement {
     this._shiftHintCard(event.deltaY > 0 ? 1 : -1);
   }
 
-  _onHintStackTouchStart(event) {
-    const point = event.touches ? event.touches[0] : event;
-    this._deckStartY = point.clientY;
+  _onHintStackPointerDown(event) {
+    if (event.button !== undefined && event.button !== 0) return;
+    const area = event.currentTarget;
+    this._deckDragging = true;
+    this._deckMoved = false;
+    this._deckStartX = event.clientX;
+    this._deckStartY = event.clientY;
+    this._deckDx = 0;
+    this._deckDy = 0;
+    this._deckActiveCard = area.querySelector('.hint-deck-card.is-pos-0');
+    if (this._deckActiveCard) {
+      this._deckActiveCard.style.transition = 'none';
+    }
+    try {
+      area.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
   }
 
-  _onHintStackTouchEnd(event) {
-    const point = event.changedTouches ? event.changedTouches[0] : event;
-    const dy = point.clientY - this._deckStartY;
-    if (Math.abs(dy) > 26) {
+  _onHintStackPointerMove(event) {
+    if (!this._deckDragging) return;
+    const dx = event.clientX - this._deckStartX;
+    const dy = event.clientY - this._deckStartY;
+    this._deckDx = dx;
+    this._deckDy = dy;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      this._deckMoved = true;
+    }
+    if (this._deckActiveCard) {
+      const clampedX = Math.max(-120, Math.min(120, dx * 0.65));
+      const clampedY = Math.max(-110, Math.min(110, dy * 0.72));
+      const rot = clampedX * 0.06 + clampedY * 0.03;
+      this._deckActiveCard.style.transform = `translate3d(calc(-50% + ${clampedX}px), calc(-50% + ${clampedY}px), 0) rotate(${rot}deg) scale(1.01)`;
+    }
+  }
+
+  _onHintStackPointerEnd(event) {
+    if (!this._deckDragging) return;
+    this._deckDragging = false;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    const card = this._deckActiveCard;
+    this._deckActiveCard = null;
+    if (card) {
+      card.style.transition = '';
+      card.style.transform = '';
+    }
+    const dx = this._deckDx || 0;
+    const dy = this._deckDy || 0;
+    if (Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) > 28) {
       this._shiftHintCard(dy < 0 ? 1 : -1);
+    } else if (Math.abs(dx) > 34) {
+      this._shiftHintCard(dx < 0 ? 1 : -1);
     }
   }
 
@@ -1084,10 +1131,10 @@ export class IstinaHome extends LitElement {
                 <div
                   class="hint-deck-area"
                   @wheel=${this._onHintStackWheel}
-                  @touchstart=${this._onHintStackTouchStart}
-                  @touchend=${this._onHintStackTouchEnd}
-                  @pointerdown=${this._onHintStackTouchStart}
-                  @pointerup=${this._onHintStackTouchEnd}
+                  @pointerdown=${this._onHintStackPointerDown}
+                  @pointermove=${this._onHintStackPointerMove}
+                  @pointerup=${this._onHintStackPointerEnd}
+                  @pointercancel=${this._onHintStackPointerEnd}
                 >
                   <div class="hint-deck-stack">
                     ${HINT_SERVICES.map((svc, idx) => {
@@ -1100,6 +1147,7 @@ export class IstinaHome extends LitElement {
                           type="button"
                           class="hint-deck-card is-pos-${offset} tone-${svc.tone}"
                           @click=${() => {
+                            if (this._deckMoved) return;
                             if (offset !== 0) {
                               this.hintServiceIndex = idx;
                               triggerStepHaptic();
