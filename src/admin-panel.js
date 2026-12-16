@@ -671,7 +671,7 @@ export class IstinaAdmin extends LitElement {
         credentials: 'same-origin',
         headers: {
           'content-type': file.type || 'image/png',
-          'x-csrf-token': this.csrfToken || '',
+          'x-istina-csrf': this.csrfToken || '',
         },
         body: file,
       });
