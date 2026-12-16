@@ -693,6 +693,7 @@ istina-app {
   font-size: 18px;
   line-height: 1.2;
   color: var(--ink);
+  text-align: center;
 }
 
 /* Нижние кнопки «далее» и «пропустить» (327px, radius 21px) */

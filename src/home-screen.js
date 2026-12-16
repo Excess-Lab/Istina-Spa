@@ -1109,7 +1109,6 @@ export class IstinaHome extends LitElement {
                       type="tel"
                       inputmode="tel"
                       autocomplete="tel"
-                      placeholder="+7"
                       .value=${this.hintRecipientPhone}
                       @input=${this._handleHintPhoneInput}
                       @keydown=${(e) => {
