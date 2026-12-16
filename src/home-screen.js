@@ -1231,23 +1231,6 @@ export class IstinaHome extends LitElement {
           <div class="privacy-white-card">
             <div class="priv-toggle-row">
               <div class="priv-row-col">
-                <div class="priv-row-title">защита входа паролем</div>
-                <div class="priv-row-sub">запрос кода при открытии приложения</div>
-              </div>
-              <button
-                type="button"
-                class="istina-switch ${this.passcodeEnabled ? 'is-on' : ''}"
-                @click=${() => {
-                  triggerStepHaptic();
-                  this.passcodeEnabled = !this.passcodeEnabled;
-                }}
-              >
-                <span></span>
-              </button>
-            </div>
-
-            <div class="priv-toggle-row">
-              <div class="priv-row-col">
                 <div class="priv-row-title">push уведомления</div>
                 <div class="priv-row-sub">напоминания о визитах и ритуалах</div>
               </div>
@@ -1263,11 +1246,6 @@ export class IstinaHome extends LitElement {
 
           <div class="privacy-white-card">
             <div class="privacy-card-heading">приватность данных</div>
-
-            <div class="priv-info-pill">
-              <div class="priv-row-title priv-row-title--warm">раздел здоровье и аватар скрыты</div>
-              <div class="priv-row-sub priv-row-sub--warm">студия и администратор их не видят</div>
-            </div>
 
             <button
               type="button"
