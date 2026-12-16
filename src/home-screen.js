@@ -32,9 +32,34 @@ import './rider-flow.js';
 // Вкладки нижнего таббара: все свёрстанные и работающие разделы MVP (неготовые скрыты)
 const TABS = Object.freeze([
   { id: 'home', label: 'главная' },
+  { id: 'health', label: 'здоровье' },
   { id: 'rider', label: 'райдер' },
   { id: 'loyalty', label: 'лояльность' },
   { id: 'history', label: 'визиты' },
+]);
+
+const HEALTH_PRACTICES = Object.freeze([
+  {
+    id: 'silence-breath',
+    title: 'дыхание тишины',
+    subtitle: 'рекомендуем сегодня, 7 мин',
+    minutes: 7,
+    guide: 'вдох 4 сек, пауза 4 сек, спокойный выдох 6 сек',
+  },
+  {
+    id: 'evening-slow',
+    title: 'вечернее замедление',
+    subtitle: 'снятие напряжения, 10 мин',
+    minutes: 10,
+    guide: 'мягкое расслабление плеч, шеи и дыхания перед сном',
+  },
+  {
+    id: 'morning-focus',
+    title: 'утренний фокус',
+    subtitle: 'спокойный старт дня, 5 мин',
+    minutes: 5,
+    guide: 'три глубоких вдоха и ясное намерение на день',
+  },
 ]);
 
 const HINT_SERVICES = Object.freeze([
@@ -94,6 +119,17 @@ export class IstinaHome extends LitElement {
     privateAvatarUrl: { type: String },
     passcodeEnabled: { type: Boolean },
     pushEnabled: { type: Boolean },
+    healthSlide: { type: Number },
+    ritualDone: { type: Boolean },
+    ritualTime: { type: String },
+    ritualDays: { type: String },
+    ritualText: { type: String },
+    ritualEditing: { type: Boolean },
+    feelMood: { type: Number },
+    feelEnergy: { type: Number },
+    feelTension: { type: Number },
+    practiceRunning: { type: Boolean },
+    practiceSecondsLeft: { type: Number },
   };
 
   constructor() {
@@ -142,6 +178,18 @@ export class IstinaHome extends LitElement {
     this.privateAvatarUrl = '';
     this.passcodeEnabled = false;
     this.pushEnabled = true;
+    this.healthSlide = 0;
+    this.ritualDone = true;
+    this.ritualTime = '08:30';
+    this.ritualDays = 'пн вт ср чт пт';
+    this.ritualText = 'стакан тёплой воды, 3 мин дыхания и тишина без экрана';
+    this.ritualEditing = false;
+    this.feelMood = 72;
+    this.feelEnergy = 55;
+    this.feelTension = 28;
+    this.practiceRunning = false;
+    this.practiceSecondsLeft = 7 * 60;
+    this._practiceTimer = null;
 
     this._carouselTimer = null;
     this._loyaltyTimer = null;
@@ -200,6 +248,7 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeTimer);
     clearTimeout(this._masterCloseTimer);
+    clearInterval(this._practiceTimer);
   }
 
   async _togglePushNotifications() {
@@ -1289,6 +1338,369 @@ export class IstinaHome extends LitElement {
     `;
   }
 
+  _onHealthCarouselScroll(e) {
+    const el = e.currentTarget;
+    if (!el || !el.clientWidth) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx !== this.healthSlide && idx >= 0 && idx < HEALTH_PRACTICES.length) {
+      this.healthSlide = idx;
+    }
+  }
+
+  _scrollHealthTo(idx) {
+    const scroller = this.querySelector('.health-carousel-scroller');
+    this.healthSlide = idx;
+    if (scroller) {
+      scroller.scrollTo({ left: idx * scroller.clientWidth, behavior: 'smooth' });
+    }
+  }
+
+  _startHealthPractice(practice) {
+    triggerStepHaptic();
+    clearInterval(this._practiceTimer);
+    this.practiceSecondsLeft = (practice?.minutes || 7) * 60;
+    this.practiceRunning = true;
+    this._openSheet('health-practice');
+    this._practiceTimer = setInterval(() => {
+      if (!this.practiceRunning) return;
+      if (this.practiceSecondsLeft <= 1) {
+        clearInterval(this._practiceTimer);
+        this.practiceRunning = false;
+        this.practiceSecondsLeft = 0;
+        this._showToast('практика завершена');
+        return;
+      }
+      this.practiceSecondsLeft -= 1;
+    }, 1000);
+  }
+
+  _savePrivateFeeling() {
+    triggerStepHaptic();
+    try {
+      localStorage.setItem(
+        'istina_private_feeling',
+        JSON.stringify({
+          mood: this.feelMood,
+          energy: this.feelEnergy,
+          tension: this.feelTension,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+    this._closeSheet();
+    this._showToast('сохранено, видите только вы');
+  }
+
+  _renderHealthTab() {
+    const safeIdx = Math.min(this.healthSlide, HEALTH_PRACTICES.length - 1);
+    const current = HEALTH_PRACTICES[safeIdx];
+
+    return html`
+      <div class="health-stack">
+        <!-- Карусель практик (Figma 83:282) -->
+        <div class="home-carousel-card">
+          <div class="carousel-dots" role="tablist" aria-label="практики здоровья">
+            ${HEALTH_PRACTICES.map(
+              (p, idx) => html`
+                <button
+                  type="button"
+                  class="carousel-dot ${idx === safeIdx ? 'is-active' : ''}"
+                  aria-label=${p.title}
+                  @click=${() => this._scrollHealthTo(idx)}
+                ></button>
+              `,
+            )}
+          </div>
+
+          <div class="carousel-scroller health-carousel-scroller" @scroll=${this._onHealthCarouselScroll}>
+            ${HEALTH_PRACTICES.map(
+              (p, idx) => html`
+                <div class="carousel-slide ${idx === safeIdx ? 'is-current' : ''}">
+                  <div class="carousel-title">${p.title}</div>
+                  <div class="carousel-subtitle">${p.subtitle}</div>
+                </div>
+              `,
+            )}
+          </div>
+        </div>
+
+        <div class="home-action-row is-split">
+          <button
+            type="button"
+            class="btn-primary home-cta-btn home-action-primary"
+            @click=${() => this._startHealthPractice(current)}
+          >
+            начать
+          </button>
+          <div class="home-action-details-slot is-visible">
+            <button
+              type="button"
+              class="btn-secondary home-cta-btn"
+              @click=${() => this._openSheet('health-practices')}
+            >
+              все практики
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="health-ritual-card"
+          @click=${() => {
+            triggerStepHaptic();
+            this.ritualEditing = false;
+            this._openSheet('health-ritual');
+          }}
+        >
+          <div class="home-card-title">мой ритуал</div>
+          <div class="health-ritual-meta">
+            ${this.ritualDone ? `выполнено, ${this.ritualTime}` : `запланирован, ${this.ritualTime}`}
+          </div>
+        </button>
+
+        <div class="home-hint-card">
+          <div class="home-card-title">самочувствие</div>
+          <div class="home-card-desc">
+            настроение, энергия и напряжение, видите только вы
+          </div>
+          <button
+            type="button"
+            class="btn-primary home-cta-btn"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('health-feeling');
+            }}
+          >
+            отметить
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderHealthRitualSheet() {
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet privacy-sheet-91"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="privacy-white-card health-ritual-sheet-card">
+            <div class="home-card-title">мой ритуал</div>
+            <div class="health-ritual-schedule">
+              ${this.ritualDays}, ${this.ritualTime}, ${this.pushEnabled ? 'пуш вкл' : 'пуш выкл'}
+            </div>
+
+            ${this.ritualEditing
+              ? html`
+                  <div class="health-ritual-edit-col">
+                    <input
+                      class="health-ritual-input"
+                      type="text"
+                      .value=${this.ritualTime}
+                      @input=${(e) => {
+                        this.ritualTime = e.target.value;
+                      }}
+                    />
+                    <textarea
+                      class="health-ritual-textarea"
+                      rows="3"
+                      .value=${this.ritualText}
+                      @input=${(e) => {
+                        this.ritualText = e.target.value;
+                      }}
+                    ></textarea>
+                  </div>
+                `
+              : html`<div class="health-ritual-desc">${this.ritualText}</div>`}
+
+            <button
+              type="button"
+              class="btn-primary home-cta-btn"
+              @click=${() => {
+                triggerStepHaptic();
+                if (this.ritualEditing) {
+                  this.ritualEditing = false;
+                  this._showToast('ритуал сохранён');
+                } else {
+                  this.ritualDone = !this.ritualDone;
+                  this._showToast(this.ritualDone ? 'ритуал выполнен' : 'отметка снята');
+                }
+              }}
+            >
+              ${this.ritualEditing ? 'сохранить' : this.ritualDone ? 'выполнено' : 'отметить выполненным'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="btn-secondary home-cta-btn"
+            @click=${() => {
+              triggerStepHaptic();
+              this.ritualEditing = !this.ritualEditing;
+            }}
+          >
+            ${this.ritualEditing ? 'отмена' : 'изменить ритуал'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderHealthFeelingSheet() {
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet health-feeling-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <h2 class="health-feeling-title">как вы себя<br />чувствуете?</h2>
+
+          <div class="health-sliders-stack">
+            <div class="health-slider-group">
+              <input
+                type="range"
+                class="istina-range"
+                min="0"
+                max="100"
+                .value=${String(this.feelMood)}
+                @input=${(e) => {
+                  triggerStepHaptic();
+                  this.feelMood = Number(e.target.value);
+                }}
+              />
+              <div class="rider-slider-ends">
+                <span>тяжело</span>
+                <span>легко</span>
+              </div>
+            </div>
+
+            <div class="health-slider-group">
+              <input
+                type="range"
+                class="istina-range"
+                min="0"
+                max="100"
+                .value=${String(this.feelEnergy)}
+                @input=${(e) => {
+                  triggerStepHaptic();
+                  this.feelEnergy = Number(e.target.value);
+                }}
+              />
+              <div class="rider-slider-ends">
+                <span>устало</span>
+                <span>энергично</span>
+              </div>
+            </div>
+
+            <div class="health-slider-group">
+              <input
+                type="range"
+                class="istina-range"
+                min="0"
+                max="100"
+                .value=${String(this.feelTension)}
+                @input=${(e) => {
+                  triggerStepHaptic();
+                  this.feelTension = Number(e.target.value);
+                }}
+              />
+              <div class="rider-slider-ends">
+                <span>мягко</span>
+                <span>напряженно</span>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary home-cta-btn" @click=${this._savePrivateFeeling}>
+            сохранить
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderHealthPracticesSheet() {
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet privacy-sheet-91"
+          @click=${(e) => e.stopPropagation()}
+        >
+          <div class="privacy-sheet-title">все практики</div>
+          <div class="privacy-white-card">
+            ${HEALTH_PRACTICES.map(
+              (p) => html`
+                <button
+                  type="button"
+                  class="profile-inner-row"
+                  @click=${() => this._startHealthPractice(p)}
+                >
+                  <span class="priv-row-title">${p.title}</span>
+                  <span class="priv-row-sub">${p.subtitle}</span>
+                </button>
+              `,
+            )}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderHealthPracticePlayerSheet() {
+    const safeIdx = Math.min(this.healthSlide, HEALTH_PRACTICES.length - 1);
+    const current = HEALTH_PRACTICES[safeIdx];
+    const mins = String(Math.floor(this.practiceSecondsLeft / 60)).padStart(2, '0');
+    const secs = String(this.practiceSecondsLeft % 60).padStart(2, '0');
+
+    return html`
+      <div
+        class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}"
+        @click=${() => {
+          clearInterval(this._practiceTimer);
+          this.practiceRunning = false;
+          this._closeSheet();
+        }}
+      >
+        <div class="sheet-handle-outer"></div>
+        <div class="home-bottom-sheet health-feeling-sheet" @click=${(e) => e.stopPropagation()}>
+          <h2 class="health-feeling-title">${current.title}</h2>
+          <div class="health-breath-circle ${this.practiceRunning ? 'is-breathing' : ''}">
+            <span class="health-breath-timer">${mins}:${secs}</span>
+          </div>
+          <div class="health-breath-guide">${current.guide}</div>
+          <button
+            type="button"
+            class="btn-primary home-cta-btn"
+            @click=${() => {
+              triggerStepHaptic();
+              this.practiceRunning = !this.practiceRunning;
+            }}
+          >
+            ${this.practiceRunning ? 'пауза' : 'продолжить'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   _renderProfileTab(data) {
     const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
     const displayBirth = this.guestBirthDate || (this._isLocalhost ? '14.05' : 'не указана');
@@ -1475,7 +1887,9 @@ export class IstinaHome extends LitElement {
                   </div>
                 </div>
               `
-            : this._renderProfileTab(data)}
+            : this.activeTab === 'health'
+              ? this._renderHealthTab()
+              : this._renderProfileTab(data)}
         </div>
 
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
@@ -1488,8 +1902,8 @@ export class IstinaHome extends LitElement {
           <div class="home-nav-scroll">
             ${TABS.map((tab) => {
               const isActive =
-                tab.id === 'home'
-                  ? this.activeTab === 'home' && !this.activeSheet
+                tab.id === 'home' || tab.id === 'health'
+                  ? this.activeTab === tab.id && !this.activeSheet
                   : this.activeSheet === tab.id;
               return html`
                 <button
@@ -1497,9 +1911,9 @@ export class IstinaHome extends LitElement {
                   class="home-nav-tab ${isActive ? 'is-active' : ''}"
                   @click=${() => {
                     triggerStepHaptic();
-                    if (tab.id === 'home') {
+                    if (tab.id === 'home' || tab.id === 'health') {
                       if (this.activeSheet) this._closeSheet();
-                      this.activeTab = 'home';
+                      this.activeTab = tab.id;
                     } else {
                       this.activeTab = 'home';
                       this._openSheet(tab.id);
@@ -1533,6 +1947,10 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'hint' ? this._renderHintFlow() : nothing}
       ${this.activeSheet === 'rating' ? this._renderVisitRatingSheet() : nothing}
       ${this.activeSheet === 'privacy' ? this._renderPrivacySheet() : nothing}
+      ${this.activeSheet === 'health-ritual' ? this._renderHealthRitualSheet() : nothing}
+      ${this.activeSheet === 'health-feeling' ? this._renderHealthFeelingSheet() : nothing}
+      ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
+      ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow
