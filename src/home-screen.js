@@ -1312,7 +1312,6 @@ export class IstinaHome extends LitElement {
   }
 
   _renderProfileTab(data) {
-    const initial = getProfileInitial(this.guestName);
     const displayName = this.guestName || (this._isLocalhost ? 'кристина' : 'гость истины');
     const displayBirth = this.guestBirthDate || (this._isLocalhost ? '14.05' : 'не указана');
     const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : '168 см';
@@ -1320,22 +1319,9 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="profile-stack">
-        <!-- Шапка гостя (91:282) -->
+        <!-- Шапка имени по центру (Figma 91:282) -->
         <div class="profile-hero-card">
-          <label class="profile-avatar-btn" title="изменить аватар">
-            ${this.privateAvatarUrl
-              ? html`<img class="profile-avatar-img" src=${this.privateAvatarUrl} alt="" />`
-              : html`<span>${initial}</span>`}
-            <input type="file" accept="image/*" hidden @change=${this._onAvatarSelect} />
-          </label>
-          <div class="profile-hero-info">
-            <div class="carousel-title">${displayName}</div>
-            <div class="carousel-subtitle">яндекс id подключён</div>
-            <label class="profile-avatar-hint">
-              изменить аватар (скрыт от студии)
-              <input type="file" accept="image/*" hidden @change=${this._onAvatarSelect} />
-            </label>
-          </div>
+          <div class="profile-hero-name">${displayName}</div>
         </div>
 
         <!-- 3 пилюли параметров (дата, рост, вес) -->
@@ -1365,10 +1351,10 @@ export class IstinaHome extends LitElement {
             <span class="priv-row-sub">райдер гостя заполнен, можно изменить</span>
           </button>
 
-          <div class="profile-masseur-box">
-            <span class="priv-row-title priv-row-title--warm">данные для массажиста</span>
-            <input
-              type="text"
+          <div class="profile-inner-row profile-inner-row--static">
+            <span class="priv-row-title">данные для массажиста</span>
+            <textarea
+              rows="2"
               class="profile-masseur-input"
               placeholder="произвольные заметки вне райдера: бережно в области шеи"
               .value=${this.masseurNotes}
@@ -1376,7 +1362,7 @@ export class IstinaHome extends LitElement {
                 this.masseurNotes = e.target.value;
               }}
               @blur=${this._saveMasseurNotes}
-            />
+            ></textarea>
           </div>
         </div>
 
@@ -1396,15 +1382,13 @@ export class IstinaHome extends LitElement {
           </button>
         </div>
 
-        <!-- Нижняя карточка: история посещений + настройки и приватность -->
+        <!-- Нижняя карточка: 2 кнопки в ряд (история посещений + настройки и приватность) -->
         <div class="profile-links-card">
-          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('history')}>
-            <span class="priv-row-title">история посещений</span>
-            <span class="priv-row-sub">визиты и оценки</span>
+          <button type="button" class="profile-link-tile" @click=${() => this._openSheet('history')}>
+            <span class="profile-link-title">история<br />посещений</span>
           </button>
-          <button type="button" class="profile-inner-row" @click=${() => this._openSheet('privacy')}>
-            <span class="priv-row-title">настройки и приватность</span>
-            <span class="priv-row-sub">защита входа, 152-фз, пуши</span>
+          <button type="button" class="profile-link-tile" @click=${() => this._openSheet('privacy')}>
+            <span class="profile-link-title">настройки и<br />приватность</span>
           </button>
         </div>
       </div>
