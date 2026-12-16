@@ -345,10 +345,36 @@ export class IstinaApp extends LitElement {
     const initial = params.get('stage');
     if (initial && STAGES.includes(initial)) {
       this.stage = initial;
-      if (initial === 'returning') {
+      if (initial === 'intro' || initial === 'returning') {
+        fetch('/api/client/me', { credentials: 'include' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.client) {
+              this._authenticatedClient = data.client;
+              if (data.client.fullName) this.guestName = data.client.fullName;
+              if (data.client.heightCm) this.heightCm = clampHeight(data.client.heightCm);
+              if (data.client.weightKg) this.weightKg = clampWeight(data.client.weightKg);
+            }
+          })
+          .catch(() => {});
+        try {
+          window.history.replaceState({}, '', '/');
+        } catch {
+          // ignore history errors
+        }
+      }
+      if (initial === 'intro') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'intro') this._goToStage('birth');
+        }, 1850);
+      } else if (initial === 'returning') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'returning') this._goToStage('home');
         }, 1900);
+      } else if (initial === 'farewell') {
+        this._stageTimer = setTimeout(() => {
+          if (this.stage === 'farewell') this._goToStage('home');
+        }, 2100);
       }
       return;
     }
