@@ -65,6 +65,7 @@ export class IstinaApp extends LitElement {
     topNoticeKey: { type: Number },
     notifications: { type: Array },
     notifDrawerOpen: { type: Boolean },
+    notifDrawerClosing: { type: Boolean },
     waveActive: { type: Boolean },
   };
 
@@ -87,9 +88,11 @@ export class IstinaApp extends LitElement {
     this.topNoticeKey = 0;
     this.notifications = [];
     this.notifDrawerOpen = false;
+    this.notifDrawerClosing = false;
     this.waveActive = false;
     this._noticeTimer = null;
     this._waveTimer = null;
+    this._notifCloseTimer = null;
     this._idleTimer = null;
     this._stageTimer = null;
     this._holdTimer = null;
@@ -147,8 +150,18 @@ export class IstinaApp extends LitElement {
     this._triggerAuraWave();
   }
 
+  _closeNotifDrawer() {
+    if (!this.notifDrawerOpen || this.notifDrawerClosing) return;
+    this.notifDrawerClosing = true;
+    clearTimeout(this._notifCloseTimer);
+    this._notifCloseTimer = setTimeout(() => {
+      this.notifDrawerOpen = false;
+      this.notifDrawerClosing = false;
+    }, 360);
+  }
+
   _markAllNotificationsRead() {
-    this.notifDrawerOpen = false;
+    this._closeNotifDrawer();
     this.notifications = [];
     this._triggerAuraWave();
   }
@@ -738,7 +751,12 @@ export class IstinaApp extends LitElement {
                     role="status"
                     aria-live="polite"
                     @click=${() => {
-                      this.notifDrawerOpen = !this.notifDrawerOpen;
+                      if (this.notifDrawerOpen) {
+                        this._closeNotifDrawer();
+                      } else {
+                        this.notifDrawerClosing = false;
+                        this.notifDrawerOpen = true;
+                      }
                     }}
                   >
                     ${this._formatNotifCount(this.notifications.length)}
@@ -750,10 +768,8 @@ export class IstinaApp extends LitElement {
         ${this.notifDrawerOpen
           ? html`
               <div
-                class="top-notif-backdrop"
-                @click=${() => {
-                  this.notifDrawerOpen = false;
-                }}
+                class="top-notif-backdrop ${this.notifDrawerClosing ? 'is-closing' : ''}"
+                @click=${this._closeNotifDrawer}
               >
                 <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
                   <div class="top-notif-head">
@@ -781,12 +797,7 @@ export class IstinaApp extends LitElement {
                     )}
                   </div>
 
-                  <div
-                    class="top-notif-handle"
-                    @click=${() => {
-                      this.notifDrawerOpen = false;
-                    }}
-                  ></div>
+                  <div class="top-notif-handle" @click=${this._closeNotifDrawer}></div>
                 </div>
               </div>
             `

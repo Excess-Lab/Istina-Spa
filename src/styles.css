@@ -2860,8 +2860,10 @@ istina-studio-map-3d {
 .profile-stack,
 .health-stack,
 .programs-stack,
-.home-blocks-stack {
-  animation: istinaTabReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.home-blocks-stack,
+.rider-step-body,
+.hint-step-wrap {
+  animation: istinaTabReveal 480ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 .home-cta-btn,
@@ -2875,12 +2877,15 @@ istina-studio-map-3d {
 .program-builder-item,
 .health-ritual-card,
 .rider-pill-choice,
-.rider-big-card {
+.rider-big-card,
+.top-notif-read-btn,
+.istina-switch,
+.istina-switch span {
   transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 360ms cubic-bezier(0.32, 0.72, 0, 1),
+    background-color 360ms cubic-bezier(0.32, 0.72, 0, 1),
+    color 300ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 320ms cubic-bezier(0.32, 0.72, 0, 1);
   will-change: transform;
 }
 
@@ -2965,7 +2970,16 @@ istina-studio-map-3d {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  animation: backdrop-fade-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: backdrop-fade-in 440ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.top-notif-backdrop.is-closing {
+  pointer-events: none;
+  animation: backdrop-fade-out 360ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.top-notif-backdrop.is-closing .top-notif-sheet {
+  animation: topNotifDropOut 360ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 .top-notif-sheet {
@@ -2979,7 +2993,7 @@ istina-studio-map-3d {
   gap: 14px;
   max-height: 76%;
   overflow-y: auto;
-  animation: topNotifDropIn 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: topNotifDropIn 520ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 @keyframes topNotifDropIn {
@@ -2990,6 +3004,17 @@ istina-studio-map-3d {
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes topNotifDropOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -100%, 0);
   }
 }
 
