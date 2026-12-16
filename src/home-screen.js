@@ -35,13 +35,6 @@ const TABS = Object.freeze([
   { id: 'programs', label: 'программы' },
 ]);
 
-const PROGRAM_BUILDER_ITEMS = Object.freeze([
-  { id: 'body-massage', title: 'массаж тела', minutes: 60, price: 4500, meta: '60 мин, 4 500 ₽' },
-  { id: 'warm-stones', title: 'тёплые камни', minutes: 30, price: 2300, meta: '30 мин, 2 300 ₽' },
-  { id: 'face-care', title: 'уход лица', minutes: 30, price: 2600, meta: '30 мин, 2 600 ₽' },
-  { id: 'cedar-oil', title: 'аромамасло кедра', minutes: 0, price: 600, meta: '600 ₽' },
-]);
-
 const RECOMMENDED_PROGRAMS = Object.freeze([
   {
     id: 'taiga',
@@ -151,7 +144,6 @@ export class IstinaHome extends LitElement {
     feelTension: { type: Number },
     practiceRunning: { type: Boolean },
     practiceSecondsLeft: { type: Number },
-    selectedProgramItems: { type: Array },
     activeProgram: { type: Object },
   };
 
@@ -212,7 +204,6 @@ export class IstinaHome extends LitElement {
     this.feelTension = 28;
     this.practiceRunning = false;
     this.practiceSecondsLeft = 7 * 60;
-    this.selectedProgramItems = ['body-massage', 'warm-stones'];
     this.activeProgram = null;
     this._practiceTimer = null;
 
@@ -1847,14 +1838,6 @@ export class IstinaHome extends LitElement {
     `;
   }
 
-  _toggleProgramItem(id) {
-    triggerStepHaptic();
-    const cur = Array.isArray(this.selectedProgramItems) ? this.selectedProgramItems : [];
-    this.selectedProgramItems = cur.includes(id)
-      ? cur.filter((x) => x !== id)
-      : [...cur, id];
-  }
-
   _openMasterCard() {
     this.masterCardClosing = false;
     this.masterCardOpen = true;
@@ -1864,22 +1847,6 @@ export class IstinaHome extends LitElement {
     const master = data.master || { name: 'валерия', experience: '10 лет опыта', videoUrl: '' };
     return html`
       <div class="programs-stack">
-        <!-- Карточка «собрать программу» (Figma 85:282) -->
-        <div class="home-hint-card">
-          <div class="home-card-title">собрать программу</div>
-          <div class="home-card-desc">выберите основу и дополнения под ваше состояние</div>
-          <button
-            type="button"
-            class="btn-primary home-cta-btn"
-            @click=${() => {
-              triggerStepHaptic();
-              this._openSheet('program-builder');
-            }}
-          >
-            собрать
-          </button>
-        </div>
-
         <!-- Видеовизитка мастера показывается только если у мастера загружено видео -->
         ${master.videoUrl
           ? html`
@@ -1908,7 +1875,7 @@ export class IstinaHome extends LitElement {
             `
           : nothing}
 
-        <!-- Секция «вам подходит» (Figma 95:437) -->
+        <!-- Секция «вам подходит» -->
         <div class="programs-section-title">вам подходит</div>
 
         ${RECOMMENDED_PROGRAMS.map(
@@ -1956,69 +1923,6 @@ export class IstinaHome extends LitElement {
             <button
               type="button"
               class="btn-primary home-cta-btn"
-              @click=${() => {
-                triggerStepHaptic();
-                this._handleBookClick({ type: 'appointment' });
-                this._closeSheet();
-              }}
-            >
-              записаться
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  _renderProgramBuilderSheet() {
-    const selectedSet = new Set(this.selectedProgramItems || []);
-    const chosen = PROGRAM_BUILDER_ITEMS.filter((i) => selectedSet.has(i.id));
-    const totalMinutes = chosen.reduce((s, i) => s + i.minutes, 0);
-    const totalPrice = chosen.reduce((s, i) => s + i.price, 0);
-    const priceFormatted = totalPrice.toLocaleString('ru-RU');
-    const summaryText = chosen.length
-      ? `${totalMinutes > 0 ? `${totalMinutes} мин, ` : ''}${priceFormatted} ₽`
-      : 'выберите хотя бы одну услугу';
-
-    return html`
-      <div
-        class="hint-overlay-screen rider-flow-screen ${this.closingSheet ? 'is-closing' : ''}"
-        @touchstart=${this._onSheetTouchStart}
-        @touchmove=${this._onSheetTouchMove}
-        @touchend=${this._onSheetTouchEnd}
-        @pointerdown=${this._onSheetTouchStart}
-        @pointermove=${this._onSheetTouchMove}
-        @pointerup=${this._onSheetTouchEnd}
-      >
-        <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
-
-        <div class="rider-step-body">
-          <h2 class="rider-question-title">собрать<br />программу</h2>
-
-          <div class="rider-control-center">
-            <div class="program-builder-list">
-              ${PROGRAM_BUILDER_ITEMS.map((item) => {
-                const active = selectedSet.has(item.id);
-                return html`
-                  <button
-                    type="button"
-                    class="program-builder-item ${active ? 'is-selected' : ''}"
-                    @click=${() => this._toggleProgramItem(item.id)}
-                  >
-                    <span class="program-builder-item-title">${item.title}</span>
-                    <span class="program-builder-item-meta">${item.meta}</span>
-                  </button>
-                `;
-              })}
-            </div>
-          </div>
-
-          <div class="hint-actions">
-            <div class="program-builder-summary">${summaryText}</div>
-            <button
-              type="button"
-              class="btn-primary home-cta-btn"
-              ?disabled=${chosen.length === 0}
               @click=${() => {
                 triggerStepHaptic();
                 this._handleBookClick({ type: 'appointment' });
@@ -2270,7 +2174,6 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-feeling' ? this._renderHealthFeelingSheet() : nothing}
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
-      ${this.activeSheet === 'program-builder' ? this._renderProgramBuilderSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
