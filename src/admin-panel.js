@@ -2211,7 +2211,7 @@ export class IstinaAdmin extends LitElement {
                     <p class="admin-sub">так сайт выглядит в поиске и при отправке в Telegram</p>
                     <div class="admin-push-preview">
                       <div class="admin-push-preview-head">
-                        <span class="admin-push-preview-app">istina.nevarliki.ru</span>
+                        <span class="admin-push-preview-app">istinaspa.ru</span>
                         <span class="admin-push-preview-time">https</span>
                       </div>
                       <div class="admin-push-preview-title">

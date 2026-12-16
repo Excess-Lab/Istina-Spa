@@ -23,13 +23,13 @@ import {
 } from '../backend/crypto/index.mjs';
 
 export function buildProductionEnvContent({
-  domain = 'istina.nevarliki.ru',
-  adminEmail = 'admin@istina.nevarliki.ru',
+  domain = 'istinaspa.ru',
+  adminEmail = 'admin@istinaspa.ru',
   adminPassword,
   yandexClientId = '',
   yandexClientSecret = '',
 } = {}) {
-  const cleanDomain = String(domain || 'istina.nevarliki.ru').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const cleanDomain = String(domain || 'istinaspa.ru').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const cleanEmail = String(adminEmail || `admin@${cleanDomain}`).trim().toLowerCase();
   const cleanPassword = String(adminPassword || '').trim();
   if (cleanPassword.length < 8) {
@@ -119,8 +119,8 @@ async function runCli() {
       }
     }
 
-    const domainInput = (await rl.question('1. Домен сайта [istina.nevarliki.ru]: ')).trim();
-    const domain = domainInput || 'istina.nevarliki.ru';
+    const domainInput = (await rl.question('1. Домен сайта [istinaspa.ru]: ')).trim();
+    const domain = domainInput || 'istinaspa.ru';
 
     const emailDefault = `admin@${domain}`;
     const emailInput = (await rl.question(`2. Email админа [${emailDefault}]: `)).trim();

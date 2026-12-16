@@ -36,7 +36,7 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
       clientId: String(env.ISTINA_YANDEX_CLIENT_ID || '').trim(),
       clientSecret: String(env.ISTINA_YANDEX_CLIENT_SECRET || '').trim(),
       redirectUri: String(
-        env.ISTINA_YANDEX_REDIRECT_URI || 'https://istina.nevarliki.ru/api/auth/yandex/callback',
+        env.ISTINA_YANDEX_REDIRECT_URI || 'https://istinaspa.ru/api/auth/yandex/callback',
       ).trim(),
     };
   }

@@ -17,7 +17,7 @@ function endpointHash(endpoint) {
 export function createPushService({ keyRing, env = process.env, senderFn = null } = {}) {
   let publicKey = String(env.ISTINA_VAPID_PUBLIC_KEY || '').trim();
   let privateKey = String(env.ISTINA_VAPID_PRIVATE_KEY || '').trim();
-  const subject = String(env.ISTINA_VAPID_SUBJECT || 'mailto:admin@istina.nevarliki.ru').trim();
+  const subject = String(env.ISTINA_VAPID_SUBJECT || 'mailto:admin@istinaspa.ru').trim();
 
   let configured = Boolean(publicKey && privateKey);
   let ephemeral = false;

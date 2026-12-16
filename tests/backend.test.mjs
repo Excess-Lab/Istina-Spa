@@ -22,7 +22,7 @@ async function invoke(app, { method = 'GET', path = '/', headers = {}, body = nu
   const req = Readable.from(payload ? [Buffer.from(payload, 'utf8')] : []);
   req.method = method;
   req.url = path;
-  req.headers = { host: 'istina.nevarliki.ru', ...headers };
+  req.headers = { host: 'istinaspa.ru', ...headers };
   req.socket = { remoteAddress: '127.0.0.1' };
 
   let statusCode = 0;
@@ -75,16 +75,16 @@ function createTestEnv() {
       ISTINA_ADMIN_MFA_REQUIRED: 'true',
       ISTINA_YANDEX_CLIENT_ID: 'test-yandex-client',
       ISTINA_YANDEX_CLIENT_SECRET: 'test-yandex-secret',
-      ISTINA_YANDEX_REDIRECT_URI: 'https://istina.nevarliki.ru/api/auth/yandex/callback',
+      ISTINA_YANDEX_REDIRECT_URI: 'https://istinaspa.ru/api/auth/yandex/callback',
       ISTINA_ADMIN_USERS: JSON.stringify([
         {
-          email: 'admin@istina.nevarliki.ru',
+          email: 'admin@istinaspa.ru',
           passwordHash: hashPassword('AdminPass123!'),
           role: 'admin',
           totpSecret: adminTotp,
         },
         {
-          email: 'viewer@istina.nevarliki.ru',
+          email: 'viewer@istinaspa.ru',
           passwordHash: hashPassword('ViewerPass123!'),
           role: 'viewer',
           totpSecret: viewerTotp,
@@ -110,7 +110,7 @@ test('health, AI status и Яндекс ID OAuth URL работают', async ()
   const yandex = await invoke(app, { path: '/api/auth/yandex/url?returnTo=/home' });
   assert.equal(yandex.status, 200);
   assert.ok(yandex.json.url.includes('oauth.yandex.ru/authorize'));
-  assert.ok(yandex.json.url.includes('istina.nevarliki.ru'));
+  assert.ok(yandex.json.url.includes('istinaspa.ru'));
 });
 
 test('вход админки требует TOTP, проверяет CSRF и шифрует ПДн клиентов в хранилище', async () => {
@@ -121,7 +121,7 @@ test('вход админки требует TOTP, проверяет CSRF и ш
   const noTotp = await invoke(app, {
     method: 'POST',
     path: '/api/auth/login',
-    body: { email: 'admin@istina.nevarliki.ru', password: 'AdminPass123!' },
+    body: { email: 'admin@istinaspa.ru', password: 'AdminPass123!' },
   });
   assert.equal(noTotp.status, 401);
   assert.equal(noTotp.json.error, 'mfa_required');
@@ -131,7 +131,7 @@ test('вход админки требует TOTP, проверяет CSRF и ш
     method: 'POST',
     path: '/api/auth/login',
     body: {
-      email: 'admin@istina.nevarliki.ru',
+      email: 'admin@istinaspa.ru',
       password: 'AdminPass123!',
       totpCode: generateTotpCode(adminTotp),
     },
@@ -215,7 +215,7 @@ test('вход админки требует TOTP, проверяет CSRF и ш
   });
   assert.equal(audit.status, 200);
   assert.ok(audit.json.logs.length >= 4);
-  assert.ok(!JSON.stringify(audit.json.logs).includes('admin@istina.nevarliki.ru'));
+  assert.ok(!JSON.stringify(audit.json.logs).includes('admin@istinaspa.ru'));
 });
 
 test('RBAC не пускает viewer в мутации и privacy-операции', async () => {
@@ -226,7 +226,7 @@ test('RBAC не пускает viewer в мутации и privacy-операц�
     method: 'POST',
     path: '/api/auth/login',
     body: {
-      email: 'viewer@istina.nevarliki.ru',
+      email: 'viewer@istinaspa.ru',
       password: 'ViewerPass123!',
       totpCode: generateTotpCode(viewerTotp),
     },

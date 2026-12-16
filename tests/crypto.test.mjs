@@ -100,7 +100,7 @@ test('scrypt-хеш пароля и проверка', () => {
 
 test('TOTP RFC 6238 и защита от повторного использования кода', () => {
   const secret = generateTotpSecret();
-  const uri = buildOtpAuthUri({ secret, accountName: 'admin@istina.nevarliki.ru' });
+  const uri = buildOtpAuthUri({ secret, accountName: 'admin@istinaspa.ru' });
   assert.match(uri, /^otpauth:\/\/totp\//);
 
   const now = 1_700_000_000_000;
@@ -118,10 +118,10 @@ test('TOTP RFC 6238 и защита от повторного использов
 test('подписанные токены проверяют подпись, purpose и TTL', () => {
   const ring = createKeyRing({ masterKey: generateMasterKey('v1') });
   const now = 1_700_000_000_000;
-  const tok = signToken(ring, { email: 'admin@istina.nevarliki.ru' }, { purpose: 'admin_session', ttlMs: 60_000, nowMs: now });
+  const tok = signToken(ring, { email: 'admin@istinaspa.ru' }, { purpose: 'admin_session', ttlMs: 60_000, nowMs: now });
 
   const ok = verifyToken(ring, tok, { expectedPurpose: 'admin_session', nowMs: now + 10_000 });
-  assert.equal(ok?.email, 'admin@istina.nevarliki.ru');
+  assert.equal(ok?.email, 'admin@istinaspa.ru');
 
   assert.equal(verifyToken(ring, tok, { expectedPurpose: 'other_purpose', nowMs: now + 10_000 }), null);
   assert.equal(verifyToken(ring, tok, { expectedPurpose: 'admin_session', nowMs: now + 61_000 }), null);

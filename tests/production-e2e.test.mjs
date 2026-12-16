@@ -37,7 +37,7 @@ function makeAdminEnv(extra = {}) {
       ISTINA_ADMIN_MFA_REQUIRED: 'true',
       ISTINA_ADMIN_USERS: JSON.stringify([
         {
-          email: 'admin@istina.nevarliki.ru',
+          email: 'admin@istinaspa.ru',
           passwordHash: hashPassword('StrongPass!2026'),
           role: 'admin',
           totpSecret,
@@ -65,7 +65,7 @@ async function loginAdmin(baseUrl, totpSecret) {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: baseUrl },
     body: JSON.stringify({
-      email: 'admin@istina.nevarliki.ru',
+      email: 'admin@istinaspa.ru',
       password: 'StrongPass!2026',
       totpCode: generateTotpCode(totpSecret),
     }),
@@ -349,8 +349,8 @@ test('E2E Production Guards: блокировка анонимных уведо�
 test('setup-env: генерирует валидный production .env для сервера и админки', async () => {
   const { buildProductionEnvContent } = await import('../scripts/setup-env.mjs');
   const out = buildProductionEnvContent({
-    domain: 'istina.nevarliki.ru',
-    adminEmail: 'boss@istina.nevarliki.ru',
+    domain: 'istinaspa.ru',
+    adminEmail: 'boss@istinaspa.ru',
     adminPassword: 'SuperStrongPassword!2026',
     yandexClientId: 'ya-client-id',
     yandexClientSecret: 'ya-client-secret',
@@ -376,7 +376,7 @@ test('setup-env: генерирует валидный production .env для с
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: srv.baseUrl },
       body: JSON.stringify({
-        email: 'boss@istina.nevarliki.ru',
+        email: 'boss@istinaspa.ru',
         password: 'SuperStrongPassword!2026',
         totpCode: generateTotpCode(out.totpSecret),
       }),
