@@ -1741,6 +1741,12 @@ export class IstinaHome extends LitElement {
         <div
           class="home-bottom-sheet privacy-sheet-91"
           @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
         >
           <div class="privacy-sheet-title">все практики</div>
           <div class="privacy-white-card">
@@ -1778,7 +1784,16 @@ export class IstinaHome extends LitElement {
         }}
       >
         <div class="sheet-handle-outer"></div>
-        <div class="home-bottom-sheet health-feeling-sheet" @click=${(e) => e.stopPropagation()}>
+        <div
+          class="home-bottom-sheet health-feeling-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
           <h2 class="health-feeling-title">${current.title}</h2>
           <div class="health-breath-circle ${this.practiceRunning ? 'is-breathing' : ''}">
             <span class="health-breath-timer">${mins}:${secs}</span>
@@ -1933,7 +1948,15 @@ export class IstinaHome extends LitElement {
       : 'выберите хотя бы одну услугу';
 
     return html`
-      <div class="hint-overlay-screen rider-flow-screen">
+      <div
+        class="hint-overlay-screen rider-flow-screen ${this.closingSheet ? 'is-closing' : ''}"
+        @touchstart=${this._onSheetTouchStart}
+        @touchmove=${this._onSheetTouchMove}
+        @touchend=${this._onSheetTouchEnd}
+        @pointerdown=${this._onSheetTouchStart}
+        @pointermove=${this._onSheetTouchMove}
+        @pointerup=${this._onSheetTouchEnd}
+      >
         <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
 
         <div class="rider-step-body">

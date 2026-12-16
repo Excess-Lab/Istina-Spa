@@ -141,13 +141,61 @@ export class IstinaRiderFlow extends LitElement {
     this.dispatchEvent(new CustomEvent('istina:rider-close', { bubbles: true }));
   }
 
+  _onSwipeStart(event) {
+    if (event.target.closest('input, textarea, button')) return;
+    const el = event.currentTarget;
+    const pt = event.touches ? event.touches[0] : event;
+    this._swipeEl = el;
+    this._swipeStartY = pt.clientY;
+    this._swipeDy = 0;
+    this._swiping = true;
+    el.style.transition = 'none';
+  }
+
+  _onSwipeMove(event) {
+    if (!this._swiping || !this._swipeEl) return;
+    const pt = event.touches ? event.touches[0] : event;
+    const dy = pt.clientY - this._swipeStartY;
+    if (dy <= 0) {
+      this._swipeDy = 0;
+      this._swipeEl.style.transform = '';
+      return;
+    }
+    this._swipeDy = dy;
+    this._swipeEl.style.transform = `translate3d(0, ${dy}px, 0)`;
+  }
+
+  _onSwipeEnd() {
+    if (!this._swiping || !this._swipeEl) return;
+    const el = this._swipeEl;
+    const dy = this._swipeDy || 0;
+    this._swiping = false;
+    this._swipeEl = null;
+    if (dy > 85) {
+      el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = 'translate3d(0, 100%, 0)';
+      setTimeout(() => this._close(), 220);
+      return;
+    }
+    el.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
+    el.style.transform = '';
+  }
+
   render() {
     const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
     const step = list[Math.min(this.stepIndex, list.length - 1)];
     const isLast = this.stepIndex >= list.length - 1;
 
     return html`
-      <div class="hint-overlay-screen rider-flow-screen">
+      <div
+        class="hint-overlay-screen rider-flow-screen"
+        @touchstart=${this._onSwipeStart}
+        @touchmove=${this._onSwipeMove}
+        @touchend=${this._onSwipeEnd}
+        @pointerdown=${this._onSwipeStart}
+        @pointermove=${this._onSwipeMove}
+        @pointerup=${this._onSwipeEnd}
+      >
         <div class="sheet-handle hint-handle" @click=${this._close}></div>
 
         <div class="rider-step-body">
