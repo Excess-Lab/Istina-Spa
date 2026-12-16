@@ -19,7 +19,7 @@ const ADMIN_TABS = Object.freeze([
   { id: 'passes', label: 'абонементы и серт.' },
   { id: 'masters', label: 'мастера' },
   { id: 'push', label: 'пуши' },
-  { id: 'backups', label: 'бэкапы' },
+  { id: 'backups', label: 'бэкапы и аудит' },
   { id: 'settings', label: 'настройки' },
 ]);
 
@@ -67,6 +67,15 @@ export class IstinaAdmin extends LitElement {
     backupStatus: { type: Object },
     backupRuns: { type: Array },
     backupBusy: { type: Boolean },
+    auditLogs: { type: Array },
+    passkeys: { type: Array },
+    services: { type: Array },
+    newServiceName: { type: String },
+    newServiceMinutes: { type: Number },
+    newServicePrice: { type: Number },
+    privacyPhone: { type: String },
+    adjustClientId: { type: Number },
+    adjustPoints: { type: Number },
   };
 
   constructor() {
@@ -119,6 +128,15 @@ export class IstinaAdmin extends LitElement {
     this.backupStatus = { vkConfigured: false, peerIdMasked: '', runsCount: 0 };
     this.backupRuns = [];
     this.backupBusy = false;
+    this.auditLogs = [];
+    this.passkeys = [];
+    this.services = [];
+    this.newServiceName = '';
+    this.newServiceMinutes = 60;
+    this.newServicePrice = 4500;
+    this.privacyPhone = '';
+    this.adjustClientId = 1;
+    this.adjustPoints = 100;
     this._toastTimer = null;
   }
 
@@ -202,6 +220,9 @@ export class IstinaAdmin extends LitElement {
         ratingsRes,
         pushRes,
         backupsRes,
+        auditRes,
+        servicesRes,
+        passkeysRes,
       ] = await Promise.all([
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
         this._api('/api/istina/hints'),
@@ -213,6 +234,9 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/ratings'),
         this._api('/api/istina/push'),
         this._api('/api/istina/backups'),
+        this._api('/api/istina/audit?limit=40'),
+        this._api('/api/istina/services'),
+        this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
       ]);
       this.clients = clientsRes.clients || [];
       this.hints = hintsRes.hints || [];
@@ -226,6 +250,9 @@ export class IstinaAdmin extends LitElement {
       this.pushCampaigns = pushRes?.campaigns || [];
       if (backupsRes?.status) this.backupStatus = backupsRes.status;
       this.backupRuns = backupsRes?.runs || [];
+      this.auditLogs = auditRes?.logs || [];
+      this.services = servicesRes?.services || [];
+      this.passkeys = passkeysRes?.passkeys || [];
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
       }
@@ -291,6 +318,88 @@ export class IstinaAdmin extends LitElement {
       this._notify(err.message);
     } finally {
       this.backupBusy = false;
+    }
+  }
+
+  async _handleAdjustLoyalty(clientId, deltaPoints, deltaVisits = 0) {
+    try {
+      await this._api('/api/istina/loyalty/adjust', {
+        method: 'POST',
+        body: { clientId: Number(clientId), deltaPoints: Number(deltaPoints), deltaVisits: Number(deltaVisits) },
+      });
+      await this._loadAll();
+      this._notify('баланс лояльности обновлён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCreateService(e) {
+    e.preventDefault();
+    if (!this.newServiceName.trim()) return;
+    try {
+      await this._api('/api/istina/services', {
+        method: 'POST',
+        body: {
+          name: this.newServiceName.trim(),
+          durationMinutes: Number(this.newServiceMinutes) || 60,
+          priceRub: Number(this.newServicePrice) || 0,
+        },
+      });
+      this.newServiceName = '';
+      await this._loadAll();
+      this._notify('услуга добавлена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeleteService(id) {
+    try {
+      await this._api(`/api/istina/services/${id}`, { method: 'DELETE' });
+      await this._loadAll();
+      this._notify('услуга удалена');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handlePrivacyAction(action) {
+    const phone = this.privacyPhone.trim();
+    if (!phone) {
+      this._notify('введите номер телефона гостя');
+      return;
+    }
+    try {
+      const res = await this._api(`/api/istina/privacy/${action}`, {
+        method: 'POST',
+        body: { phone },
+      });
+      if (action === 'export' && res.data) {
+        const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `istina-152fz-export.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this._notify('экспорт 152-фз скачан');
+      } else {
+        await this._loadAll();
+        this._notify(action === 'delete' ? 'данные субъекта анонимизированы' : 'согласие отозвано');
+      }
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeletePasskey(id) {
+    try {
+      await this._api(`/api/auth/passkey/${id}`, { method: 'DELETE' });
+      await this._loadAll();
+      this._notify('passkey удалён');
+    } catch (err) {
+      this._notify(err.message);
     }
   }
 
@@ -583,6 +692,54 @@ export class IstinaAdmin extends LitElement {
                       : html`<div class="admin-empty">пока нет клиентов по этому запросу</div>`}
                   </div>
                 </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">оценки визитов</h2>
+                    <p class="admin-sub">обратная связь с экрана «как вам визит?»</p>
+                    <div class="admin-list">
+                      ${this.ratings.length
+                        ? this.ratings.map(
+                            (r) => html`
+                              <div class="admin-list-row">
+                                <div class="admin-row-title">оценка ${r.score}%</div>
+                                <div class="admin-row-meta">клиент #${r.clientId || 'гость'}</div>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">оценок пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">приватность 152-фз</h2>
+                    <p class="admin-sub">экспорт, отзыв согласия или анонимизация данных по номеру телефона</p>
+                    <input
+                      class="admin-input"
+                      type="tel"
+                      placeholder="+7 (999) 000-00-00"
+                      .value=${this.privacyPhone}
+                      @input=${(e) => {
+                        this.privacyPhone = e.target.value;
+                      }}
+                    />
+                    <div class="admin-row-actions">
+                      <button type="button" class="admin-chip" @click=${() => this._handlePrivacyAction('export')}>
+                        экспорт json
+                      </button>
+                      <button
+                        type="button"
+                        class="admin-chip"
+                        @click=${() => this._handlePrivacyAction('revoke-consent')}
+                      >
+                        отозвать согласие
+                      </button>
+                      <button type="button" class="admin-chip" @click=${() => this._handlePrivacyAction('delete')}>
+                        удалить пдн
+                      </button>
+                    </div>
+                  </div>
+                </div>
               `
             : nothing}
 
@@ -681,6 +838,50 @@ export class IstinaAdmin extends LitElement {
                     )}
                     <button type="submit" class="btn-primary home-cta-btn">сохранить уровни</button>
                   </form>
+                </div>
+
+                <div class="admin-card admin-stack" style="margin-top: 16px">
+                  <h2 class="admin-h2">балансы и ручная корректировка</h2>
+                  <p class="admin-sub">быстрое начисление или списание баллов и учёт визита по аккаунту</p>
+                  <div class="admin-list">
+                    ${this.loyaltyAccounts.length
+                      ? this.loyaltyAccounts.map(
+                          (acc) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">карта ${acc.cardNumber}</div>
+                                <div class="admin-row-meta">
+                                  клиент #${acc.clientId}, ${acc.points} баллов, визитов: ${acc.visitsCount || 0}
+                                </div>
+                              </div>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, 100, 0)}
+                                >
+                                  +100 б
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, -100, 0)}
+                                >
+                                  -100 б
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleAdjustLoyalty(acc.clientId, 0, 1)}
+                                >
+                                  +1 визит
+                                </button>
+                              </div>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">карт лояльности пока нет</div>`}
+                  </div>
                 </div>
               `
             : nothing}
@@ -1007,6 +1208,62 @@ export class IstinaAdmin extends LitElement {
 
                   <button type="submit" class="btn-primary home-cta-btn">сохранить настройки</button>
                 </form>
+
+                <div class="admin-card admin-stack" style="margin-top: 16px">
+                  <h2 class="admin-h2">базовый справочник услуг</h2>
+                  <p class="admin-sub">заготовка под физические spa-программы и сертификаты</p>
+                  <form class="admin-inline-form" @submit=${this._handleCreateService}>
+                    <input
+                      class="admin-input"
+                      type="text"
+                      placeholder="название услуги"
+                      .value=${this.newServiceName}
+                      @input=${(e) => {
+                        this.newServiceName = e.target.value;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="number"
+                      min="15"
+                      .value=${String(this.newServiceMinutes)}
+                      @input=${(e) => {
+                        this.newServiceMinutes = Number(e.target.value) || 60;
+                      }}
+                    />
+                    <input
+                      class="admin-input admin-input-narrow"
+                      type="number"
+                      min="0"
+                      .value=${String(this.newServicePrice)}
+                      @input=${(e) => {
+                        this.newServicePrice = Number(e.target.value) || 0;
+                      }}
+                    />
+                    <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">добавить</button>
+                  </form>
+                  <div class="admin-list">
+                    ${this.services.length
+                      ? this.services.map(
+                          (s) => html`
+                            <div class="admin-list-row">
+                              <div>
+                                <div class="admin-row-title">${s.name}</div>
+                                <div class="admin-row-meta">${s.durationMinutes} мин, ${s.priceRub} ₽</div>
+                              </div>
+                              <button
+                                type="button"
+                                class="admin-chip"
+                                @click=${() => this._handleDeleteService(s.id)}
+                              >
+                                удалить
+                              </button>
+                            </div>
+                          `,
+                        )
+                      : html`<div class="admin-empty">услуг пока не добавлено</div>`}
+                  </div>
+                </div>
               `
             : nothing}
 
@@ -1153,6 +1410,50 @@ export class IstinaAdmin extends LitElement {
                               </div>
                             `,
                           )}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">журнал аудита</h2>
+                    <p class="admin-sub">последние защищённые действия в админке</p>
+                    <div class="admin-list">
+                      ${this.auditLogs.length
+                        ? this.auditLogs.slice(0, 15).map(
+                            (log) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${log.action}</div>
+                                  <div class="admin-row-meta">${log.actorEmail}, статус: ${log.status}</div>
+                                </div>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">записей аудита пока нет</div>`}
+                    </div>
+                  </div>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">passkeys администратора</h2>
+                    <p class="admin-sub">привязанные ключи входа без пароля</p>
+                    <div class="admin-list">
+                      ${this.passkeys.length
+                        ? this.passkeys.map(
+                            (pk) => html`
+                              <div class="admin-list-row">
+                                <div class="admin-row-title">ключ #${pk.id}</div>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleDeletePasskey(pk.id)}
+                                >
+                                  удалить
+                                </button>
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">passkeys пока не привязаны</div>`}
                     </div>
                   </div>
                 </div>
