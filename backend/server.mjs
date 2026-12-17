@@ -212,9 +212,11 @@ export function createApp({
 
       if (method === 'GET' && path === '/api/public/config') {
         const settings = mvp.getSettings();
+        const services = await dataStore.listServices();
         return sendJson(res, 200, {
           ...settings,
           masters: mvp.listMasters().filter((m) => m.isActive),
+          services,
         });
       }
 

@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   SCRIBBLE_PATHS,
   buildHintConfirmationCopy,
+  buildHintServices,
   formatRuPhoneInput,
   getCarouselActionConfig,
+  getHintDeckOffset,
   getProfileInitial,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
@@ -78,4 +81,31 @@ test('инициал профиля, телефон и текст подтвер
   assert.match(named.body, /антон/i);
   assert.equal(named.body.includes('—'), false);
   assert.equal(named.body.includes('·'), false);
+});
+
+test('колода услуг в «Намекнуть» строится только из реальных услуг без хардкода', () => {
+  assert.deepEqual(buildHintServices([]), []);
+  assert.deepEqual(buildHintServices(null), []);
+
+  const cards = buildHintServices([
+    { id: 10, name: 'массаж спины', durationMinutes: 60, priceRub: 4500 },
+    { id: 11, name: 'уход лица', durationMinutes: 45, priceRub: 0 },
+  ]);
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].title, 'массаж спины');
+  assert.match(cards[0].meta, /60 мин/);
+  assert.match(cards[0].meta, /4\s?500 ₽/);
+  assert.equal(cards[0].meta.includes('—'), false);
+  assert.equal(cards[0].meta.includes('·'), false);
+  assert.equal(cards[1].meta, '45 мин');
+
+  assert.equal(getHintDeckOffset(0, 0, 1), 0);
+  assert.equal(getHintDeckOffset(0, 0, 2), 0);
+  assert.equal(getHintDeckOffset(1, 0, 2), 1);
+  assert.equal(getHintDeckOffset(4, 0, 5), -1);
+
+  const homeSrc = readFileSync(new URL('../src/home-screen.js', import.meta.url), 'utf8');
+  assert.equal(homeSrc.includes('вечер в истине'), false);
+  assert.equal(homeSrc.includes('тайга и тёплые камни'), false);
+  assert.equal(homeSrc.includes('HINT_SERVICES'), false);
 });

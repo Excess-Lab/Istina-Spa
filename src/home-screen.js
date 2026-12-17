@@ -17,9 +17,11 @@ import {
   STUDIO_ADDRESS,
   STUDIO_COORDS,
   buildHintConfirmationCopy,
+  buildHintServices,
   formatRuPhoneInput,
   generateOneTimeLoyaltyCode,
   getCarouselActionConfig,
+  getHintDeckOffset,
   getProfileInitial,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
@@ -41,23 +43,6 @@ import './rider-flow.js';
 const TABS = Object.freeze([
   { id: 'home', label: 'главная' },
   { id: 'programs', label: 'программы' },
-]);
-
-const RECOMMENDED_PROGRAMS = Object.freeze([
-  {
-    id: 'taiga',
-    title: 'тайга и тёплые камни',
-    subtitle: '90 мин, глубокое расслабление',
-    price: '6 800 ₽',
-    details: 'прогрев тёплыми базальтовыми камнями, расслабляющий массаж всего тела и аромамасло кедра',
-  },
-  {
-    id: 'evening-istina',
-    title: 'вечер в истине',
-    subtitle: '120 мин, комплексная программа',
-    price: '9 400 ₽',
-    details: 'массаж тела, тёплые камни, скульптурный уход лица и тёплый травяной чай после ритуала',
-  },
 ]);
 
 const HEALTH_PRACTICES = Object.freeze([
@@ -82,14 +67,6 @@ const HEALTH_PRACTICES = Object.freeze([
     minutes: 5,
     guide: 'три глубоких вдоха и ясное намерение на день',
   },
-]);
-
-const HINT_SERVICES = Object.freeze([
-  { id: 'taiga', title: 'тайга и тёплые камни', meta: '90 мин, глубокое расслабление', tone: 'warm' },
-  { id: 'aroma', title: 'аромаритуал тишины', meta: '60 мин, тёплые масла', tone: 'cream' },
-  { id: 'face', title: 'скульптурный уход лица', meta: '60 мин, мягкое восстановление', tone: 'sand' },
-  { id: 'spa-day', title: 'вечер в истине', meta: '120 мин, комплексная программа', tone: 'clay' },
-  { id: 'deposit', title: 'сертификат на выбор', meta: 'депозит на любые ритуалы', tone: 'mist' },
 ]);
 
 const BARCODE_BARS = Object.freeze([
@@ -184,7 +161,7 @@ export class IstinaHome extends LitElement {
     this.loyaltyNotice = '';
     this.addressCopied = false;
     this.hintStep = 0;
-    this.hintServiceIndex = 2;
+    this.hintServiceIndex = 0;
     this.hintRecipientName = '';
     this.hintRecipientPhone = '';
     this.hintPhoneShake = false;
@@ -203,6 +180,7 @@ export class IstinaHome extends LitElement {
       ],
       riderTemplate: null,
       masters: [],
+      services: [],
     };
     this.dashboardData = null;
     this.selectedMaster = null;
@@ -376,7 +354,12 @@ export class IstinaHome extends LitElement {
         const dash = await res.json();
         this.dashboardData = dash;
         if (dash.settings) {
-          this.studioConfig = { ...this.studioConfig, ...dash.settings, masters: dash.masters || [] };
+          this.studioConfig = {
+            ...this.studioConfig,
+            ...dash.settings,
+            masters: dash.masters || [],
+            services: Array.isArray(dash.services) ? dash.services : this.studioConfig.services || [],
+          };
         }
         if (dash.profile) {
           if (dash.profile.fullName && !this.guestName) this.guestName = dash.profile.fullName;
@@ -406,7 +389,12 @@ export class IstinaHome extends LitElement {
     }));
     const primaryMaster = this.selectedMaster || masters[0] || null;
 
-    const services = Array.isArray(dash?.services) ? dash.services : [];
+    const rawServices =
+      (Array.isArray(dash?.services) && dash.services.length ? dash.services : this.studioConfig?.services) || [];
+    const services = rawServices.map((s) => ({
+      ...s,
+      title: String(s.name || s.title || '').trim(),
+    }));
     const upcoming = dash?.upcomingAppointment || null;
     const apptMaster = upcoming?.masterId
       ? masters.find((m) => m.id === upcoming.masterId) || primaryMaster
@@ -782,19 +770,28 @@ export class IstinaHome extends LitElement {
     return `${m}:${String(s).padStart(2, '0')}`;
   }
 
+  _getHintServices() {
+    const data = this._getHomeData();
+    return buildHintServices(data.services || []);
+  }
+
   _shiftHintCard(delta) {
-    const next = (this.hintServiceIndex + delta + HINT_SERVICES.length) % HINT_SERVICES.length;
+    const list = this._getHintServices();
+    if (list.length <= 1) return;
+    const next = (this.hintServiceIndex + delta + list.length) % list.length;
     this.hintServiceIndex = next;
     triggerStepHaptic();
   }
 
   _onHintStackWheel(event) {
+    if (this._getHintServices().length <= 1) return;
     if (Math.abs(event.deltaY) < 12) return;
     event.preventDefault();
     this._shiftHintCard(event.deltaY > 0 ? 1 : -1);
   }
 
   _onHintStackPointerDown(event) {
+    if (this._getHintServices().length <= 1) return;
     if (event.button !== undefined && event.button !== 0) return;
     const area = event.currentTarget;
     this._deckDragging = true;
@@ -873,14 +870,22 @@ export class IstinaHome extends LitElement {
       return;
     }
     triggerStepHaptic();
-    const selectedService = HINT_SERVICES[this.hintServiceIndex];
+    const hintServices = this._getHintServices();
+    const safeIdx = hintServices.length
+      ? ((this.hintServiceIndex % hintServices.length) + hintServices.length) % hintServices.length
+      : 0;
+    const selectedService = hintServices[safeIdx];
+    if (!selectedService) {
+      this._showToast('услуги студии пока не добавлены');
+      return;
+    }
     fetch('/api/client/hints', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({
         senderName: this.guestName,
-        serviceTitle: selectedService?.title || 'ритуал истины',
+        serviceTitle: selectedService.title,
         recipientName: this.hintRecipientName,
         recipientPhone: this.hintRecipientPhone,
       }),
@@ -1219,7 +1224,11 @@ export class IstinaHome extends LitElement {
   }
 
   _renderHintFlow() {
-    const selectedService = HINT_SERVICES[this.hintServiceIndex];
+    const hintServices = this._getHintServices();
+    const safeIdx = hintServices.length
+      ? ((this.hintServiceIndex % hintServices.length) + hintServices.length) % hintServices.length
+      : 0;
+    const selectedService = hintServices[safeIdx] || null;
     const confirmation = buildHintConfirmationCopy(this.hintRecipientName, selectedService?.title);
 
     if (this.hintStep === 4) {
@@ -1295,53 +1304,76 @@ export class IstinaHome extends LitElement {
                   <h2 class="hint-title">какую услугу хотите?</h2>
                 </div>
 
-                <div
-                  class="hint-deck-area"
-                  @wheel=${this._onHintStackWheel}
-                  @pointerdown=${this._onHintStackPointerDown}
-                  @pointermove=${this._onHintStackPointerMove}
-                  @pointerup=${this._onHintStackPointerEnd}
-                  @pointercancel=${this._onHintStackPointerEnd}
-                >
-                  <div class="hint-deck-stack">
-                    ${HINT_SERVICES.map((svc, idx) => {
-                      let offset = idx - this.hintServiceIndex;
-                      const half = Math.floor(HINT_SERVICES.length / 2);
-                      if (offset > half) offset -= HINT_SERVICES.length;
-                      if (offset < -half) offset += HINT_SERVICES.length;
-                      return html`
+                ${hintServices.length
+                  ? html`
+                      <div
+                        class="hint-deck-area"
+                        @wheel=${this._onHintStackWheel}
+                        @pointerdown=${this._onHintStackPointerDown}
+                        @pointermove=${this._onHintStackPointerMove}
+                        @pointerup=${this._onHintStackPointerEnd}
+                        @pointercancel=${this._onHintStackPointerEnd}
+                      >
+                        <div class="hint-deck-stack">
+                          ${hintServices.map((svc, idx) => {
+                            const offset = getHintDeckOffset(idx, safeIdx, hintServices.length);
+                            if (Math.abs(offset) > 2) return nothing;
+                            return html`
+                              <button
+                                type="button"
+                                class="hint-deck-card is-pos-${offset} tone-${svc.tone}"
+                                @click=${() => {
+                                  if (this._deckMoved) return;
+                                  if (offset !== 0) {
+                                    this.hintServiceIndex = idx;
+                                    triggerStepHaptic();
+                                  }
+                                }}
+                              >
+                                <span class="hint-deck-title">${svc.title}</span>
+                                ${svc.meta ? html`<span class="hint-deck-meta">${svc.meta}</span>` : nothing}
+                              </button>
+                            `;
+                          })}
+                        </div>
+                        ${hintServices.length > 1 ? html`<div class="hint-deck-caption">листайте</div>` : nothing}
+                      </div>
+
+                      <div class="hint-actions">
                         <button
                           type="button"
-                          class="hint-deck-card is-pos-${offset} tone-${svc.tone}"
+                          class="btn-primary home-cta-btn"
                           @click=${() => {
-                            if (this._deckMoved) return;
-                            if (offset !== 0) {
-                              this.hintServiceIndex = idx;
-                              triggerStepHaptic();
-                            }
+                            triggerStepHaptic();
+                            this.hintStep = 2;
                           }}
                         >
-                          <span class="hint-deck-title">${svc.title}</span>
-                          <span class="hint-deck-meta">${svc.meta}</span>
+                          выбрать
                         </button>
-                      `;
-                    })}
-                  </div>
-                  <div class="hint-deck-caption">листайте</div>
-                </div>
+                      </div>
+                    `
+                  : html`
+                      <div class="hint-deck-area">
+                        <div class="hint-deck-stack">
+                          <div class="hint-deck-card is-pos-0">
+                            <span class="hint-deck-title">услуг пока нет</span>
+                            <span class="hint-deck-meta">
+                              когда студия добавит программы, здесь можно будет выбрать любую
+                            </span>
+                          </div>
+                        </div>
+                      </div>
 
-                <div class="hint-actions">
-                  <button
-                    type="button"
-                    class="btn-primary home-cta-btn"
-                    @click=${() => {
-                      triggerStepHaptic();
-                      this.hintStep = 2;
-                    }}
-                  >
-                    выбрать
-                  </button>
-                </div>
+                      <div class="hint-actions">
+                        <button
+                          type="button"
+                          class="btn-primary home-cta-btn"
+                          @click=${this._closeSheet}
+                        >
+                          на главную
+                        </button>
+                      </div>
+                    `}
               </div>
             `
           : nothing}

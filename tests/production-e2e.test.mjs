@@ -453,6 +453,14 @@ test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/expor
     assert.equal(afterDel.fullName, 'Удалённый профиль');
     assert.equal(afterDel.email, null);
     assert.ok(afterDel.anonymizedAt);
+
+    // /api/public/config возвращает реальный список услуг (пустой по умолчанию, не хардкод)
+    const pubEmpty = await (await fetch(`${srv.baseUrl}/api/public/config`)).json();
+    assert.deepEqual(pubEmpty.services, []);
+    await srv.app.store.createService({ name: 'авторский массаж', durationMinutes: 90, priceRub: 6500 });
+    const pubWithSvc = await (await fetch(`${srv.baseUrl}/api/public/config`)).json();
+    assert.equal(pubWithSvc.services.length, 1);
+    assert.equal(pubWithSvc.services[0].name, 'авторский массаж');
   } finally {
     await srv.close();
   }

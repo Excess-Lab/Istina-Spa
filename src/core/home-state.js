@@ -142,3 +142,50 @@ export function buildHintConfirmationCopy(recipientName, serviceTitle) {
     body: `мы деликатно подскажем вашему близкому о «${cleanService}». без лишних слов, только правильный повод`,
   };
 }
+
+const HINT_DECK_TONES = Object.freeze(['warm', 'cream', 'sand', 'clay', 'mist']);
+
+/**
+ * Превращает реальный список услуг из API в карточки колоды «Намекнуть».
+ * При пустом списке возвращает [], без выдуманных заглушек.
+ */
+export function buildHintServices(rawServices) {
+  if (!Array.isArray(rawServices) || rawServices.length === 0) return [];
+  const out = [];
+  for (let i = 0; i < rawServices.length; i += 1) {
+    const svc = rawServices[i];
+    if (!svc) continue;
+    const title = String(svc.name || svc.title || '').trim();
+    if (!title) continue;
+    const parts = [];
+    const duration = Number(svc.durationMinutes);
+    if (Number.isFinite(duration) && duration > 0) {
+      parts.push(`${duration} мин`);
+    }
+    const price = Number(svc.priceRub);
+    if (Number.isFinite(price) && price > 0) {
+      parts.push(`${price.toLocaleString('ru-RU')} ₽`);
+    }
+    out.push({
+      id: String(svc.id ?? i),
+      title,
+      meta: parts.join(', '),
+      tone: HINT_DECK_TONES[out.length % HINT_DECK_TONES.length],
+    });
+  }
+  return out;
+}
+
+/**
+ * Позиция карточки в колоде «Намекнуть» относительно активного индекса.
+ * Корректно работает для 1, 2, 3 и большего числа услуг.
+ */
+export function getHintDeckOffset(index, activeIndex, total) {
+  if (total <= 1) return 0;
+  if (total === 2) return index === activeIndex ? 0 : 1;
+  let offset = index - activeIndex;
+  const half = Math.floor(total / 2);
+  if (offset > half) offset -= total;
+  if (offset < -half) offset += total;
+  return offset;
+}
