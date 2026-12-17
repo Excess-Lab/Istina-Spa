@@ -3076,6 +3076,16 @@ istina-studio-map-3d {
   animation: backdrop-fade-out 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.top-notif-backdrop.is-wave-clearing {
+  pointer-events: none;
+  animation: none;
+  will-change: mask-image, opacity;
+}
+
+.top-notif-backdrop.is-wave-clearing .top-notif-sheet {
+  animation: none;
+}
+
 .top-notif-backdrop.is-closing .top-notif-sheet {
   animation: topNotifDropOut 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
