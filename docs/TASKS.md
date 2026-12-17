@@ -102,6 +102,12 @@
   IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
 
+- [готово] **Перенос доменов на `istina.makark.ru` и `isadmin.makark.ru` + стирание шторки уведомлений за обратной волной**
+  (17.12.2026, `07945d6`, `4f8996e`). Шторка уведомлений при «прочитать всё»
+  стирается радиальной маской строго за гребнем обратной волны (`aura-wave-fx.js`);
+  домены обновлены в `nginx/default.conf`, `index.html`, `public/sitemap.xml`,
+  `public/robots.txt`, `.env.example`, `scripts/setup-env.mjs`, `backend/` и `docs/`.
+
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
   полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
