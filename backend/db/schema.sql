@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS masters (
 CREATE TABLE IF NOT EXISTS services (
   id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
   price_rub INTEGER NOT NULL CHECK (price_rub >= 0),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,

@@ -180,13 +180,18 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const years = Math.max(0, Math.min(60, Number(payload.experienceYears) || 0));
     const existing = id ? masters.get(Number(id)) : null;
     const masterId = existing ? existing.id : genId();
+    const rawVideoUrl =
+      payload.videoUrl !== undefined ? String(payload.videoUrl || '').trim() : String(existing?.videoUrl || '').trim();
+    if (rawVideoUrl && !/^(\/api\/uploads\/|\/assets\/|https?:\/\/)/i.test(rawVideoUrl)) {
+      throw Object.assign(new Error('Invalid videoUrl.'), { statusCode: 400 });
+    }
     const record = {
       id: masterId,
       name: cleanName.slice(0, 80),
       experienceYears: years,
       experienceLabel: String(payload.experienceLabel || '').trim() || `${years} лет опыта`,
       bio: String(payload.bio || '').trim().slice(0, 300),
-      videoUrl: payload.videoUrl !== undefined ? String(payload.videoUrl || '').trim() : String(existing?.videoUrl || '').trim(),
+      videoUrl: rawVideoUrl,
       isActive: payload.isActive !== false,
       updatedAt: new Date().toISOString(),
     };

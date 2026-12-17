@@ -213,17 +213,44 @@ export function createMemoryStore({ keyRing }) {
     return true;
   }
 
-  async function createService({ name, durationMinutes, priceRub }) {
+  async function createService({ name, durationMinutes, priceRub, description = '' }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      throw Object.assign(new Error('Service name is required.'), { statusCode: 400 });
+    }
     const id = genId();
     const row = {
       id,
-      name: String(name || '').trim(),
-      durationMinutes: Number(durationMinutes),
-      priceRub: Number(priceRub),
+      name: cleanName,
+      description: String(description || '').trim(),
+      durationMinutes: Math.max(1, Number(durationMinutes) || 60),
+      priceRub: Math.max(0, Number(priceRub) || 0),
       isActive: true,
       createdAt: new Date().toISOString(),
     };
     rawServices.set(id, row);
+    return { ...row };
+  }
+
+  async function updateService(id, { name, durationMinutes, priceRub, description } = {}) {
+    const row = rawServices.get(Number(id));
+    if (!row || !row.isActive) return null;
+    if (name !== undefined) {
+      const cleanName = String(name || '').trim();
+      if (!cleanName) {
+        throw Object.assign(new Error('Service name is required.'), { statusCode: 400 });
+      }
+      row.name = cleanName;
+    }
+    if (description !== undefined) {
+      row.description = String(description || '').trim();
+    }
+    if (durationMinutes !== undefined) {
+      row.durationMinutes = Math.max(1, Number(durationMinutes) || row.durationMinutes);
+    }
+    if (priceRub !== undefined) {
+      row.priceRub = Math.max(0, Number(priceRub) || 0);
+    }
     return { ...row };
   }
 
@@ -459,6 +486,7 @@ export function createMemoryStore({ keyRing }) {
     listMasters,
     deleteMaster,
     createService,
+    updateService,
     listServices,
     deleteService,
     createAppointment,

@@ -2250,7 +2250,7 @@ export class IstinaHome extends LitElement {
                       subtitle: `${svc.durationMinutes || 60} мин`,
                       duration: `${svc.durationMinutes || 60} мин`,
                       price: svc.priceRub ? `${Number(svc.priceRub).toLocaleString('ru-RU')} ₽` : '',
-                      desc: svc.description || 'индивидуальная программа восстановления в студии «истина»',
+                      description: String(svc.description || '').trim(),
                     };
                     this._openSheet('program-details');
                   }}
@@ -2296,8 +2296,10 @@ export class IstinaHome extends LitElement {
         >
           <div class="privacy-white-card health-ritual-sheet-card">
             <div class="home-card-title">${prog.title}</div>
-            <div class="health-ritual-schedule">${prog.subtitle}, ${prog.price}</div>
-            <div class="health-ritual-desc">${prog.details}</div>
+            <div class="health-ritual-schedule">
+              ${prog.subtitle}${prog.price ? `, ${prog.price}` : ''}
+            </div>
+            ${prog.description ? html`<div class="health-ritual-desc">${prog.description}</div>` : nothing}
             <button
               type="button"
               class="btn-primary home-cta-btn"

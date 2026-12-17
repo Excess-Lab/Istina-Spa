@@ -239,18 +239,75 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     return res.rowCount > 0;
   }
 
-  async function createService({ name, durationMinutes, priceRub }) {
+  let servicesSchemaReady = false;
+  async function ensureServicesSchema() {
+    if (servicesSchemaReady) return;
+    await db.query("ALTER TABLE services ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''");
+    servicesSchemaReady = true;
+  }
+
+  async function createService({ name, durationMinutes, priceRub, description = '' }) {
+    await ensureServicesSchema();
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      throw Object.assign(new Error('Service name is required.'), { statusCode: 400 });
+    }
     const res = await db.query(
-      'INSERT INTO services (name, duration_minutes, price_rub) VALUES ($1, $2, $3) RETURNING *',
-      [String(name || '').trim(), Number(durationMinutes), Number(priceRub)],
+      'INSERT INTO services (name, description, duration_minutes, price_rub) VALUES ($1, $2, $3, $4) RETURNING *',
+      [cleanName, String(description || '').trim(), Math.max(1, Number(durationMinutes) || 60), Math.max(0, Number(priceRub) || 0)],
     );
     const r = res.rows[0];
-    return { id: Number(r.id), name: r.name, durationMinutes: r.duration_minutes, priceRub: r.price_rub, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() };
+    return {
+      id: Number(r.id),
+      name: r.name,
+      description: r.description || '',
+      durationMinutes: r.duration_minutes,
+      priceRub: r.price_rub,
+      isActive: r.is_active,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+
+  async function updateService(id, { name, durationMinutes, priceRub, description } = {}) {
+    await ensureServicesSchema();
+    const existingRes = await db.query('SELECT * FROM services WHERE id = $1 AND is_active = TRUE', [Number(id)]);
+    if (!existingRes.rows.length) return null;
+    const prev = existingRes.rows[0];
+    const nextName = name !== undefined ? String(name || '').trim() : prev.name;
+    if (!nextName) {
+      throw Object.assign(new Error('Service name is required.'), { statusCode: 400 });
+    }
+    const nextDesc = description !== undefined ? String(description || '').trim() : (prev.description || '');
+    const nextDur = durationMinutes !== undefined ? Math.max(1, Number(durationMinutes) || prev.duration_minutes) : prev.duration_minutes;
+    const nextPrice = priceRub !== undefined ? Math.max(0, Number(priceRub) || 0) : prev.price_rub;
+    const res = await db.query(
+      'UPDATE services SET name = $1, description = $2, duration_minutes = $3, price_rub = $4 WHERE id = $5 RETURNING *',
+      [nextName, nextDesc, nextDur, nextPrice, Number(id)],
+    );
+    const r = res.rows[0];
+    return {
+      id: Number(r.id),
+      name: r.name,
+      description: r.description || '',
+      durationMinutes: r.duration_minutes,
+      priceRub: r.price_rub,
+      isActive: r.is_active,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
   }
 
   async function listServices() {
+    await ensureServicesSchema();
     const res = await db.query('SELECT * FROM services WHERE is_active = TRUE ORDER BY id ASC');
-    return res.rows.map((r) => ({ id: Number(r.id), name: r.name, durationMinutes: r.duration_minutes, priceRub: r.price_rub, isActive: r.is_active, createdAt: new Date(r.created_at).toISOString() }));
+    return res.rows.map((r) => ({
+      id: Number(r.id),
+      name: r.name,
+      description: r.description || '',
+      durationMinutes: r.duration_minutes,
+      priceRub: r.price_rub,
+      isActive: r.is_active,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
   }
 
   async function deleteService(id) {
@@ -511,6 +568,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     listMasters,
     deleteMaster,
     createService,
+    updateService,
     listServices,
     deleteService,
     createAppointment,
