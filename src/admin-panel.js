@@ -115,6 +115,8 @@ export class IstinaAdmin extends LitElement {
     backupBusy: { type: Boolean },
     auditLogs: { type: Array },
     passkeys: { type: Array },
+    passkeyLabel: { type: String },
+    passkeyBusy: { type: Boolean },
     services: { type: Array },
     editServiceId: { type: Number },
     newServiceName: { type: String },
@@ -205,6 +207,8 @@ export class IstinaAdmin extends LitElement {
     this.backupBusy = false;
     this.auditLogs = [];
     this.passkeys = [];
+    this.passkeyLabel = '';
+    this.passkeyBusy = false;
     this.services = [];
     this.editServiceId = 0;
     this.newServiceName = '';
@@ -535,6 +539,119 @@ export class IstinaAdmin extends LitElement {
       }
     } catch (err) {
       this._notify(err.message);
+    }
+  }
+
+  _b64UrlToBytes(b64url) {
+    const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
+    const base64 = (b64url + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  _bytesToB64Url(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  async _handlePasskeyLogin() {
+    if (!window.PublicKeyCredential) {
+      this.errorText = 'Браузер не поддерживает passkey';
+      return;
+    }
+    this.errorText = '';
+    this.passkeyBusy = true;
+    try {
+      const options = await this._api('/api/auth/passkey/login-options', { method: 'POST', body: {} });
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge: this._b64UrlToBytes(options.challenge),
+          rpId: options.rpId,
+          userVerification: options.userVerification || 'required',
+        },
+      });
+      if (!assertion) throw new Error('Вход по passkey отменён');
+      await this._api('/api/auth/passkey/login', {
+        method: 'POST',
+        body: {
+          credential: {
+            id: assertion.id,
+            rawId: this._bytesToB64Url(assertion.rawId),
+            type: assertion.type,
+            response: {
+              clientDataJSON: this._bytesToB64Url(assertion.response.clientDataJSON),
+              authenticatorData: this._bytesToB64Url(assertion.response.authenticatorData),
+              signature: this._bytesToB64Url(assertion.response.signature),
+              userHandle: assertion.response.userHandle ? this._bytesToB64Url(assertion.response.userHandle) : null,
+            },
+          },
+        },
+      });
+      this.authenticated = true;
+      await this._loadAll();
+    } catch (err) {
+      this.errorText = err.message || 'Не удалось войти по passkey';
+    } finally {
+      this.passkeyBusy = false;
+    }
+  }
+
+  async _handleRegisterPasskey() {
+    if (!window.PublicKeyCredential) {
+      this._notify('Браузер не поддерживает passkey');
+      return;
+    }
+    this.passkeyBusy = true;
+    try {
+      const options = await this._api('/api/auth/passkey/register-options', { method: 'POST', body: {} });
+      const created = await navigator.credentials.create({
+        publicKey: {
+          challenge: this._b64UrlToBytes(options.challenge),
+          rp: options.rp,
+          user: {
+            id: this._b64UrlToBytes(options.user.id),
+            name: options.user.name,
+            displayName: options.user.displayName,
+          },
+          pubKeyCredParams: options.pubKeyCredParams,
+          authenticatorSelection: options.authenticatorSelection,
+          attestation: options.attestation || 'none',
+          excludeCredentials: (options.excludeCredentials || []).map((c) => ({
+            type: c.type,
+            id: this._b64UrlToBytes(c.id),
+            transports: c.transports,
+          })),
+        },
+      });
+      if (!created) throw new Error('Создание passkey отменено');
+      const transports = typeof created.response.getTransports === 'function' ? created.response.getTransports() : [];
+      await this._api('/api/auth/passkey/register', {
+        method: 'POST',
+        body: {
+          label: this.passkeyLabel,
+          credential: {
+            id: created.id,
+            rawId: this._bytesToB64Url(created.rawId),
+            type: created.type,
+            response: {
+              clientDataJSON: this._bytesToB64Url(created.response.clientDataJSON),
+              attestationObject: this._bytesToB64Url(created.response.attestationObject),
+              transports,
+            },
+          },
+        },
+      });
+      this.passkeyLabel = '';
+      await this._loadAll();
+      this._notify('passkey добавлен');
+    } catch (err) {
+      this._notify(err.message || 'Не удалось добавить passkey');
+    } finally {
+      this.passkeyBusy = false;
     }
   }
 
@@ -874,6 +991,18 @@ export class IstinaAdmin extends LitElement {
 
           ${this.errorText ? html`<div class="admin-error">${this.errorText}</div>` : nothing}
           <button type="submit" class="btn-primary home-cta-btn">войти</button>
+          ${typeof window !== 'undefined' && window.PublicKeyCredential
+            ? html`
+                <button
+                  type="button"
+                  class="admin-chip"
+                  ?disabled=${this.passkeyBusy}
+                  @click=${this._handlePasskeyLogin}
+                >
+                  ${this.passkeyBusy ? 'проверка' : 'войти по passkey'}
+                </button>
+              `
+            : nothing}
         </form>
       </div>
     `;
@@ -2772,13 +2901,31 @@ export class IstinaAdmin extends LitElement {
 
                   <div class="admin-card admin-stack">
                     <h2 class="admin-h2">passkeys администратора</h2>
-                    <p class="admin-sub">привязанные ключи входа без пароля</p>
+                    <p class="admin-sub">ключи входа с проверкой биометрии и шифрованием ГОСТ Кузнечик</p>
+                    <div class="admin-row-actions">
+                      <input
+                        type="text"
+                        placeholder="название устройства (например macbook)"
+                        .value=${this.passkeyLabel}
+                        @input=${(e) => {
+                          this.passkeyLabel = e.target.value;
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="btn-primary"
+                        ?disabled=${this.passkeyBusy}
+                        @click=${this._handleRegisterPasskey}
+                      >
+                        ${this.passkeyBusy ? 'ожидание' : 'добавить passkey'}
+                      </button>
+                    </div>
                     <div class="admin-list">
                       ${this.passkeys.length
                         ? this.passkeys.map(
                             (pk) => html`
                               <div class="admin-list-row">
-                                <div class="admin-row-title">ключ #${pk.id}</div>
+                                <div class="admin-row-title">${pk.label || `ключ #${pk.id}`}</div>
                                 <button
                                   type="button"
                                   class="admin-chip"
