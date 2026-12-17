@@ -30,6 +30,7 @@
 - `backend/auth/rate-limit.mjs` — ограничитель частоты запросов (sliding window) для входа.
 - `backend/auth/admin-auth.mjs` — вход админки (scrypt + TOTP), httpOnly-сессии, double-submit CSRF и RBAC (`admin`, `operator`, `viewer`).
 - `backend/auth/passkeys.mjs` — одноразовые WebAuthn/Passkey challenge и определение Relying Party.
+- `backend/auth/webauthn.mjs` — серверная криптографическая верификация WebAuthn (CBOR, COSE ES256/EdDSA/RS256, проверка UP/UV и защита от отката signCount).
 - `backend/auth/yandex-oauth.mjs` — OAuth 2.0 авторизация клиентов через Яндекс ID с подписанным `state`.
 
 ## База данных, хранилище и сервер (`backend/`)
@@ -53,6 +54,7 @@
 - `tests/push-backup.test.mjs` — unit-тесты Web Push (VAPID, подписка, рассылка, очистка 410) и зашифрованных VK-бэкапов (gzip + AES-256-GCM, 4-шаговая отправка в VK).
 - `tests/production-e2e.test.mjs` — сквозные тесты прода и безопасности: пустые мастера, dashboard, редактирование записей, защита уровней лояльности, изоляция admin-пушей, magic bytes загрузок, prod-защита API и многоблочный ГОСТ Кузнечик.
 - `tests/security.test.mjs` — выделенные security-тесты: cross-origin/CSRF на клиентских мутациях, IDOR-изоляция клиентов и поддельные куки, path traversal на загрузках, защита от `javascript:` URL и CRUD описания услуг.
+- `tests/passkeys.test.mjs` — unit-тесты и E2E-проверка WebAuthn/Passkeys админки, защиты от отката counter и шифрования ключей по ГОСТ «Кузнечик».
 
 ## Фронт (`src/`)
 
