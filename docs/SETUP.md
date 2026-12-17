@@ -188,7 +188,7 @@ curl -s http://127.0.0.1:8080/api/health
 sudo tee /etc/nginx/sites-available/istinaspa.ru > /dev/null <<'EOF'
 server {
     listen 80;
-    server_name istinaspa.ru www.istinaspa.ru admin.istinaspa.ru;
+    server_name istinaspa.ru www.istinaspa.ru admin.istinaspa.ru isadmin.makark.ru;
 
     client_max_body_size 40m;
 
@@ -207,7 +207,7 @@ sudo ln -sf /etc/nginx/sites-available/istinaspa.ru /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
 # Выпустить бесплатный SSL-сертификат и включить редирект на HTTPS
-sudo certbot --nginx -d istinaspa.ru -d www.istinaspa.ru -d admin.istinaspa.ru --redirect --hsts
+sudo certbot --nginx -d istinaspa.ru -d www.istinaspa.ru -d admin.istinaspa.ru -d isadmin.makark.ru --redirect --hsts
 ```
 
 Готово! Открывай:

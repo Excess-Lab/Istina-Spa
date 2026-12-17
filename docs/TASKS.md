@@ -96,6 +96,13 @@
   честное пустое состояние в колоде «Намекнуть» и регрессионные тесты
   (`npm run test:unit` 38/38 и `vite build` зелёные).
 
+- [готово] **Подключить домен админки `isadmin.makark.ru` в Nginx**
+  (17.12.2026, `fee4cc4`). Добавлен `isadmin.makark.ru` в `server_name`
+  админского блока `nginx/default.conf`, чтобы запросы на него отдавали
+  `admin.html`, а не уходили в `default_server` с `index.html`. На сервере
+  остаётся прописать домен в хостовом Nginx/certbot (и при необходимости
+  Passkeys обновить `ISTINA_ADMIN_RP_ID` / `ISTINA_ADMIN_ORIGIN` в `.env`).
+
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
   полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
