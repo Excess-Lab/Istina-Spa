@@ -3007,15 +3007,51 @@ istina-studio-map-3d {
 }
 
 .top-wave-notice-text {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: pre;
+}
+
+@keyframes istinaNotifNumRollA {
+  0% {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translate3d(0, 7px, 0) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes istinaNotifNumRollB {
+  0% {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translate3d(0, 7px, 0) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.top-wave-notice-num {
   display: inline-block;
+  font-variant-numeric: tabular-nums;
+  min-width: 1ch;
+  text-align: center;
+  will-change: transform, opacity, filter;
 }
 
-.top-wave-notice-text.is-swap-a {
-  animation: istinaTopTextBlurA 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.top-wave-notice-num.is-swap-a {
+  animation: istinaNotifNumRollA 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.top-wave-notice-text.is-swap-b {
-  animation: istinaTopTextBlurB 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.top-wave-notice-num.is-swap-b {
+  animation: istinaNotifNumRollB 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Вылетающая сверху шторка уведомлений */

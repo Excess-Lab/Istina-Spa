@@ -247,12 +247,12 @@ export class IstinaApp extends LitElement {
     }, 450);
   }
 
-  _formatNotifCount(count) {
+  _formatNotifWord(count) {
     const mod10 = count % 10;
     const mod100 = count % 100;
-    if (mod10 === 1 && mod100 !== 11) return `у вас ${count} уведомление`;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `у вас ${count} уведомления`;
-    return `у вас ${count} уведомлений`;
+    if (mod10 === 1 && mod100 !== 11) return 'уведомление';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'уведомления';
+    return 'уведомлений';
   }
 
   async _handleTopNotify(event) {
@@ -1031,8 +1031,18 @@ export class IstinaApp extends LitElement {
                     role="status"
                     aria-live="polite"
                   >
-                    <span class="top-wave-notice-text ${this.notifCountSwap % 2 === 0 ? 'is-swap-a' : 'is-swap-b'}">
-                      ${this._formatNotifCount(this._getUnreadNotifications().length)}
+                    <span class="top-wave-notice-text">
+                      <span>у вас </span>
+                      <span
+                        class="top-wave-notice-num ${this.notifCountSwap > 1
+                          ? this.notifCountSwap % 2 === 0
+                            ? 'is-swap-a'
+                            : 'is-swap-b'
+                          : ''}"
+                      >
+                        ${this._getUnreadNotifications().length}
+                      </span>
+                      <span> ${this._formatNotifWord(this._getUnreadNotifications().length)}</span>
                     </span>
                   </button>
                 `
