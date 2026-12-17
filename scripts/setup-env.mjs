@@ -23,13 +23,17 @@ import {
 } from '../backend/crypto/index.mjs';
 
 export function buildProductionEnvContent({
-  domain = 'istinaspa.ru',
-  adminEmail = 'admin@istinaspa.ru',
+  domain = 'istina.makark.ru',
+  adminDomain = '',
+  adminEmail = 'admin@istina.makark.ru',
   adminPassword,
   yandexClientId = '',
   yandexClientSecret = '',
 } = {}) {
-  const cleanDomain = String(domain || 'istinaspa.ru').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const cleanDomain = String(domain || 'istina.makark.ru').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const resolvedAdminDomain =
+    String(adminDomain || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') ||
+    (cleanDomain === 'istina.makark.ru' ? 'isadmin.makark.ru' : `admin.${cleanDomain}`);
   const cleanEmail = String(adminEmail || `admin@${cleanDomain}`).trim().toLowerCase();
   const cleanPassword = String(adminPassword || '').trim();
   if (cleanPassword.length < 8) {
@@ -52,8 +56,7 @@ export function buildProductionEnvContent({
   ]);
 
   const origin = `https://${cleanDomain}`;
-  const adminDomain = `admin.${cleanDomain}`;
-  const adminOrigin = `https://${adminDomain}`;
+  const adminOrigin = `https://${resolvedAdminDomain}`;
   const redirectUri = `${origin}/api/auth/yandex/callback`;
   const otpauthUri = `otpauth://totp/Istina-Spa:${encodeURIComponent(cleanEmail)}?secret=${totpSecret}&issuer=Istina-Spa`;
 
@@ -77,7 +80,7 @@ export function buildProductionEnvContent({
     'ISTINA_ADMIN_MFA_REQUIRED=true',
     'ISTINA_ADMIN_SESSION_TTL_HOURS=12',
     `ISTINA_ADMIN_USERS=${adminUsersJson}`,
-    `ISTINA_ADMIN_RP_ID=${adminDomain}`,
+    `ISTINA_ADMIN_RP_ID=${resolvedAdminDomain}`,
     `ISTINA_ADMIN_ORIGIN=${adminOrigin}`,
     '',
     '# Яндекс ID (OAuth 2.0)',
@@ -121,8 +124,8 @@ async function runCli() {
       }
     }
 
-    const domainInput = (await rl.question('1. Домен сайта [istinaspa.ru]: ')).trim();
-    const domain = domainInput || 'istinaspa.ru';
+    const domainInput = (await rl.question('1. Домен сайта [istina.makark.ru]: ')).trim();
+    const domain = domainInput || 'istina.makark.ru';
 
     const emailDefault = `admin@${domain}`;
     const emailInput = (await rl.question(`2. Email админа [${emailDefault}]: `)).trim();

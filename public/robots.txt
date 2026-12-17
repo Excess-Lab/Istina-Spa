@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin.html
 Disallow: /api/
 
-Sitemap: https://istinaspa.ru/sitemap.xml
+Sitemap: https://istina.makark.ru/sitemap.xml
