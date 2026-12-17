@@ -3009,7 +3009,8 @@ istina-studio-map-3d {
 .top-wave-notice-text {
   display: inline-flex;
   align-items: baseline;
-  white-space: pre;
+  gap: 0.34em;
+  white-space: nowrap;
 }
 
 @keyframes istinaNotifNumRollA {

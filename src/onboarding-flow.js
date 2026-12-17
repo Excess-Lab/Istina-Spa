@@ -1031,19 +1031,17 @@ export class IstinaApp extends LitElement {
                     role="status"
                     aria-live="polite"
                   >
-                    <span class="top-wave-notice-text">
-                      <span>у вас </span>
-                      <span
+                    <span class="top-wave-notice-text"
+                      ><span>у вас</span
+                      ><span
                         class="top-wave-notice-num ${this.notifCountSwap > 1
                           ? this.notifCountSwap % 2 === 0
                             ? 'is-swap-a'
                             : 'is-swap-b'
                           : ''}"
-                      >
-                        ${this._getUnreadNotifications().length}
-                      </span>
-                      <span> ${this._formatNotifWord(this._getUnreadNotifications().length)}</span>
-                    </span>
+                        >${this._getUnreadNotifications().length}</span
+                      ><span>${this._formatNotifWord(this._getUnreadNotifications().length)}</span></span
+                    >
                   </button>
                 `
               : nothing}
