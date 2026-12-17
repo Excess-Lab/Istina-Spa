@@ -70,6 +70,7 @@ export class IstinaApp extends LitElement {
     notifCountSwap: { type: Number },
     notifDrawerOpen: { type: Boolean },
     notifDrawerClosing: { type: Boolean },
+    notifDrawerWaveClearing: { type: Boolean },
     waveActive: { type: Boolean },
     waveDirection: { type: String },
     homeMorphActive: { type: Boolean },
@@ -98,6 +99,8 @@ export class IstinaApp extends LitElement {
     this.notifCountSwap = 0;
     this.notifDrawerOpen = false;
     this.notifDrawerClosing = false;
+    this.notifDrawerWaveClearing = false;
+    this._pendingReadNotifications = null;
     this.waveActive = false;
     this.waveDirection = 'down';
     this.homeMorphActive = false;
@@ -209,6 +212,7 @@ export class IstinaApp extends LitElement {
   _openNotifDrawer() {
     if (!this._getUnreadNotifications().length) return;
     this.notifDrawerClosing = false;
+    this.notifDrawerWaveClearing = false;
     this.notifDrawerOpen = true;
   }
 
@@ -297,7 +301,7 @@ export class IstinaApp extends LitElement {
   }
 
   _closeNotifDrawer() {
-    if (!this.notifDrawerOpen || this.notifDrawerClosing) return;
+    if (!this.notifDrawerOpen || this.notifDrawerClosing || this.notifDrawerWaveClearing) return;
     this.notifDrawerClosing = true;
     clearTimeout(this._notifCloseTimer);
     this._notifCloseTimer = setTimeout(() => {
@@ -306,15 +310,43 @@ export class IstinaApp extends LitElement {
     }, 450);
   }
 
+  _finishWaveClearNotifications() {
+    if (!this.notifDrawerWaveClearing && !this.notifDrawerOpen) return;
+    clearTimeout(this._notifCloseTimer);
+    if (Array.isArray(this._pendingReadNotifications)) {
+      this.notifications = this._pendingReadNotifications;
+      this._pendingReadNotifications = null;
+    } else {
+      this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
+    }
+    this.notifDrawerOpen = false;
+    this.notifDrawerClosing = false;
+    this.notifDrawerWaveClearing = false;
+    this._setSeenNotifWave(false);
+  }
+
   async _markAllNotificationsRead() {
+    if (this.notifDrawerWaveClearing) return;
     clearTimeout(this._bannerHideTimer);
     clearTimeout(this._bannerLeaveTimer);
-    this._closeNotifDrawer();
+    clearTimeout(this._notifCloseTimer);
     this.notifBannerVisible = false;
     this.notifBannerLeaving = false;
-    this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
-    this._setSeenNotifWave(false);
-    // При прочтении — волна идёт в обратную сторону (снизу вверх)
+    this._pendingReadNotifications = null;
+
+    if (this.notifDrawerOpen) {
+      // Шторка остаётся на месте и стирается фронтом обратной волны снизу вверх
+      this.notifDrawerClosing = false;
+      this.notifDrawerWaveClearing = true;
+      this._notifCloseTimer = setTimeout(() => {
+        this._finishWaveClearNotifications();
+      }, 1900);
+    } else {
+      this.notifications = (this.notifications || []).map((n) => ({ ...n, isRead: true }));
+      this._setSeenNotifWave(false);
+    }
+
+    // При прочтении — волна идёт в обратную сторону (снизу вверх) и стирает шторку за собой
     this._triggerAuraWave('up');
 
     try {
@@ -327,11 +359,15 @@ export class IstinaApp extends LitElement {
       if (resp.ok) {
         const data = await resp.json();
         if (Array.isArray(data.notifications)) {
-          this.notifications = data.notifications;
+          if (this.notifDrawerWaveClearing) {
+            this._pendingReadNotifications = data.notifications;
+          } else {
+            this.notifications = data.notifications;
+          }
         }
       }
     } catch {
-      // Локально уже помечено прочитанным
+      // Локально пометится прочитанным по завершении волны
     }
   }
 
@@ -1050,7 +1086,7 @@ export class IstinaApp extends LitElement {
         ${this.stage === 'home' && this.notifDrawerOpen
           ? html`
               <div
-                class="top-notif-backdrop ${this.notifDrawerClosing ? 'is-closing' : ''}"
+                class="top-notif-backdrop ${this.notifDrawerClosing ? 'is-closing' : ''} ${this.notifDrawerWaveClearing ? 'is-wave-clearing' : ''}"
                 @click=${this._closeNotifDrawer}
               >
                 <div class="top-notif-sheet" @click=${(e) => e.stopPropagation()}>
@@ -1083,7 +1119,11 @@ export class IstinaApp extends LitElement {
           : nothing}
 
         ${this.stage === 'home' && this.waveActive
-          ? html`<istina-aura-wave .triggerKey=${this.topNoticeKey} .direction=${this.waveDirection}></istina-aura-wave>`
+          ? html`<istina-aura-wave
+              .triggerKey=${this.topNoticeKey}
+              .direction=${this.waveDirection}
+              @aura-wave-wipe-done=${this._finishWaveClearNotifications}
+            ></istina-aura-wave>`
           : nothing}
 
         ${this.stage === 'home'

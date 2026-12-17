@@ -1,6 +1,6 @@
 # Запуск, Docker, БД, деплой и Яндекс ID
 
-Пошаговая инструкция, как поднять `Istina-Spa` на сервере (`istinaspa.ru`) с нуля,
+Пошаговая инструкция, как поднять `Istina-Spa` на сервере (`istina.makark.ru`) с нуля,
 откуда брать каждую переменную `.env` и как потом обновлять прод.
 
 ## Почему `.env` пустой или его нет
@@ -11,7 +11,7 @@
 
 ## Целевой контур
 
-- **Хостовый Nginx (порт 443 HTTPS):** принимает трафик `https://istinaspa.ru`, держит SSL-сертификат Let's Encrypt и проксирует всё на `127.0.0.1:8080`.
+- **Хостовый Nginx (порт 443 HTTPS):** принимает трафик `https://istina.makark.ru` и `https://isadmin.makark.ru`, держит SSL-сертификат Let's Encrypt и проксирует всё на `127.0.0.1:8080`.
 - **Docker Nginx (`127.0.0.1:8080`):** отдаёт собранный фронт (`dist/index.html` и `dist/admin.html`) и проксирует `/api/*` на backend.
 - **Docker Backend (`127.0.0.1:8787`):** Node.js сервер (`backend/server.mjs`), шифрование ГОСТ Р 34.12-2015 «Кузнечик», сессии, пуши, загрузки.
 - **Docker PostgreSQL 16:** база данных в постоянном volume `istina-pgdata` (данные не теряются при перезапуске контейнеров).
@@ -20,7 +20,7 @@
 
 ## Шаг 1. Подготовка сервера (делается 1 раз)
 
-Нужен любой российский VPS на Ubuntu 22.04 / 24.04 (или Debian 12) с привязанным A-записью доменом `istinaspa.ru` на IP сервера.
+Нужен любой российский VPS на Ubuntu 22.04 / 24.04 (или Debian 12) с привязанными A-записями доменов `istina.makark.ru` и `isadmin.makark.ru` на IP сервера.
 
 ```bash
 # 1. Обновить пакеты и поставить git, nginx, certbot
@@ -65,9 +65,9 @@ npm run setup:env
 NODE_ENV=production
 HOST=0.0.0.0
 PORT=8787
-APP_DOMAIN=istinaspa.ru
-ISTINA_ADMIN_RP_ID=admin.istinaspa.ru
-ISTINA_ADMIN_ORIGIN=https://admin.istinaspa.ru
+APP_DOMAIN=istina.makark.ru
+ISTINA_ADMIN_RP_ID=isadmin.makark.ru
+ISTINA_ADMIN_ORIGIN=https://isadmin.makark.ru
 ```
 
 #### 2. Пароль PostgreSQL (`POSTGRES_PASSWORD`)
@@ -96,7 +96,7 @@ node -e "import('./backend/crypto/index.mjs').then(m => console.log('ISTINA_MAST
 Замени `ТВОЙ_ПОЧТОВЫЙ_ЛОГИН` и `ПРИДУМАЙ_СЛОЖНЫЙ_ПАРОЛЬ` и выполни на сервере:
 ```bash
 node -e "import('./backend/crypto/index.mjs').then(m => {
-  const email = 'admin@istinaspa.ru';
+  const email = 'admin@istina.makark.ru';
   const password = 'ПРИДУМАЙ_СЛОЖНЫЙ_ПАРОЛЬ';
   const secret = m.generateTotpSecret();
   const hash = m.hashPassword(password);
@@ -121,8 +121,8 @@ node -e "import('./backend/crypto/index.mjs').then(m => {
 2. Нажми **«Создать приложение»** → выбери **«Для авторизации пользователей»** (или платформу **«Веб-сервисы»**).
 3. Название: `Истина Spa`.
 4. В разделе **«Платформы» → «Веб-сервисы»**:
-   - **Redirect URI:** `https://istinaspa.ru/api/auth/yandex/callback`
-   - **Suggest Hostname:** `istinaspa.ru`
+   - **Redirect URI:** `https://istina.makark.ru/api/auth/yandex/callback`
+   - **Suggest Hostname:** `istina.makark.ru`
 5. В разделе **«Доступ к данным»** поставь галочки:
    - `login:info` — имя и фамилия
    - `login:email` — почта
@@ -131,7 +131,7 @@ node -e "import('./backend/crypto/index.mjs').then(m => {
    ```env
    ISTINA_YANDEX_CLIENT_ID=твой_client_id
    ISTINA_YANDEX_CLIENT_SECRET=твой_client_secret
-   ISTINA_YANDEX_REDIRECT_URI=https://istinaspa.ru/api/auth/yandex/callback
+   ISTINA_YANDEX_REDIRECT_URI=https://istina.makark.ru/api/auth/yandex/callback
    ```
 
 ---
@@ -147,7 +147,7 @@ npx web-push generate-vapid-keys
 ```env
 ISTINA_VAPID_PUBLIC_KEY=СЮДА_PUBLIC_KEY
 ISTINA_VAPID_PRIVATE_KEY=СЮДА_PRIVATE_KEY
-ISTINA_VAPID_SUBJECT=mailto:admin@istinaspa.ru
+ISTINA_VAPID_SUBJECT=mailto:admin@istina.makark.ru
 ```
 
 #### 7. Автобэкапы базы в чат ВК (`ISTINA_VK_BACKUP_*`)
@@ -183,12 +183,12 @@ curl -s http://127.0.0.1:8080/api/health
 
 ## Шаг 4. Подключить домен и HTTPS (Let's Encrypt)
 
-Создай конфиг хостового Nginx `/etc/nginx/sites-available/istinaspa.ru`:
+Создай конфиг хостового Nginx `/etc/nginx/sites-available/istina.makark.ru`:
 ```bash
-sudo tee /etc/nginx/sites-available/istinaspa.ru > /dev/null <<'EOF'
+sudo tee /etc/nginx/sites-available/istina.makark.ru > /dev/null <<'EOF'
 server {
     listen 80;
-    server_name istinaspa.ru www.istinaspa.ru admin.istinaspa.ru isadmin.makark.ru;
+    server_name istina.makark.ru isadmin.makark.ru;
 
     client_max_body_size 40m;
 
@@ -203,16 +203,16 @@ server {
 }
 EOF
 
-sudo ln -sf /etc/nginx/sites-available/istinaspa.ru /etc/nginx/sites-enabled/
+sudo ln -sf /etc/nginx/sites-available/istina.makark.ru /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
 # Выпустить бесплатный SSL-сертификат и включить редирект на HTTPS
-sudo certbot --nginx -d istinaspa.ru -d www.istinaspa.ru -d admin.istinaspa.ru -d isadmin.makark.ru --redirect --hsts
+sudo certbot --nginx -d istina.makark.ru -d isadmin.makark.ru --redirect --hsts
 ```
 
 Готово! Открывай:
-- **Клиент:** `https://istinaspa.ru/` (здесь `/admin.html` и `/api/istina/*` возвращают `404`).
-- **Админка:** `https://admin.istinaspa.ru/` (вход: твой email, пароль и 6-значный код из Authenticator).
+- **Клиент:** `https://istina.makark.ru/` (здесь `/admin.html` и `/api/istina/*` возвращают `404`).
+- **Админка:** `https://isadmin.makark.ru/` (вход: твой email, пароль и 6-значный код из Authenticator).
 
 ---
 

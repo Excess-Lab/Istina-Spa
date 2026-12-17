@@ -116,9 +116,11 @@ export class IstinaAdmin extends LitElement {
     auditLogs: { type: Array },
     passkeys: { type: Array },
     services: { type: Array },
+    editServiceId: { type: Number },
     newServiceName: { type: String },
     newServiceMinutes: { type: Number },
     newServicePrice: { type: Number },
+    newServiceDescription: { type: String },
     privacyPhone: { type: String },
     adjustClientId: { type: Number },
     adjustPoints: { type: Number },
@@ -184,13 +186,13 @@ export class IstinaAdmin extends LitElement {
     this.newSubTotal = 5;
     this.newCertKind = 'deposit';
     this.newCertAmount = 5000;
-    this.newCertService = 'тайга и тёплые камни';
+    this.newCertService = '';
     this.lastClaimUrl = '';
     this.editMasterId = 0;
-    this.editMasterName = 'валерия';
-    this.editMasterExp = 10;
-    this.editMasterBio = 'глубокий расслабляющий массаж';
-    this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+    this.editMasterName = '';
+    this.editMasterExp = 0;
+    this.editMasterBio = '';
+    this.editMasterVideoUrl = '';
     this.pushStatus = { configured: false, ephemeral: true, subscribersCount: 0, campaignsCount: 0 };
     this.pushCampaigns = [];
     this.pushTitle = 'свободное окно в истине';
@@ -204,9 +206,11 @@ export class IstinaAdmin extends LitElement {
     this.auditLogs = [];
     this.passkeys = [];
     this.services = [];
+    this.editServiceId = 0;
     this.newServiceName = '';
     this.newServiceMinutes = 60;
     this.newServicePrice = 4500;
+    this.newServiceDescription = '';
     this.privacyPhone = '';
     this.adjustClientId = 1;
     this.adjustPoints = 100;
@@ -227,7 +231,7 @@ export class IstinaAdmin extends LitElement {
     this.qbGuestName = '';
     this.qbGuestPhone = '';
     this.qbMasterId = '';
-    this.qbServiceName = 'тайга и тёплые камни';
+    this.qbServiceName = '';
     this.qbDate = toLocalDateKey(new Date());
     this.qbTime = '15:00';
     this.qbDuration = 90;
@@ -453,20 +457,46 @@ export class IstinaAdmin extends LitElement {
     e.preventDefault();
     if (!this.newServiceName.trim()) return;
     try {
-      await this._api('/api/istina/services', {
-        method: 'POST',
-        body: {
-          name: this.newServiceName.trim(),
-          durationMinutes: Number(this.newServiceMinutes) || 60,
-          priceRub: Number(this.newServicePrice) || 0,
-        },
-      });
-      this.newServiceName = '';
+      const payload = {
+        name: this.newServiceName.trim(),
+        durationMinutes: Number(this.newServiceMinutes) || 60,
+        priceRub: Number(this.newServicePrice) || 0,
+        description: String(this.newServiceDescription || '').trim(),
+      };
+      if (this.editServiceId) {
+        await this._api(`/api/istina/services/${this.editServiceId}`, {
+          method: 'PUT',
+          body: payload,
+        });
+        this._notify('программа обновлена');
+      } else {
+        await this._api('/api/istina/services', {
+          method: 'POST',
+          body: payload,
+        });
+        this._notify('программа добавлена');
+      }
+      this._resetServiceForm();
       await this._loadAll();
-      this._notify('услуга добавлена');
     } catch (err) {
       this._notify(err.message);
     }
+  }
+
+  _startEditService(svc) {
+    this.editServiceId = svc.id;
+    this.newServiceName = svc.name || '';
+    this.newServiceMinutes = Number(svc.durationMinutes) || 60;
+    this.newServicePrice = Number(svc.priceRub) || 0;
+    this.newServiceDescription = svc.description || '';
+  }
+
+  _resetServiceForm() {
+    this.editServiceId = 0;
+    this.newServiceName = '';
+    this.newServiceMinutes = 60;
+    this.newServicePrice = 4500;
+    this.newServiceDescription = '';
   }
 
   async _handleDeleteService(id) {
@@ -2211,7 +2241,7 @@ export class IstinaAdmin extends LitElement {
                     <p class="admin-sub">так сайт выглядит в поиске и при отправке в Telegram</p>
                     <div class="admin-push-preview">
                       <div class="admin-push-preview-head">
-                        <span class="admin-push-preview-app">istinaspa.ru</span>
+                        <span class="admin-push-preview-app">istina.makark.ru</span>
                         <span class="admin-push-preview-time">https</span>
                       </div>
                       <div class="admin-push-preview-title">
@@ -2393,37 +2423,61 @@ export class IstinaAdmin extends LitElement {
                 </form>
 
                 <div class="admin-card admin-stack" style="margin-top: 16px">
-                  <h2 class="admin-h2">базовый справочник услуг</h2>
-                  <p class="admin-sub">заготовка под физические spa-программы и сертификаты</p>
-                  <form class="admin-inline-form" @submit=${this._handleCreateService}>
-                    <input
+                  <h2 class="admin-h2">спа-программы и услуги</h2>
+                  <p class="admin-sub">показываются клиентам во вкладке «программы» и в колоде «намекнуть»</p>
+                  <form class="admin-stack" @submit=${this._handleCreateService}>
+                    <div class="admin-inline-form">
+                      <input
+                        class="admin-input"
+                        type="text"
+                        placeholder="название программы"
+                        .value=${this.newServiceName}
+                        @input=${(e) => {
+                          this.newServiceName = e.target.value;
+                        }}
+                      />
+                      <input
+                        class="admin-input admin-input-narrow"
+                        type="number"
+                        min="15"
+                        placeholder="мин"
+                        .value=${String(this.newServiceMinutes)}
+                        @input=${(e) => {
+                          this.newServiceMinutes = Number(e.target.value) || 60;
+                        }}
+                      />
+                      <input
+                        class="admin-input admin-input-narrow"
+                        type="number"
+                        min="0"
+                        placeholder="₽"
+                        .value=${String(this.newServicePrice)}
+                        @input=${(e) => {
+                          this.newServicePrice = Number(e.target.value) || 0;
+                        }}
+                      />
+                    </div>
+                    <textarea
                       class="admin-input"
-                      type="text"
-                      placeholder="название услуги"
-                      .value=${this.newServiceName}
+                      rows="2"
+                      placeholder="описание программы (показывается клиенту в деталях)"
+                      .value=${this.newServiceDescription}
                       @input=${(e) => {
-                        this.newServiceName = e.target.value;
+                        this.newServiceDescription = e.target.value;
                       }}
-                    />
-                    <input
-                      class="admin-input admin-input-narrow"
-                      type="number"
-                      min="15"
-                      .value=${String(this.newServiceMinutes)}
-                      @input=${(e) => {
-                        this.newServiceMinutes = Number(e.target.value) || 60;
-                      }}
-                    />
-                    <input
-                      class="admin-input admin-input-narrow"
-                      type="number"
-                      min="0"
-                      .value=${String(this.newServicePrice)}
-                      @input=${(e) => {
-                        this.newServicePrice = Number(e.target.value) || 0;
-                      }}
-                    />
-                    <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">добавить</button>
+                    ></textarea>
+                    <div class="admin-row-actions">
+                      <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">
+                        ${this.editServiceId ? 'сохранить' : 'добавить'}
+                      </button>
+                      ${this.editServiceId
+                        ? html`
+                            <button type="button" class="admin-chip" @click=${() => this._resetServiceForm()}>
+                              отмена
+                            </button>
+                          `
+                        : nothing}
+                    </div>
                   </form>
                   <div class="admin-list">
                     ${this.services.length
@@ -2433,14 +2487,24 @@ export class IstinaAdmin extends LitElement {
                               <div>
                                 <div class="admin-row-title">${s.name}</div>
                                 <div class="admin-row-meta">${s.durationMinutes} мин, ${s.priceRub} ₽</div>
+                                ${s.description ? html`<div class="admin-row-meta">${s.description}</div>` : nothing}
                               </div>
-                              <button
-                                type="button"
-                                class="admin-chip"
-                                @click=${() => this._handleDeleteService(s.id)}
-                              >
-                                удалить
-                              </button>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._startEditService(s)}
+                                >
+                                  править
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._handleDeleteService(s.id)}
+                                >
+                                  удалить
+                                </button>
+                              </div>
                             </div>
                           `,
                         )

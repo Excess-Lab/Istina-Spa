@@ -62,6 +62,8 @@ export class IstinaAuraWave extends LitElement {
     const cy = isReverse ? h * 1.14 : -h * 0.14;
     const maskCenter = isReverse ? '50% 114%' : '50% -14%';
     const maxR = Math.hypot(w * 0.58, h * 1.18) + 220;
+    const wipeCompleteDist = Math.hypot(w * 0.5, h * 1.14) + 24;
+    let wipeDone = false;
 
     // 120 мелких звёздочек/искорок (как в f_07 / f_08)
     const sparkles = Array.from({ length: 120 }, () => {
@@ -149,6 +151,23 @@ export class IstinaAuraWave extends LitElement {
           lens.style.opacity = (waveEnv * 0.98).toFixed(3);
         } else {
           lens.style.opacity = '0';
+        }
+      }
+
+      // 1б. При обратной волне (direction="up") стираем шторку уведомлений строго за фронтом купола
+      if (isReverse && !wipeDone) {
+        const wipeTarget = this.closest('.istina-viewport')?.querySelector('.top-notif-backdrop.is-wave-clearing');
+        if (wipeTarget) {
+          const wipeInner = Math.max(0, Math.round(R - 36));
+          const wipeOuter = Math.max(1, Math.round(R + 30));
+          const wipeMask = `radial-gradient(circle at ${maskCenter}, transparent ${wipeInner}px, rgba(0,0,0,1) ${wipeOuter}px)`;
+          wipeTarget.style.maskImage = wipeMask;
+          wipeTarget.style.webkitMaskImage = wipeMask;
+          if (wipeInner >= wipeCompleteDist) {
+            wipeDone = true;
+            wipeTarget.style.opacity = '0';
+            this.dispatchEvent(new CustomEvent('aura-wave-wipe-done', { bubbles: true, composed: true }));
+          }
         }
       }
 
@@ -271,6 +290,10 @@ export class IstinaAuraWave extends LitElement {
         ctx.clearRect(0, 0, w, h);
         if (lens) lens.style.opacity = '0';
         if (rim) rim.style.opacity = '0';
+        if (isReverse && !wipeDone) {
+          wipeDone = true;
+          this.dispatchEvent(new CustomEvent('aura-wave-wipe-done', { bubbles: true, composed: true }));
+        }
       }
     };
 

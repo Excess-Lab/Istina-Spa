@@ -621,7 +621,7 @@ export function createApp({
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         const body = await readJsonBody(req);
         const saved = pushService.subscribe({
-          clientId: clientSession?.clientId || body.clientId || null,
+          clientId: clientSession?.clientId || null,
           subscription: body.subscription || body,
           userAgent,
         });
@@ -1097,6 +1097,13 @@ export function createApp({
           return sendJson(res, 201, { service });
         }
         const serviceMatch = /^\/api\/istina\/services\/(\d+)$/.exec(path);
+        if (method === 'PUT' && serviceMatch) {
+          const body = await readJsonBody(req);
+          const service = await dataStore.updateService(Number(serviceMatch[1]), body);
+          if (!service) return sendJson(res, 404, { error: 'Service not found.' });
+          await audit('services.update', 'service', service.id, Object.keys(body));
+          return sendJson(res, 200, { service });
+        }
         if (method === 'DELETE' && serviceMatch) {
           const deleted = await dataStore.deleteService(Number(serviceMatch[1]));
           await audit('services.delete', 'service', serviceMatch[1]);
