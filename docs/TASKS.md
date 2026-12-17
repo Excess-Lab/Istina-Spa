@@ -96,6 +96,12 @@
   честное пустое состояние в колоде «Намекнуть» и регрессионные тесты
   (`npm run test:unit` 38/38 и `vite build` зелёные).
 
+- [готово] **Редактор СПА-программ с описаниями в админке и выделенный пакет security-тестов (`tests/security.test.mjs`)**
+  (17.12.2026, `e29ddf9`). Добавлено поле `description` и `PUT /api/istina/services/:id`
+  в БД/API/админке, убрана шаблонная заглушка описания программ в клиенте, закрыты
+  IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
+  добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
+
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
   полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
