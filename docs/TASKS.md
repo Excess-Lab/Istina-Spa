@@ -20,7 +20,7 @@
 Формат строки: статус, **что**, где лежит (ветка, файл, узел Figma), состояние,
 следующий шаг. Закрытое переносится в `[готово]` с хэшем коммита, а не стирается.
 
-Обновлено: 17.12.2026.
+Обновлено: 19.12.2026.
 
 ## Задачи
 
@@ -101,6 +101,17 @@
   в БД/API/админке, убрана шаблонная заглушка описания программ в клиенте, закрыты
   IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
+
+- [в работе] **Починить 500 Internal Server Error при входе в админку и баги маршрутов админки**
+  (19.12.2026, ветка `fix/admin-login-errors`, `faeb6c0`). В `backend/server.mjs`
+  и `backend/auth/admin-auth.mjs` добавлены валидация JSON-тела и типов полей на
+  `/api/auth/login`, защита от падения входа при сбое `writeAuditLog` и
+  логирование 500-ошибок в `console.error`. В `src/admin-panel.js` исправлены
+  `/api/auth/session` (вместо `/api/auth/me`), cookie `istina_admin_csrf`
+  (вместо `istina_csrf` и пустого `this.csrfToken`) и `/api/istina/clients/create`
+  (вместо `/api/istina/clients`). Добавлены регрессионные тесты в
+  `tests/security.test.mjs`. Следующий шаг: прогнать `npm run test:unit` и
+  `vite build` в окружении с Node.js и влить PR в `Dev`.
 
 - [готово] **Перенос доменов на `istina.makark.ru` и `isadmin.makark.ru` + стирание шторки уведомлений за обратной волной**
   (17.12.2026, `07945d6`, `4f8996e`). Шторка уведомлений при «прочитать всё»
