@@ -120,10 +120,12 @@
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
 
 - [готово] **Починить 500 Internal Server Error при входе в админку, баги маршрутов админки и добавить GitHub Actions CI**
-  (19.12.2026, ветка `fix/admin-login-errors`, `faeb6c0`, `14850e5`). В `backend/server.mjs`
+  (19.12.2026, ветка `fix/admin-login-errors`, `faeb6c0`, `14850e5`, `1159ec4`). В `backend/server.mjs`
   и `backend/auth/admin-auth.mjs` добавлены валидация JSON-тела и типов полей на
   `/api/auth/login`, защита от падения входа при сбое `writeAuditLog` и
-  логирование 500-ошибок в `console.error`. В `src/admin-panel.js` исправлены
+  логирование 500-ошибок в `console.error`. В `backend/crypto/passwords.mjs` и
+  `scripts/setup-env.mjs` добавлена поддержка `scrypt:v1:...` с двоеточием,
+  чтобы Docker Compose v2 не съедал `$v1`/`$salt`/`$hash` в `.env`. В `src/admin-panel.js` исправлены
   `/api/auth/session` (вместо `/api/auth/me`), cookie `istina_admin_csrf`
   (вместо `istina_csrf` и пустого `this.csrfToken`) и `/api/istina/clients/create`
   (вместо `/api/istina/clients`). Добавлены регрессионные тесты в

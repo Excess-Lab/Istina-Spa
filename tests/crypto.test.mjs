@@ -96,6 +96,11 @@ test('scrypt-хеш пароля и проверка', () => {
   assert.equal(isScryptHash(hash), true);
   assert.equal(verifyPassword('super-secret-pass', hash), true);
   assert.equal(verifyPassword('wrong-pass', hash), false);
+
+  const colonHash = hash.replaceAll('$', ':');
+  assert.equal(isScryptHash(colonHash), true);
+  assert.equal(verifyPassword('super-secret-pass', colonHash), true);
+  assert.equal(verifyPassword('wrong-pass', colonHash), false);
 });
 
 test('TOTP RFC 6238 и защита от повторного использования кода', () => {

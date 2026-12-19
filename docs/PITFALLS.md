@@ -36,3 +36,9 @@
   падает с 404 и карта остаётся пустым фоном с одной точкой. Всегда держать
   `optimizeDeps: { exclude: ['maplibre-gl'] }` в `vite.config.js` и импортировать
   `maplibre-gl/dist/maplibre-gl.css`.
+- **`scrypt$v1$...` в `.env` съедается Docker Compose.** Docker Compose v2
+  интерполирует `$v1`, `$salt`, `$hash` внутри `.env` как переменные окружения
+  и обнуляет их, из-за чего `isScryptHash()` падает с 500 при входе в админку.
+  В `.env` (`ISTINA_ADMIN_USERS`) использовать двоеточие вместо `$`:
+  `scrypt:v1:32768:8:1:...` (`scripts/setup-env.mjs` уже генерирует такой формат,
+  а `backend/crypto/passwords.mjs` принимает оба разделителя).
