@@ -102,6 +102,10 @@
   IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
 
+- [готово] **Починить вход в админку: 500 на `/api/auth/login` (кавычки `ISTINA_ADMIN_USERS` для docker compose), логирование 5xx, CSRF-кука и `/api/auth/session` во фронте админки**
+  (19.12.2026, `1c58333`). Грабли записаны в `docs/PITFALLS.md`. Проверка на
+  реальном сервере `isadmin.makark.ru` ждёт Макара (`[ждёт Макара]`: поправить `.env`).
+
 - [готово] **Перенос доменов на `istina.makark.ru` и `isadmin.makark.ru` + стирание шторки уведомлений за обратной волной**
   (17.12.2026, `07945d6`, `4f8996e`). Шторка уведомлений при «прочитать всё»
   стирается радиальной маской строго за гребнем обратной волны (`aura-wave-fx.js`);
