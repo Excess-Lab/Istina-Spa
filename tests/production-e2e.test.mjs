@@ -362,8 +362,14 @@ test('setup-env: генерирует валидный production .env для с
   for (const line of out.envText.split('\n')) {
     if (!line || line.startsWith('#')) continue;
     const eq = line.indexOf('=');
-    if (eq > 0) parsedEnv[line.slice(0, eq)] = line.slice(eq + 1);
+    if (eq > 0) {
+      let value = line.slice(eq + 1);
+      // Как docker compose env_file: значение в одинарных кавычках читается буквально
+      if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
+      parsedEnv[line.slice(0, eq)] = value;
+    }
   }
+  assert.match(out.envText, /^ISTINA_ADMIN_USERS='\[.*\]'$/m);
 
   assert.equal(parsedEnv.NODE_ENV, 'production');
   assert.equal(parsedEnv.ISTINA_ADMIN_MFA_REQUIRED, 'true');
