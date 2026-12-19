@@ -259,7 +259,7 @@ export class IstinaAdmin extends LitElement {
   async _api(path, { method = 'GET', body = null } = {}) {
     const headers = { 'content-type': 'application/json' };
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
-      const csrf = readCookie('istina_csrf');
+      const csrf = readCookie('istina_admin_csrf');
       if (csrf) headers['x-istina-csrf'] = csrf;
     }
     const res = await fetch(path, {
@@ -277,7 +277,7 @@ export class IstinaAdmin extends LitElement {
 
   async _checkSession() {
     try {
-      const data = await this._api('/api/auth/me');
+      const data = await this._api('/api/auth/session');
       if (data.authenticated) {
         this.authenticated = true;
         await this._loadAll();

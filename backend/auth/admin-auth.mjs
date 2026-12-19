@@ -82,7 +82,10 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
             throw new Error('Production admin accounts must use scrypt passwordHash, not plaintext password.');
           }
           if (isProduction() && (!isScryptHash(passwordHash) || !totpSecret)) {
-            throw new Error('Every production admin account requires scrypt passwordHash and totpSecret.');
+            throw new Error(
+              'Every production admin account requires scrypt passwordHash and totpSecret. ' +
+                'If .env is read by docker compose, wrap the whole ISTINA_ADMIN_USERS value in single quotes: the scrypt hash contains "$" and compose would otherwise mangle it.',
+            );
           }
 
           return {

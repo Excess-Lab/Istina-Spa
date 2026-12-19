@@ -136,6 +136,11 @@ export function createApp({
       ? createPostgresStore({ keyRing: ring, connectionString: env.DATABASE_URL })
       : createMemoryStore({ keyRing: ring }));
   const auth = adminAuth || createAdminAuth({ keyRing: ring, env });
+  try {
+    auth.loadConfiguredUsers();
+  } catch (err) {
+    console.error('[admin-auth] Конфигурация админов неверна, вход вернёт 500:', err.message);
+  }
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
@@ -1147,6 +1152,9 @@ export function createApp({
       return sendJson(res, 404, { error: 'Not found.' });
     } catch (err) {
       const status = Number(err?.statusCode) || 500;
+      if (status >= 500) {
+        console.error(`[${requestId}] ${method} ${path} -> ${status}:`, err?.stack || err);
+      }
       const message = status >= 500 ? 'Internal server error.' : String(err?.message || 'Request failed.');
       return sendJson(res, status, { error: message });
     }
