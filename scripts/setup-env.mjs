@@ -79,7 +79,8 @@ export function buildProductionEnvContent({
     '# Админка (scrypt + обязательная 2FA TOTP)',
     'ISTINA_ADMIN_MFA_REQUIRED=true',
     'ISTINA_ADMIN_SESSION_TTL_HOURS=12',
-    `ISTINA_ADMIN_USERS=${adminUsersJson}`,
+    // Одинарные кавычки обязательны: scrypt-хеш содержит "$", а docker compose иначе подставит переменные и испортит хеш
+    `ISTINA_ADMIN_USERS='${adminUsersJson}'`,
     `ISTINA_ADMIN_RP_ID=${resolvedAdminDomain}`,
     `ISTINA_ADMIN_ORIGIN=${adminOrigin}`,
     '',

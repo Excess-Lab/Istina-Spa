@@ -119,18 +119,7 @@
   IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
 
-- [готово] **Починить 500 Internal Server Error при входе в админку, баги маршрутов админки и добавить GitHub Actions CI**
-  (19.12.2026, ветка `fix/admin-login-errors`, `faeb6c0`, `14850e5`, `1159ec4`). В `backend/server.mjs`
-  и `backend/auth/admin-auth.mjs` добавлены валидация JSON-тела и типов полей на
-  `/api/auth/login`, защита от падения входа при сбое `writeAuditLog` и
-  логирование 500-ошибок в `console.error`. В `backend/crypto/passwords.mjs` и
-  `scripts/setup-env.mjs` добавлена поддержка `scrypt:v1:...` с двоеточием,
-  чтобы Docker Compose v2 не съедал `$v1`/`$salt`/`$hash` в `.env`. В `src/admin-panel.js` исправлены
-  `/api/auth/session` (вместо `/api/auth/me`), cookie `istina_admin_csrf`
-  (вместо `istina_csrf` и пустого `this.csrfToken`) и `/api/istina/clients/create`
-  (вместо `/api/istina/clients`). Добавлены регрессионные тесты в
-  `tests/security.test.mjs` и CI workflow `.github/workflows/ci.yml`.
-  `npm run test:unit` (43/43) и `vite build` (7.25s) зелёные.
+- [готово] **Починить вход в админку, маршруты админки и добавить GitHub Actions CI** (19.12.2026, `1c58333`, ветка `fix/admin-login-errors`, `faeb6c0`, `14850e5`, `1159ec4`). Добавлены валидация JSON-тела и типов полей на `/api/auth/login`, защита от сбоя `writeAuditLog`, логирование 500-ошибок, поддержка `scrypt:v1:...` для Docker Compose v2, исправления маршрутов `/api/auth/session` и `/api/istina/clients/create` и CSRF-куки `istina_admin_csrf`, регрессионные тесты и CI workflow. `npm run test:unit` (43/43) и `vite build` (7.25s) зелёные. Грабли записаны в `docs/PITFALLS.md`; проверка на реальном сервере `isadmin.makark.ru` ждёт Макара (поправить `.env`).
 
 - [готово] **Перенос доменов на `istina.makark.ru` и `isadmin.makark.ru` + стирание шторки уведомлений за обратной волной**
   (17.12.2026, `07945d6`, `4f8996e`). Шторка уведомлений при «прочитать всё»

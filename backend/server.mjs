@@ -141,6 +141,11 @@ export function createApp({
       ? createPostgresStore({ keyRing: ring, connectionString: env.DATABASE_URL })
       : createMemoryStore({ keyRing: ring }));
   const auth = adminAuth || createAdminAuth({ keyRing: ring, env });
+  try {
+    auth.loadConfiguredUsers();
+  } catch (err) {
+    console.error('[admin-auth] Конфигурация админов неверна, вход вернёт 500:', err.message);
+  }
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
@@ -818,7 +823,7 @@ export function createApp({
             storedCounter: stored.counter,
           });
         } catch (err) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: user.email,
             ip,
             userAgent: req.headers['user-agent'],
@@ -833,7 +838,7 @@ export function createApp({
 
         await dataStore.updatePasskeyCounter(stored.id, verification.newCounter);
         const session = auth.createSession({ email: user.email, role: user.role });
-        await dataStore.writeAuditLog({
+        await safeWriteAuditLog({
           actorEmail: user.email,
           sessionId: session.sessionId,
           ip,
@@ -868,7 +873,7 @@ export function createApp({
           const rp = resolveRelyingParty(req.headers, env);
           const existing = await dataStore.listPasskeys(session.email);
           const { challenge, cookie } = challenges.issue({ purpose: 'register', email: session.email });
-          const userId = computeBlindIndex(keyRing, session.email, { context: 'admin_passkeys:user_id' }).slice(0, 32);
+          const userId = computeBlindIndex(ring, session.email, { context: 'admin_passkeys:user_id' }).slice(0, 32);
           return sendJson(
             res,
             200,
@@ -1343,7 +1348,7 @@ export function createApp({
     } catch (err) {
       const status = Number(err?.statusCode) || 500;
       if (status >= 500) {
-        console.error('[istina-spa] unhandled error:', method, path, requestId, err);
+        console.error(`[${requestId}] ${method} ${path} -> ${status}:`, err?.stack || err);
       }
       const message = status >= 500 ? 'Internal server error.' : String(err?.message || 'Request failed.');
       return sendJson(res, status, { error: message });

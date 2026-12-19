@@ -594,7 +594,11 @@ export class IstinaAdmin extends LitElement {
       this.authenticated = true;
       await this._loadAll();
     } catch (err) {
-      this.errorText = err.message || 'Не удалось войти по passkey';
+      if (err?.name === 'NotAllowedError') {
+        this.errorText = 'вход по passkey отменён или ключ для этого домена не найден';
+      } else {
+        this.errorText = err.message || 'Не удалось войти по passkey';
+      }
     } finally {
       this.passkeyBusy = false;
     }
@@ -649,7 +653,11 @@ export class IstinaAdmin extends LitElement {
       await this._loadAll();
       this._notify('passkey добавлен');
     } catch (err) {
-      this._notify(err.message || 'Не удалось добавить passkey');
+      if (err?.name === 'NotAllowedError') {
+        this._notify('добавление passkey отменено или запрещено для этого домена');
+      } else {
+        this._notify(err.message || 'Не удалось добавить passkey');
+      }
     } finally {
       this.passkeyBusy = false;
     }
