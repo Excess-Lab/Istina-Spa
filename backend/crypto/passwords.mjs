@@ -37,10 +37,17 @@ export function hashPassword(password) {
   ].join('$');
 }
 
+function parseScryptParts(value) {
+  if (typeof value !== 'string') return null;
+  const sep = value.startsWith(`${SCHEME}$`) ? '$' : value.startsWith(`${SCHEME}:`) ? ':' : null;
+  if (!sep) return null;
+  const parts = value.split(sep);
+  return parts.length === 7 ? parts : null;
+}
+
 export function isScryptHash(value) {
-  if (typeof value !== 'string') return false;
-  const parts = value.split('$');
-  if (parts.length !== 7) return false;
+  const parts = parseScryptParts(value);
+  if (!parts) return false;
   const [scheme, version, n, r, p, saltEncoded, hashEncoded] = parts;
   if (
     scheme !== SCHEME ||
@@ -66,7 +73,7 @@ export function isScryptHash(value) {
 
 export function verifyPassword(password, encoded) {
   if (!isScryptHash(encoded)) return false;
-  const [, , , , , saltEncoded, hashEncoded] = encoded.split('$');
+  const [, , , , , saltEncoded, hashEncoded] = parseScryptParts(encoded);
   try {
     const salt = Buffer.from(saltEncoded, 'base64url');
     const expected = Buffer.from(hashEncoded, 'base64url');
