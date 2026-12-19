@@ -12,9 +12,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createKeyRingFromEnv } from './crypto/index.mjs';
+import { computeBlindIndex, createKeyRingFromEnv } from './crypto/index.mjs';
 import { createAdminAuth } from './auth/admin-auth.mjs';
 import { createPasskeyChallengeStore, resolveRelyingParty } from './auth/passkeys.mjs';
+import {
+  SUPPORTED_PUBKEY_PARAMS,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from './auth/webauthn.mjs';
 import { createRateLimiter } from './auth/rate-limit.mjs';
 import { createYandexOAuth } from './auth/yandex-oauth.mjs';
 import { createMemoryStore } from './store/memory-store.mjs';
@@ -758,7 +763,7 @@ export function createApp({
         return sendJson(res, 200, { ok: true }, { 'set-cookie': auth.clearSessionCookies() });
       }
 
-      // --- Passkey Options & Management ---
+      // --- Passkey Options, Registration, Login & Management ---
       if (method === 'POST' && path === '/api/auth/passkey/login-options') {
         const rate = oauthLimiter.consume(`passkey:${ip}`);
         if (!rate.allowed) {
@@ -766,7 +771,86 @@ export function createApp({
         }
         const rp = resolveRelyingParty(req.headers, env);
         const { challenge, cookie } = challenges.issue({ purpose: 'login' });
-        return sendJson(res, 200, { challenge, rpId: rp.rpID, rpName: rp.rpName }, { 'set-cookie': cookie });
+        return sendJson(
+          res,
+          200,
+          { challenge, rpId: rp.rpID, rpName: rp.rpName, userVerification: 'required' },
+          { 'set-cookie': cookie },
+        );
+      }
+
+      if (method === 'POST' && path === '/api/auth/passkey/login') {
+        const rate = oauthLimiter.consume(`passkey:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many passkey requests. Try again later.' });
+        }
+        const { entry, clearCookie } = challenges.consume(req.headers, 'login');
+        if (!entry) {
+          return sendJson(res, 400, { error: 'Passkey challenge is missing or expired.' }, { 'set-cookie': clearCookie });
+        }
+
+        const body = await readJsonBody(req);
+        const credential = body?.credential || body;
+        const credId = String(credential?.id || '').trim();
+        if (!credId) {
+          return sendJson(res, 400, { error: 'Passkey credential id is required.' }, { 'set-cookie': clearCookie });
+        }
+
+        const stored = await dataStore.findPasskeyByCredentialId(credId);
+        if (!stored) {
+          return sendJson(res, 401, { error: 'Passkey is not recognized.' }, { 'set-cookie': clearCookie });
+        }
+
+        const user = auth.findUser(stored.email);
+        if (!user) {
+          return sendJson(res, 401, { error: 'Admin account is disabled or missing.' }, { 'set-cookie': clearCookie });
+        }
+
+        const rp = resolveRelyingParty(req.headers, env);
+        let verification;
+        try {
+          verification = verifyAuthenticationResponse({
+            credential,
+            expectedChallenge: entry.challenge,
+            expectedOrigin: rp.origin,
+            expectedRpId: rp.rpID,
+            storedPublicKeyJwk: stored.publicKeyJwk,
+            storedCounter: stored.counter,
+          });
+        } catch (err) {
+          await safeWriteAuditLog({
+            actorEmail: user.email,
+            ip,
+            userAgent: req.headers['user-agent'],
+            requestId,
+            action: 'passkey_login',
+            entityType: 'admin_passkey',
+            entityId: String(stored.id),
+            status: 'denied',
+          });
+          return sendJson(res, 401, { error: err.message || 'Passkey verification failed.' }, { 'set-cookie': clearCookie });
+        }
+
+        await dataStore.updatePasskeyCounter(stored.id, verification.newCounter);
+        const session = auth.createSession({ email: user.email, role: user.role });
+        await safeWriteAuditLog({
+          actorEmail: user.email,
+          sessionId: session.sessionId,
+          ip,
+          userAgent: req.headers['user-agent'],
+          requestId,
+          action: 'passkey_login',
+          entityType: 'admin_passkey',
+          entityId: String(stored.id),
+          status: 'ok',
+        });
+
+        return sendJson(
+          res,
+          200,
+          { ok: true, user: { email: user.email, role: user.role }, csrfToken: session.csrfToken },
+          { 'set-cookie': [...session.cookies, clearCookie] },
+        );
       }
 
       if (path.startsWith('/api/auth/passkey/')) {
@@ -782,13 +866,85 @@ export function createApp({
             return sendJson(res, 403, { error: 'CSRF token is required.' });
           }
           const rp = resolveRelyingParty(req.headers, env);
+          const existing = await dataStore.listPasskeys(session.email);
           const { challenge, cookie } = challenges.issue({ purpose: 'register', email: session.email });
+          const userId = computeBlindIndex(keyRing, session.email, { context: 'admin_passkeys:user_id' }).slice(0, 32);
           return sendJson(
             res,
             200,
-            { challenge, rp, user: { name: session.email, displayName: session.email } },
+            {
+              challenge,
+              rp: { id: rp.rpID, name: rp.rpName },
+              user: {
+                id: Buffer.from(userId, 'utf8').toString('base64url'),
+                name: session.email,
+                displayName: session.email,
+              },
+              pubKeyCredParams: SUPPORTED_PUBKEY_PARAMS,
+              authenticatorSelection: {
+                residentKey: 'required',
+                requireResidentKey: true,
+                userVerification: 'required',
+              },
+              attestation: 'none',
+              excludeCredentials: existing.map((pk) => ({
+                type: 'public-key',
+                id: pk.credential_id,
+                transports: pk.transports || [],
+              })),
+            },
             { 'set-cookie': cookie },
           );
+        }
+        if (method === 'POST' && path === '/api/auth/passkey/register') {
+          if (!auth.verifyCsrfFromHeaders(req.headers)) {
+            return sendJson(res, 403, { error: 'CSRF token is required.' });
+          }
+          const { entry, clearCookie } = challenges.consume(req.headers, 'register');
+          if (!entry || entry.email !== session.email) {
+            return sendJson(res, 400, { error: 'Passkey registration challenge is missing or expired.' }, { 'set-cookie': clearCookie });
+          }
+
+          const body = await readJsonBody(req);
+          const credential = body?.credential || body;
+          const label = String(body?.label || '').trim().slice(0, 80);
+          const rp = resolveRelyingParty(req.headers, env);
+
+          let verified;
+          try {
+            verified = verifyRegistrationResponse({
+              credential,
+              expectedChallenge: entry.challenge,
+              expectedOrigin: rp.origin,
+              expectedRpId: rp.rpID,
+            });
+          } catch (err) {
+            return sendJson(res, 400, { error: err.message || 'Passkey registration verification failed.' }, { 'set-cookie': clearCookie });
+          }
+
+          const saved = await dataStore.createPasskey({
+            email: session.email,
+            role: session.role,
+            credentialId: verified.credentialId,
+            publicKeyJwk: verified.publicKeyJwk,
+            counter: verified.counter,
+            transports: verified.transports,
+            label,
+          });
+
+          await dataStore.writeAuditLog({
+            actorEmail: session.email,
+            sessionId: session.sessionId,
+            ip,
+            userAgent: req.headers['user-agent'],
+            requestId,
+            action: 'passkey_register',
+            entityType: 'admin_passkey',
+            entityId: String(saved.id),
+            status: 'ok',
+          });
+
+          return sendJson(res, 201, { ok: true, passkey: saved }, { 'set-cookie': clearCookie });
         }
         const delMatch = /^\/api\/auth\/passkey\/(\d+)$/.exec(path);
         if (method === 'DELETE' && delMatch) {
@@ -796,6 +952,19 @@ export function createApp({
             return sendJson(res, 403, { error: 'CSRF token is required.' });
           }
           const deleted = await dataStore.deletePasskey(Number(delMatch[1]), session.email);
+          if (deleted) {
+            await dataStore.writeAuditLog({
+              actorEmail: session.email,
+              sessionId: session.sessionId,
+              ip,
+              userAgent: req.headers['user-agent'],
+              requestId,
+              action: 'passkey_delete',
+              entityType: 'admin_passkey',
+              entityId: delMatch[1],
+              status: 'ok',
+            });
+          }
           return sendJson(res, deleted ? 200 : 404, { deleted });
         }
       }

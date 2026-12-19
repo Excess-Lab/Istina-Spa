@@ -14,6 +14,7 @@ import {
   encryptJson,
   formatPhone,
   hashAuditValue,
+  isEncryptedEnvelope,
   normalizeEmail,
   normalizePhone,
 } from '../crypto/index.mjs';
@@ -531,16 +532,133 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     };
   }
 
+  async function ensureAdminUserId(email, role = 'admin') {
+    const norm = normalizeEmail(email);
+    const candidates = computeBlindIndexCandidates(keyRing, norm, { context: 'admin_users:email' });
+    const existing = await db.query('SELECT id FROM admin_users WHERE email_bidx = ANY($1) LIMIT 1', [candidates]);
+    if (existing.rows.length) {
+      return Number(existing.rows[0].id);
+    }
+    const emailBidx = computeBlindIndex(keyRing, norm, { context: 'admin_users:email' });
+    const emailEnc = encryptField(keyRing, norm, {
+      aad: `admin_users:email:${emailBidx}`,
+      cipherSuite: 'kuznyechik',
+    });
+    const safeRole = ['admin', 'operator', 'viewer'].includes(role) ? role : 'admin';
+    const inserted = await db.query(
+      `INSERT INTO admin_users (email_bidx, email_enc, password_hash, role, is_active)
+       VALUES ($1, $2, 'passkey-managed', $3, TRUE)
+       ON CONFLICT (email_bidx) DO UPDATE SET updated_at = NOW()
+       RETURNING id`,
+      [emailBidx, emailEnc, safeRole],
+    );
+    return Number(inserted.rows[0].id);
+  }
+
+  async function createPasskey({
+    email,
+    role = 'admin',
+    credentialId,
+    publicKeyJwk,
+    counter = 0,
+    transports = [],
+    label = '',
+  }) {
+    const adminUserId = await ensureAdminUserId(email, role);
+    const credId = String(credentialId);
+    const publicKeyEnc = encryptField(keyRing, JSON.stringify(publicKeyJwk), {
+      aad: `admin_passkeys:public_key:${credId}`,
+      cipherSuite: 'kuznyechik',
+    });
+    const cleanLabel = String(label || '').trim().slice(0, 80);
+    const labelEnc = cleanLabel
+      ? encryptField(keyRing, cleanLabel, {
+          aad: `admin_passkeys:label:${credId}`,
+          cipherSuite: 'kuznyechik',
+        })
+      : '';
+    const res = await db.query(
+      `INSERT INTO admin_passkeys (admin_user_id, credential_id, public_key, counter, transports, label)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, credential_id, counter, transports, created_at, last_used_at`,
+      [adminUserId, credId, publicKeyEnc, Number(counter || 0), Array.isArray(transports) ? transports : [], labelEnc],
+    );
+    const row = res.rows[0];
+    return {
+      id: Number(row.id),
+      credential_id: row.credential_id,
+      counter: Number(row.counter || 0),
+      transports: row.transports || [],
+      label: cleanLabel,
+      created_at: row.created_at,
+      last_used_at: row.last_used_at,
+    };
+  }
+
+  async function findPasskeyByCredentialId(credentialId) {
+    const credId = String(credentialId || '');
+    const res = await db.query(
+      `SELECT p.id, p.credential_id, p.public_key, p.counter, p.transports, p.label, p.created_at, p.last_used_at,
+              u.email_bidx, u.email_enc
+       FROM admin_passkeys p
+       JOIN admin_users u ON u.id = p.admin_user_id
+       WHERE p.credential_id = $1 AND u.is_active = TRUE
+       LIMIT 1`,
+      [credId],
+    );
+    if (!res.rows.length) return null;
+    const row = res.rows[0];
+    const email = isEncryptedEnvelope(row.email_enc)
+      ? decryptField(keyRing, row.email_enc, { aad: `admin_users:email:${row.email_bidx}` })
+      : row.email_enc;
+    const publicKeyJson = isEncryptedEnvelope(row.public_key)
+      ? decryptField(keyRing, row.public_key, { aad: `admin_passkeys:public_key:${credId}` })
+      : row.public_key;
+    const label = row.label && isEncryptedEnvelope(row.label)
+      ? decryptField(keyRing, row.label, { aad: `admin_passkeys:label:${credId}` })
+      : String(row.label || '');
+    return {
+      id: Number(row.id),
+      email: normalizeEmail(email),
+      credentialId: row.credential_id,
+      publicKeyJwk: JSON.parse(publicKeyJson),
+      counter: Number(row.counter || 0),
+      transports: row.transports || [],
+      label,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+    };
+  }
+
+  async function updatePasskeyCounter(id, counter) {
+    const res = await db.query(
+      `UPDATE admin_passkeys SET counter = $2, last_used_at = NOW() WHERE id = $1`,
+      [Number(id), Number(counter || 0)],
+    );
+    return res.rowCount > 0;
+  }
+
   async function listPasskeys(email) {
     const candidates = computeBlindIndexCandidates(keyRing, normalizeEmail(email), { context: 'admin_users:email' });
     const res = await db.query(
-      `SELECT p.id, p.credential_id, p.counter, p.transports, p.label, p.created_at
+      `SELECT p.id, p.credential_id, p.counter, p.transports, p.label, p.created_at, p.last_used_at
        FROM admin_passkeys p
        JOIN admin_users u ON u.id = p.admin_user_id
-       WHERE u.email_bidx = ANY($1)`,
+       WHERE u.email_bidx = ANY($1)
+       ORDER BY p.created_at DESC`,
       [candidates],
     );
-    return res.rows;
+    return res.rows.map((row) => ({
+      id: Number(row.id),
+      credential_id: row.credential_id,
+      counter: Number(row.counter || 0),
+      transports: row.transports || [],
+      label: row.label && isEncryptedEnvelope(row.label)
+        ? decryptField(keyRing, row.label, { aad: `admin_passkeys:label:${row.credential_id}` })
+        : String(row.label || ''),
+      created_at: row.created_at,
+      last_used_at: row.last_used_at,
+    }));
   }
 
   async function deletePasskey(id, email) {
@@ -582,6 +700,9 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     writeAuditLog,
     listAuditLogs,
     getStats,
+    createPasskey,
+    findPasskeyByCredentialId,
+    updatePasskeyCounter,
     listPasskeys,
     deletePasskey,
   });
