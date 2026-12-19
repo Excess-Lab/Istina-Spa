@@ -25,6 +25,13 @@
   --adm-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html.admin-document {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 .admin-shell.is-night,
 .admin-login-wrap.is-night {
   --adm-bg: #261b18;
@@ -43,7 +50,9 @@
 
 .admin-body {
   display: block;
+  height: auto;
   min-height: 100svh;
+  overflow: visible;
   background: var(--adm-bg);
   color: var(--adm-ink);
   font-family: var(--font-display);
@@ -797,10 +806,6 @@
    ========================================================================== */
 
 @media (max-width: 640px) {
-  .admin-body {
-    overflow-x: hidden;
-  }
-
   .admin-sidebar {
     position: sticky;
     top: 0;
