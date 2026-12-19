@@ -64,14 +64,32 @@ export function createPasskeyChallengeStore({ ttlMs = 5 * 60 * 1000, isProductio
 }
 
 export function resolveRelyingParty(headers, env = process.env) {
-  const rawHost = String(headers?.['x-forwarded-host'] || headers?.host || 'localhost');
+  const rawHost = String(headers?.['x-forwarded-host'] || headers?.host || 'localhost').split(',')[0].trim();
   const hostname = rawHost.replace(/:\d+$/, '');
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
-  const proto = String(headers?.['x-forwarded-proto'] || (isProd ? 'https' : 'http'));
+  const proto = String(headers?.['x-forwarded-proto'] || (isProd ? 'https' : 'http')).split(',')[0].trim();
+
+  const configuredRpIds = String(env.ISTINA_ADMIN_RP_ID || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const configuredOrigins = String(env.ISTINA_ADMIN_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const rpID = configuredRpIds.length === 0
+    ? hostname
+    : (configuredRpIds.includes(hostname) ? hostname : configuredRpIds[0]);
+
+  const requestOrigin = `${proto}://${rawHost}`;
+  const origin = configuredOrigins.length === 0
+    ? requestOrigin
+    : (configuredOrigins.includes(requestOrigin) ? requestOrigin : configuredOrigins[0]);
 
   return {
     rpName: 'ISTINA админка',
-    rpID: String(env.ISTINA_ADMIN_RP_ID || hostname),
-    origin: String(env.ISTINA_ADMIN_ORIGIN || `${proto}://${rawHost}`),
+    rpID,
+    origin,
   };
 }

@@ -96,6 +96,23 @@
   честное пустое состояние в колоде «Намекнуть» и регрессионные тесты
   (`npm run test:unit` 38/38 и `vite build` зелёные).
 
+- [готово] **Реализовать Passkeys (WebAuthn) для админки с шифрованием по ГОСТ «Кузнечик»**
+  (17.12.2026, `c3ec2e7`). Добавлена серверная верификация WebAuthn в
+  `backend/auth/webauthn.mjs` (CBOR, COSE ES256/EdDSA/RS256, обязательные
+  флаги UP/UV и защита от отката `signCount`), шифрование `public_key` и `label`
+  по ГОСТ Р 34.12-2015 «Кузнечик» + AAD в `backend/store/postgres-store.mjs` и
+  `backend/store/memory-store.mjs`, мультидоменный `resolveRelyingParty` в
+  `backend/auth/passkeys.mjs`, маршруты `/api/auth/passkey/register` и
+  `/api/auth/passkey/login` в `backend/server.mjs`, кнопки входа и добавления
+  ключа в `src/admin-panel.js` и тесты `tests/passkeys.test.mjs`.
+
+- [готово] **Подключить домен админки `isadmin.makark.ru` в Nginx**
+  (17.12.2026, `fee4cc4`). Добавлен `isadmin.makark.ru` в `server_name`
+  админского блока `nginx/default.conf`, чтобы запросы на него отдавали
+  `admin.html`, а не уходили в `default_server` с `index.html`. На сервере
+  остаётся прописать домен в хостовом Nginx/certbot (и при необходимости
+  Passkeys обновить `ISTINA_ADMIN_RP_ID` / `ISTINA_ADMIN_ORIGIN` в `.env`).
+
 - [готово] **Редактор СПА-программ с описаниями в админке и выделенный пакет security-тестов (`tests/security.test.mjs`)**
   (17.12.2026, `e29ddf9`). Добавлено поле `description` и `PUT /api/istina/services/:id`
   в БД/API/админке, убрана шаблонная заглушка описания программ в клиенте, закрыты
