@@ -823,7 +823,7 @@ export function createApp({
             storedCounter: stored.counter,
           });
         } catch (err) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: user.email,
             ip,
             userAgent: req.headers['user-agent'],
@@ -838,7 +838,7 @@ export function createApp({
 
         await dataStore.updatePasskeyCounter(stored.id, verification.newCounter);
         const session = auth.createSession({ email: user.email, role: user.role });
-        await dataStore.writeAuditLog({
+        await safeWriteAuditLog({
           actorEmail: user.email,
           sessionId: session.sessionId,
           ip,
@@ -873,7 +873,7 @@ export function createApp({
           const rp = resolveRelyingParty(req.headers, env);
           const existing = await dataStore.listPasskeys(session.email);
           const { challenge, cookie } = challenges.issue({ purpose: 'register', email: session.email });
-          const userId = computeBlindIndex(keyRing, session.email, { context: 'admin_passkeys:user_id' }).slice(0, 32);
+          const userId = computeBlindIndex(ring, session.email, { context: 'admin_passkeys:user_id' }).slice(0, 32);
           return sendJson(
             res,
             200,

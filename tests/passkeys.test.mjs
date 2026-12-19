@@ -11,7 +11,7 @@ import {
 } from '../backend/auth/webauthn.mjs';
 import { createKeyRing, generateMasterKey } from '../backend/crypto/index.mjs';
 import { createMemoryStore } from '../backend/store/memory-store.mjs';
-import { createIstinaServer } from '../backend/server.mjs';
+import { createApp } from '../backend/server.mjs';
 
 function encodeCborUint(major, n) {
   if (n < 24) return Buffer.from([(major << 5) | n]);
@@ -212,7 +212,7 @@ test('WebAuthn верификация проверяет UV, подпись и �
 });
 
 test('MemoryStore шифрует public_key и label passkey по ГОСТ Кузнечик (enc:v2gost)', async () => {
-  const keyRing = createKeyRing({ currentKey: generateMasterKey('v1') });
+  const keyRing = createKeyRing({ masterKey: generateMasterKey('v1') });
   const store = createMemoryStore({ keyRing });
   const created = await store.createPasskey({
     email: 'admin@istinaspa.ru',
@@ -244,7 +244,8 @@ test('E2E HTTP API: регистрация и вход по passkey через c
     ISTINA_ADMIN_RP_ID: 'isadmin.makark.ru',
     ISTINA_ADMIN_ORIGIN: 'http://isadmin.makark.ru',
   };
-  const { server } = createIstinaServer({ env });
+  const app = createApp({ env });
+  const server = app.createHttpServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
 
@@ -263,12 +264,18 @@ test('E2E HTTP API: регистрация и вход по passkey через c
   });
   assert.equal(loginRes.status, 200);
   const loginData = await loginRes.json();
-  const sessionCookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const loginCookies = loginRes.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .filter(Boolean);
+  const sessionCookie = loginCookies.join('; ');
+  const csrfCookie = loginCookies.find((cookie) => cookie.startsWith('istina_admin_csrf='));
+  const csrfToken = csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '';
 
   // 2. Получение опций регистрации passkey
   const regOptRes = await fetch(`${baseUrl}/api/auth/passkey/register-options`, {
     method: 'POST',
-    headers: { ...headersBase, cookie: sessionCookie, 'x-istina-csrf': loginData.csrfToken },
+    headers: { ...headersBase, cookie: sessionCookie, 'x-istina-csrf': csrfToken },
     body: '{}',
   });
   assert.equal(regOptRes.status, 200);
@@ -287,7 +294,7 @@ test('E2E HTTP API: регистрация и вход по passkey через c
     headers: {
       ...headersBase,
       cookie: `${sessionCookie}; ${regChallengeCookie}`,
-      'x-istina-csrf': loginData.csrfToken,
+      'x-istina-csrf': csrfToken,
     },
     body: JSON.stringify({ label: 'iphone макара', credential: reg.credential }),
   });
