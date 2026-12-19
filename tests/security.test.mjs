@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import http from 'node:http';
+import { createMemoryStore } from '../backend/store/memory-store.mjs';
 import {
+  createKeyRingFromEnv,
   generateMasterKey,
   generateTotpCode,
   generateTotpSecret,
@@ -226,4 +230,57 @@ test('Security: path traversal на /api/uploads/*, защита от javascript
   } finally {
     await srv.close();
   }
+});
+
+test('admin login rejects malformed payloads cleanly without 500 and survives audit write failure', async () => {
+  const { env, password, totpSecret } = makeEnv();
+  const keyRing = createKeyRingFromEnv(env);
+  const baseStore = createMemoryStore({ keyRing });
+  const failingAuditStore = {
+    ...baseStore,
+    async writeAuditLog() {
+      throw new Error('Simulated audit DB failure');
+    },
+  };
+  const srv = await startServer({ env, store: failingAuditStore });
+
+  try {
+    const nullBodyRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'null',
+    });
+    assert.equal(nullBodyRes.status, 400);
+
+    const badTypesRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: { bad: true }, password: ['x'], totpCode: 123 }),
+    });
+    assert.equal(badTypesRes.status, 401);
+
+    const okRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@istinaspa.ru',
+        password,
+        totpCode: generateTotpCode(totpSecret),
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const data = await okRes.json();
+    assert.equal(data.authenticated, true);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('admin frontend uses valid auth session, CSRF cookie name and client create route', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'admin-panel.js'), 'utf8');
+  assert.equal(src.includes("'/api/auth/me'"), false);
+  assert.equal(src.includes("'/api/auth/session'"), true);
+  assert.equal(src.includes("readCookie('istina_admin_csrf')"), true);
+  assert.equal(src.includes("'/api/istina/clients'"), false);
+  assert.equal(src.includes("'/api/istina/clients/create'"), true);
 });
