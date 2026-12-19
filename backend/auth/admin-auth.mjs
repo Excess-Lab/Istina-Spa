@@ -137,22 +137,33 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
   }
 
   function authenticate({ email, password, totpCode, nowMs = Date.now() }) {
-    const user = findUser(email);
+    const safeEmail = typeof email === 'string' ? email : '';
+    const safePassword = typeof password === 'string' ? password : '';
+    const safeTotpCode = totpCode !== undefined && totpCode !== null ? String(totpCode) : '';
+
+    let user = null;
+    try {
+      user = findUser(safeEmail);
+    } catch (err) {
+      console.error('[istina-spa] admin auth configuration error:', err?.message || err);
+      throw err;
+    }
+
     if (!user) {
-      consumeDummyPasswordVerification(password);
+      consumeDummyPasswordVerification(safePassword);
       return { ok: false, reason: 'invalid_credentials' };
     }
 
-    if (!verifyPassword(password, user.passwordHash)) {
+    if (!verifyPassword(safePassword, user.passwordHash)) {
       return { ok: false, reason: 'invalid_credentials' };
     }
 
     const requiresMfa = Boolean(user.totpSecret) || mfaRequiredGlobally();
     if (requiresMfa) {
-      if (!totpCode) {
+      if (!safeTotpCode) {
         return { ok: false, reason: 'mfa_required' };
       }
-      if (!totpVerifier.verify(user.totpSecret, totpCode, nowMs)) {
+      if (!totpVerifier.verify(user.totpSecret, safeTotpCode, nowMs)) {
         return { ok: false, reason: 'invalid_totp' };
       }
     }

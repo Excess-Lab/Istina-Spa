@@ -20,7 +20,7 @@
 Формат строки: статус, **что**, где лежит (ветка, файл, узел Figma), состояние,
 следующий шаг. Закрытое переносится в `[готово]` с хэшем коммита, а не стирается.
 
-Обновлено: 17.12.2026.
+Обновлено: 19.12.2026.
 
 ## Задачи
 
@@ -96,15 +96,30 @@
   честное пустое состояние в колоде «Намекнуть» и регрессионные тесты
   (`npm run test:unit` 38/38 и `vite build` зелёные).
 
+- [готово] **Реализовать Passkeys (WebAuthn) для админки с шифрованием по ГОСТ «Кузнечик»**
+  (17.12.2026, `c3ec2e7`). Добавлена серверная верификация WebAuthn в
+  `backend/auth/webauthn.mjs` (CBOR, COSE ES256/EdDSA/RS256, обязательные
+  флаги UP/UV и защита от отката `signCount`), шифрование `public_key` и `label`
+  по ГОСТ Р 34.12-2015 «Кузнечик» + AAD в `backend/store/postgres-store.mjs` и
+  `backend/store/memory-store.mjs`, мультидоменный `resolveRelyingParty` в
+  `backend/auth/passkeys.mjs`, маршруты `/api/auth/passkey/register` и
+  `/api/auth/passkey/login` в `backend/server.mjs`, кнопки входа и добавления
+  ключа в `src/admin-panel.js` и тесты `tests/passkeys.test.mjs`.
+
+- [готово] **Подключить домен админки `isadmin.makark.ru` в Nginx**
+  (17.12.2026, `fee4cc4`). Добавлен `isadmin.makark.ru` в `server_name`
+  админского блока `nginx/default.conf`, чтобы запросы на него отдавали
+  `admin.html`, а не уходили в `default_server` с `index.html`. На сервере
+  остаётся прописать домен в хостовом Nginx/certbot (и при необходимости
+  Passkeys обновить `ISTINA_ADMIN_RP_ID` / `ISTINA_ADMIN_ORIGIN` в `.env`).
+
 - [готово] **Редактор СПА-программ с описаниями в админке и выделенный пакет security-тестов (`tests/security.test.mjs`)**
   (17.12.2026, `e29ddf9`). Добавлено поле `description` и `PUT /api/istina/services/:id`
   в БД/API/админке, убрана шаблонная заглушка описания программ в клиенте, закрыты
   IDOR в `/api/client/push/subscribe` и валидация `videoUrl` мастера от `javascript:`/`data:`,
   добавлен `tests/security.test.mjs` (`npm run test:unit` 41/41 и `vite build` зелёные).
 
-- [готово] **Починить вход в админку: 500 на `/api/auth/login` (кавычки `ISTINA_ADMIN_USERS` для docker compose), логирование 5xx, CSRF-кука и `/api/auth/session` во фронте админки**
-  (19.12.2026, `1c58333`). Грабли записаны в `docs/PITFALLS.md`. Проверка на
-  реальном сервере `isadmin.makark.ru` ждёт Макара (`[ждёт Макара]`: поправить `.env`).
+- [готово] **Починить вход в админку, маршруты админки и добавить GitHub Actions CI** (19.12.2026, `1c58333`, ветка `fix/admin-login-errors`, `faeb6c0`, `14850e5`, `1159ec4`). Добавлены валидация JSON-тела и типов полей на `/api/auth/login`, защита от сбоя `writeAuditLog`, логирование 500-ошибок, поддержка `scrypt:v1:...` для Docker Compose v2, исправления маршрутов `/api/auth/session` и `/api/istina/clients/create` и CSRF-куки `istina_admin_csrf`, регрессионные тесты и CI workflow. `npm run test:unit` (43/43) и `vite build` (7.25s) зелёные. Грабли записаны в `docs/PITFALLS.md`; проверка на реальном сервере `isadmin.makark.ru` ждёт Макара (поправить `.env`).
 
 - [готово] **Перенос доменов на `istina.makark.ru` и `isadmin.makark.ru` + стирание шторки уведомлений за обратной волной**
   (17.12.2026, `07945d6`, `4f8996e`). Шторка уведомлений при «прочитать всё»

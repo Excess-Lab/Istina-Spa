@@ -43,7 +43,7 @@ export function buildProductionEnvContent({
   const postgresPassword = randomBytes(24).toString('hex');
   const masterKey = generateMasterKey('v1');
   const totpSecret = generateTotpSecret();
-  const passwordHash = hashPassword(cleanPassword);
+  const passwordHash = hashPassword(cleanPassword).replaceAll('$', ':');
   const vapid = generateVAPIDKeys();
 
   const adminUsersJson = JSON.stringify([

@@ -15,6 +15,7 @@ import {
   encryptJson,
   formatPhone,
   hashAuditValue,
+  isEncryptedEnvelope,
   normalizeEmail,
   normalizePhone,
 } from '../crypto/index.mjs';
@@ -460,9 +461,101 @@ export function createMemoryStore({ keyRing }) {
     };
   }
 
+  async function createPasskey({
+    email,
+    credentialId,
+    publicKeyJwk,
+    counter = 0,
+    transports = [],
+    label = '',
+  }) {
+    const norm = normalizeEmail(email);
+    const id = genId();
+    const credId = String(credentialId);
+    const publicKeyEnc = encryptField(keyRing, JSON.stringify(publicKeyJwk), {
+      aad: `admin_passkeys:public_key:${credId}`,
+      cipherSuite: 'kuznyechik',
+    });
+    const cleanLabel = String(label || '').trim().slice(0, 80);
+    const labelEnc = cleanLabel
+      ? encryptField(keyRing, cleanLabel, {
+          aad: `admin_passkeys:label:${credId}`,
+          cipherSuite: 'kuznyechik',
+        })
+      : '';
+    const now = new Date().toISOString();
+    const row = {
+      id,
+      email: norm,
+      credential_id: credId,
+      public_key: publicKeyEnc,
+      counter: Number(counter || 0),
+      transports: Array.isArray(transports) ? transports : [],
+      label: labelEnc,
+      created_at: now,
+      last_used_at: null,
+    };
+    rawPasskeys.set(id, row);
+    return {
+      id,
+      credential_id: credId,
+      counter: row.counter,
+      transports: row.transports,
+      label: cleanLabel,
+      created_at: now,
+      last_used_at: null,
+    };
+  }
+
+  async function findPasskeyByCredentialId(credentialId) {
+    const credId = String(credentialId || '');
+    for (const row of rawPasskeys.values()) {
+      if (row.credential_id === credId) {
+        const publicKeyJson = isEncryptedEnvelope(row.public_key)
+          ? decryptField(keyRing, row.public_key, { aad: `admin_passkeys:public_key:${credId}` })
+          : row.public_key;
+        const label = row.label && isEncryptedEnvelope(row.label)
+          ? decryptField(keyRing, row.label, { aad: `admin_passkeys:label:${credId}` })
+          : String(row.label || '');
+        return {
+          id: row.id,
+          email: row.email,
+          credentialId: row.credential_id,
+          publicKeyJwk: JSON.parse(publicKeyJson),
+          counter: Number(row.counter || 0),
+          transports: row.transports || [],
+          label,
+          createdAt: row.created_at,
+          lastUsedAt: row.last_used_at,
+        };
+      }
+    }
+    return null;
+  }
+
+  async function updatePasskeyCounter(id, counter) {
+    const row = rawPasskeys.get(Number(id));
+    if (!row) return false;
+    row.counter = Number(counter || 0);
+    row.last_used_at = new Date().toISOString();
+    return true;
+  }
+
   async function listPasskeys(email) {
     const norm = normalizeEmail(email);
-    return [...rawPasskeys.values()].filter((p) => p.email === norm);
+    return [...rawPasskeys.values()]
+      .filter((p) => p.email === norm)
+      .map((p) => ({
+        id: p.id,
+        credential_id: p.credential_id,
+        counter: p.counter,
+        transports: p.transports,
+        label: p.label && isEncryptedEnvelope(p.label)
+          ? decryptField(keyRing, p.label, { aad: `admin_passkeys:label:${p.credential_id}` })
+          : String(p.label || ''),
+        created_at: p.created_at,
+        last_used_at: p.last_used_at || null,
+      }));
   }
 
   async function deletePasskey(id, email) {
@@ -501,6 +594,9 @@ export function createMemoryStore({ keyRing }) {
     writeAuditLog,
     listAuditLogs,
     getStats,
+    createPasskey,
+    findPasskeyByCredentialId,
+    updatePasskeyCounter,
     listPasskeys,
     deletePasskey,
   });

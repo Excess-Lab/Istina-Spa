@@ -37,19 +37,9 @@
   `optimizeDeps: { exclude: ['maplibre-gl'] }` в `vite.config.js` и импортировать
   `maplibre-gl/dist/maplibre-gl.css`.
 
+
 ## Istina-Spa
 
-- **`ISTINA_ADMIN_USERS` в `.env` без одинарных кавычек.** scrypt-хеш содержит
-  `$` (`scrypt$N$r$p$...`), а `docker compose` при чтении `env_file` подставляет
-  `$переменные` и портит хеш: `loadConfiguredUsers()` бросает исключение, вход
-  в админку отдаёт `500 Internal server error`. Значение всегда в одинарных
-  кавычках (`ISTINA_ADMIN_USERS='[{...}]'`, так пишет `npm run setup:env`).
-  Проверка: `docker compose exec backend printenv ISTINA_ADMIN_USERS` должен
-  показать целый хеш. Причина 500 видна в `docker compose logs backend`.
-- **Ошибка браузера «The operation either timed out or was not allowed»** это
-  `NotAllowedError` WebAuthn: пользователь отменил или не прошёл запрос
-  passkey/менеджера паролей. Сама админка `navigator.credentials` не вызывает,
-  к `500` на `/api/auth/login` это отношения не имеет.
-- **Имя CSRF-куки админки `istina_admin_csrf`**, сессионный маршрут
-  `/api/auth/session`. Фронт обязан читать именно их, иначе все мутации в
-  админке дают `403`, а после перезагрузки страницы выходит на логин.
+- **`ISTINA_ADMIN_USERS` и интерполяция Docker Compose.** Compose v2 раскрывает `$переменные` в значениях `.env`, из-за чего хеш `scrypt$...` может испортиться и вход в админку завершится с 500. `scripts/setup-env.mjs` генерирует формат `scrypt:v1:...`, который `backend/crypto/passwords.mjs` принимает наряду с `$`-форматом. Для старых хешей с `$` заключать значение в одинарные кавычки (`ISTINA_ADMIN_USERS='[{...}]'`). Проверка: `docker compose exec backend printenv ISTINA_ADMIN_USERS` должен показать целый хеш; причину 500 видно в `docker compose logs backend`.
+- **Ошибка браузера «The operation either timed out or was not allowed»** это `NotAllowedError` WebAuthn: пользователь отменил или не прошёл запрос passkey/менеджера паролей. Сама админка `navigator.credentials` не вызывает, к `500` на `/api/auth/login` это отношения не имеет.
+- **Имя CSRF-куки админки `istina_admin_csrf`**, сессионный маршрут `/api/auth/session`. Фронт обязан читать именно их, иначе все мутации в админке дают `403`, а после перезагрузки страницы выходит на логин.
