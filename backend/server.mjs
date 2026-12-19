@@ -205,6 +205,14 @@ export function createApp({
     const ip = getClientIp(req);
     const userAgent = String(req.headers['user-agent'] || '');
 
+    async function safeWriteAuditLog(entry) {
+      try {
+        await dataStore.writeAuditLog(entry);
+      } catch (err) {
+        console.error('[istina-spa] audit log failed:', requestId, err);
+      }
+    }
+
     try {
       if (method === 'GET' && path === '/api/health') {
         return sendJson(res, 200, { ok: true, service: 'istina-spa-backend', kid: ring.currentKid });
@@ -228,7 +236,15 @@ export function createApp({
           return sendJson(res, 400, { error: 'Invalid filename.' });
         }
         const filePath = join(SITE_UPLOADS_DIR, fileName);
-        try {
+        async function safeWriteAuditLog(entry) {
+      try {
+        await dataStore.writeAuditLog(entry);
+      } catch (err) {
+        console.error('[istina-spa] audit log failed:', requestId, err);
+      }
+    }
+
+    try {
           const buf = readFileSync(filePath);
           const mime = fileName.endsWith('.svg')
             ? 'image/svg+xml'
@@ -257,7 +273,15 @@ export function createApp({
           return sendJson(res, 400, { error: 'Invalid filename.' });
         }
         const fullPath = join(MASTER_UPLOADS_DIR, fileName);
-        try {
+        async function safeWriteAuditLog(entry) {
+      try {
+        await dataStore.writeAuditLog(entry);
+      } catch (err) {
+        console.error('[istina-spa] audit log failed:', requestId, err);
+      }
+    }
+
+    try {
           const st = statSync(fullPath);
           const ext = fileName.split('.').pop()?.toLowerCase();
           const mime =
@@ -659,7 +683,7 @@ export function createApp({
       if (method === 'POST' && path === '/api/auth/login') {
         const rate = limiter.consume(`login:${ip}`);
         if (!rate.allowed) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: 'rate_limited',
             ip,
             userAgent,
@@ -672,6 +696,9 @@ export function createApp({
         }
 
         const body = await readJsonBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return sendJson(res, 400, { error: 'JSON object body is required.' });
+        }
         const result = auth.authenticate({
           email: body.email,
           password: body.password,
@@ -679,8 +706,8 @@ export function createApp({
         });
 
         if (!result.ok) {
-          await dataStore.writeAuditLog({
-            actorEmail: String(body.email || 'unknown'),
+          await safeWriteAuditLog({
+            actorEmail: typeof body.email === 'string' && body.email.trim() ? body.email : 'unknown',
             ip,
             userAgent,
             requestId,
@@ -688,12 +715,11 @@ export function createApp({
             entityType: 'admin_session',
             status: result.reason,
           });
-          const status = result.reason === 'mfa_required' ? 401 : 401;
-          return sendJson(res, status, { error: result.reason });
+          return sendJson(res, 401, { error: result.reason });
         }
 
         const session = auth.createSession(result.user);
-        await dataStore.writeAuditLog({
+        await safeWriteAuditLog({
           actorEmail: result.user.email,
           sessionId: session.sessionId,
           ip,
@@ -1147,6 +1173,9 @@ export function createApp({
       return sendJson(res, 404, { error: 'Not found.' });
     } catch (err) {
       const status = Number(err?.statusCode) || 500;
+      if (status >= 500) {
+        console.error('[istina-spa] unhandled error:', method, path, requestId, err);
+      }
       const message = status >= 500 ? 'Internal server error.' : String(err?.message || 'Request failed.');
       return sendJson(res, status, { error: message });
     }
