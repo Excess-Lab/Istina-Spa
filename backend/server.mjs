@@ -155,7 +155,9 @@ export function createApp({
   const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
   if (pgPool) {
-    mvp.hydrateFromPostgres().catch(() => {});
+    mvp.hydrateFromPostgres().catch((err) => {
+      console.error('[istina-spa] mvp hydrate failed:', err?.message || err);
+    });
   }
   const SITE_UPLOADS_DIR = join(process.cwd(), 'uploads/site');
   const ICON_MIME_TO_EXT = Object.freeze({
@@ -186,7 +188,9 @@ export function createApp({
   }
   const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
   if (pgPool) {
-    pushService.hydrateFromPostgres().catch(() => {});
+    pushService.hydrateFromPostgres().catch((err) => {
+      console.error('[istina-spa] push hydrate failed:', err?.message || err);
+    });
   }
   const vkBackupService = createVkBackupService({
     keyRing: ring,
@@ -473,6 +477,26 @@ export function createApp({
           Array.isArray(body?.ids) ? body.ids : null,
         );
         return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (method === 'POST' && path === '/api/client/loyalty/code') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession?.clientId) {
+          return sendJson(res, 401, { error: 'Client login is required.' });
+        }
+        const body = await readJsonBody(req);
+        const issued = mvp.issueLoyaltyCode(
+          clientSession.clientId,
+          String(body?.serviceTitle || 'визит истины').trim().slice(0, 120),
+        );
+        return sendJson(res, 201, {
+          ok: true,
+          code: issued.code,
+          expiresAt: issued.expiresAt,
+        });
       }
 
       if (method === 'GET' && path === '/api/auth/yandex/url') {
@@ -1063,10 +1087,12 @@ export function createApp({
 
         const apptMatch = /^\/api\/istina\/appointments\/(\d+)$/.exec(path);
         if (method === 'PATCH' && apptMatch) {
+          const apptId = Number(apptMatch[1]);
           const body = await readJsonBody(req);
-          const appointment = await dataStore.updateAppointment(Number(apptMatch[1]), body);
+          const prevAppt = (await dataStore.listAppointments()).find((a) => a.id === apptId) || null;
+          const appointment = await dataStore.updateAppointment(apptId, body);
           if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
-          if (body.status === 'completed' && appointment.clientId) {
+          if (body.status === 'completed' && prevAppt?.status !== 'completed' && appointment.clientId) {
             mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
           }
           await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));

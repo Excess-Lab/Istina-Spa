@@ -31,6 +31,18 @@ export function getProfileInitial(name) {
   return clean[0].toLowerCase();
 }
 
+export function formatPointsRu(rawPoints) {
+  const n = Math.abs(Math.trunc(Number(rawPoints) || 0));
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  let word = 'баллов';
+  if (mod100 < 11 || mod100 > 14) {
+    if (mod10 === 1) word = 'балл';
+    else if (mod10 >= 2 && mod10 <= 4) word = 'балла';
+  }
+  return `${n} ${word}`;
+}
+
 export function getCarouselActionConfig(slideType, options = {}) {
   const { hasAppointment = false, certificateKind = 'deposit' } = options;
 

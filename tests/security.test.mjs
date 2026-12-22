@@ -84,6 +84,7 @@ test('Security: cross-origin (CSRF) блокируется на всех кли�
       ['/api/client/hints', { serviceTitle: 'массаж', recipientPhone: '+79991112233' }],
       ['/api/client/push/subscribe', { subscription: { endpoint: 'https://push.example/1', keys: { p256dh: 'a', auth: 'b' } } }],
       ['/api/client/push/unsubscribe', { endpoint: 'https://push.example/1' }],
+      ['/api/client/loyalty/code', { serviceTitle: 'массаж' }],
     ];
     for (const [path, payload] of endpoints) {
       const res = await fetch(`${srv.baseUrl}${path}`, {
@@ -227,6 +228,65 @@ test('Security: path traversal на /api/uploads/*, защита от javascript
       headers: adminHeaders,
     });
     assert.equal(delRes.status, 200);
+
+    // Сквозной цикл кода лояльности: клиент без сессии -> 401; с сессией -> 201 -> админ гасит код -> 200
+    const anonCodeRes = await fetch(`${srv.baseUrl}/api/client/loyalty/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({ serviceTitle: 'массаж' }),
+    });
+    assert.equal(anonCodeRes.status, 401);
+
+    const guest = await srv.app.store.createClient({ phone: '+79991119988', fullName: 'Мария' });
+    const oauth = createYandexOAuth({ keyRing: srv.app.keyRing, env });
+    const guestCookie = oauth.createClientSessionCookie(guest.id).split(';')[0];
+
+    const issueRes = await fetch(`${srv.baseUrl}/api/client/loyalty/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl, cookie: guestCookie },
+      body: JSON.stringify({ serviceTitle: 'глубокий релакс' }),
+    });
+    assert.equal(issueRes.status, 201);
+    const issued = await issueRes.json();
+    assert.match(String(issued.code), /^\d{3} \d{3}$/);
+
+    const redeemRes = await fetch(`${srv.baseUrl}/api/istina/loyalty/redeem`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ code: issued.code, pointsToSpend: 0 }),
+    });
+    assert.equal(redeemRes.status, 200);
+
+    // Повторный PATCH завершённой записи не накручивает лишний визит лояльности (#23)
+    const apptCreate = await fetch(`${srv.baseUrl}/api/istina/appointments/create`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        clientId: guest.id,
+        startAt: '2026-12-22T12:00:00.000Z',
+        endAt: '2026-12-22T13:00:00.000Z',
+      }),
+    });
+    assert.equal(apptCreate.status, 201);
+    const { appointment } = await apptCreate.json();
+
+    const complete1 = await fetch(`${srv.baseUrl}/api/istina/appointments/${appointment.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'completed', notes: 'первое завершение' }),
+    });
+    assert.equal(complete1.status, 200);
+
+    const complete2 = await fetch(`${srv.baseUrl}/api/istina/appointments/${appointment.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'completed', notes: 'исправили заметку' }),
+    });
+    assert.equal(complete2.status, 200);
+
+    const loyList = await (await fetch(`${srv.baseUrl}/api/istina/loyalty`, { headers: adminHeaders })).json();
+    const guestAcc = (loyList.accounts || []).find((a) => a.clientId === guest.id);
+    assert.equal(guestAcc?.visitsCount, 1);
   } finally {
     await srv.close();
   }

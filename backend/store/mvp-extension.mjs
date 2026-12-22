@@ -53,9 +53,9 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
 ]);
 
 export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
-  siteTitle: 'Истина — студия спа и массажа',
+  siteTitle: 'Истина, студия спа и массажа',
   siteDescription:
-    'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
+    'Истина, студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
   siteIconUrl: '',
   bookingUrl: 'https://dikidi.net/',
   address: 'ул. 40 лет Победы, 1, Волжский',
@@ -197,10 +197,10 @@ export function createMvpExtension({ keyRing, pool = null }) {
     };
     masters.set(masterId, record);
     pgExec(
-      `INSERT INTO masters (id, name, specialty, experience_years, bio, video_url, is_active)
+      `INSERT INTO masters (id, name, specialization, experience_years, bio, video_url, is_active)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (id) DO UPDATE
-       SET name = EXCLUDED.name, specialty = EXCLUDED.specialty, experience_years = EXCLUDED.experience_years,
+       SET name = EXCLUDED.name, specialization = EXCLUDED.specialization, experience_years = EXCLUDED.experience_years,
            bio = EXCLUDED.bio, video_url = EXCLUDED.video_url, is_active = EXCLUDED.is_active`,
       [record.id, record.name, record.experienceLabel, record.experienceYears, record.bio, record.videoUrl, record.isActive],
     );
@@ -568,7 +568,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
           id: Number(r.id),
           name: r.name,
           experienceYears: Number(r.experience_years || 0),
-          experienceLabel: r.specialty || `${Number(r.experience_years || 0)} лет опыта`,
+          experienceLabel: r.specialization || r.specialty || `${Number(r.experience_years || 0)} лет опыта`,
           bio: r.bio || '',
           videoUrl: r.video_url || '',
           isActive: r.is_active !== false,

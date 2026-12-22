@@ -43,7 +43,9 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
 
   function pgExec(sql, params = []) {
     if (!pool) return;
-    pool.query(sql, params).catch(() => {});
+    pool.query(sql, params).catch((err) => {
+      console.error('[push-service] PostgreSQL write failed:', err?.message || err);
+    });
   }
 
   async function hydrateFromPostgres() {
@@ -84,8 +86,8 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
           createdAt: new Date(r.created_at).toISOString(),
         });
       }
-    } catch {
-      // Таблицы могут ещё инициализироваться — работаем с кешем в памяти
+    } catch (err) {
+      console.error('[push-service] PostgreSQL hydrate failed:', err?.message || err);
     }
   }
 

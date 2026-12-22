@@ -962,7 +962,9 @@ export class IstinaApp extends LitElement {
   }
 
   _renderDevPreviewBar() {
-    if (!this._isLocalhost) return nothing;
+    const showDev =
+      this._isLocalhost && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dev') === '1';
+    if (!showDev) return nothing;
     const labels = {
       loading: '0',
       login: '1 вход',

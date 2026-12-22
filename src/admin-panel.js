@@ -852,8 +852,10 @@ export class IstinaAdmin extends LitElement {
       }
       const reg = await navigator.serviceWorker.register('/sw.js');
       const keyRes = await fetch('/api/public/push-key');
+      if (!keyRes.ok) throw new Error('не удалось получить VAPID ключ');
       const { publicKey } = await keyRes.json();
-      const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+      const pad = '='.repeat((4 - (publicKey.length % 4)) % 4);
+      const raw = atob((publicKey + pad).replace(/-/g, '+').replace(/_/g, '/'));
       const appServerKey = Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
       const sub =
         (await reg.pushManager.getSubscription()) ||
@@ -1626,6 +1628,7 @@ export class IstinaAdmin extends LitElement {
                               this.qbMasterId = e.target.value;
                             }}
                           >
+                            <option value="">мастер не выбран</option>
                             ${this.masters.map(
                               (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
                             )}

@@ -20,9 +20,17 @@
 Формат строки: статус, **что**, где лежит (ветка, файл, узел Figma), состояние,
 следующий шаг. Закрытое переносится в `[готово]` с хэшем коммита, а не стирается.
 
-Обновлено: 19.12.2026.
+Обновлено: 22.12.2026.
 
 ## Задачи
+
+- [готово] **Исправления по ревью: честный Web Push, серверный код лояльности и обработка ошибок клиента**
+  (22.12.2026, `e33d14a`). Тумблер Web Push в Профиле синхронизируется с реальной
+  подпиской (`Notification.permission` + `PushManager.getSubscription`) вместо
+  дефолтного `true`, в админке добавлен base64url padding для VAPID, добавлен
+  `POST /api/client/loyalty/code` (сквозное погашение в админке), убрано тихое
+  проглатывание ошибок в намёках/оценке/заметке массажисту и в `push-service.mjs`.
+  `npm run test:unit` (47/47) и `vite build` зелёные.
 
 - [готово] **Починить прокрутку админки** (19.12.2026, `b13431e`, ветка `fix/admin-scroll`). Корневой документ `/admin.html` теперь прокручивается поверх глобального `overflow: hidden` клиентского SPA. Проверено в браузере на 390×844 и 1280×1080; `npm run test:unit` (47/47) и `npm run build` зелёные.
 
@@ -128,6 +136,68 @@
   стирается радиальной маской строго за гребнем обратной волны (`aura-wave-fx.js`);
   домены обновлены в `nginx/default.conf`, `index.html`, `public/sitemap.xml`,
   `public/robots.txt`, `.env.example`, `scripts/setup-env.mjs`, `backend/` и `docs/`.
+
+- [готово] **Аудит: мастера в PostgreSQL (`specialty` -> `specialization`) и логи гидрации (Issue №20)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/20 —
+  исправлено имя колонки `masters.specialization` в `backend/store/mvp-extension.mjs`
+  и добавлено логирование сбоев `hydrateFromPostgres()` при старте.
+
+- [следующая] **Аудит: починить claim-ссылки сертификатов/абонементов и активацию `/claim` (Issue №21)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/21 —
+  строить ссылки от клиентского `APP_DOMAIN`, добавить `POST /api/client/claim`
+  с персистентностью в PostgreSQL и клиентский экран активации.
+
+- [следующая] **Аудит: общие push-уведомления per-client и очистка кэша/пушей при удалении профиля 152-ФЗ (Issue №22)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/22 —
+  убрать общее прочтение для `clientId: 0` и чистить `push_subscriptions` +
+  in-memory кэши при `anonymizeClientById`.
+
+- [готово] **Аудит: защита от двойного начисления визита лояльности при правке завершённой записи (Issue №23)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/23 —
+  начисляется `+1` визит только при переходе `prevStatus !== 'completed'`, покрыто тестом.
+
+- [готово] **Аудит: обработка ошибок сохранения райдера и утечки ObjectURL/таймеров на фронте (Issue №24)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/24 —
+  добавлена проверка `res.ok` в `src/rider-flow.js`, `URL.revokeObjectURL` и
+  очистка всех таймеров в `src/home-screen.js`.
+
+- [следующая] **Аудит: гонка сплеш-экрана в онбординге и потеря `birthDate` (Issue №25)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/25 —
+  дожидаться `/api/client/me` перед переходом со сплеша, восстанавливать
+  `birthDay`/`birthMonth` и проверять `res.ok` при сохранении онбординга.
+
+- [следующая] **Аудит: сдвиг часового пояса в календаре записей админки и валидация дат (Issue №26)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/26 —
+  передавать ISO с таймзоной из админки, группировать календарь по локальной
+  дате и валидировать `endAt > startAt` с 400 вместо 500.
+
+- [следующая] **Аудит: потоковая раздача видеовизиток вместо `readFileSync` + уборка дублей `safeWriteAuditLog` (Issue №27)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/27 —
+  перевести `/api/uploads/masters/:file` на `createReadStream` с `416`, удалить
+  мёртвые дубликаты `safeWriteAuditLog` в `backend/server.mjs`.
+
+- [следующая] **Аудит: персистентность журнала бэкапов `backup_runs` в PostgreSQL (Issue №28)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/28 —
+  передать `pgPool` в `vk-backup-service.mjs`, писать и гидрировать `backup_runs`.
+
+- [готово] **QA браузерный: горизонтальный overflow вёрстки админки на 1280×900 и 390×844 + пустой select мастера (Issue №29)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/29 —
+  исправлена сетка `.admin-shell`/`.admin-sidebar`/`.admin-nav` и добавлена опция
+  «мастер не выбран» в быстрой записи.
+
+- [готово] **QA браузерный: Профиль клиента — мёртвая плитка абонементов/сертификатов, overflow настроек, обрезанная история и обновление Райдера (Issue №30)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/30 —
+  добавлено пустое состояние шторки абонементов/сертификатов, исправлена ширина
+  плитки приватности, заголовок истории и синхронизация ответов Райдера.
+
+- [готово] **QA браузерный: тексты клиента — «0 балла», админский текст на вкладке «Программы» и длинное тире (Issue №31)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/31 —
+  добавлено склонение `formatPointsRu`, гостевой текст пустого состояния программ и
+  убрано длинное тире `—` из `siteTitle`/`siteDescription`.
+
+- [готово] **QA браузерный: пустой экран приветствия (`farewell`) и перекрытие нижней навигации dev-тулбаром (Issue №32)**
+  (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/32 —
+  dev-тулбар скрыт по умолчанию (включается по `?dev=1`) и не перекрывает таббар на 390px.
 
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
