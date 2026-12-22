@@ -120,20 +120,39 @@ export class IstinaRiderFlow extends LitElement {
     }
     this.saving = true;
     try {
-      await fetch('/api/client/rider', {
+      const res = await fetch('/api/client/rider', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        credentials: 'same-origin',
+        credentials: 'include',
         body: JSON.stringify({ answers: this.answers }),
-      }).catch(() => {});
-    } finally {
-      this.saving = false;
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        this.dispatchEvent(
+          new CustomEvent('istina:quick-toast', {
+            bubbles: true,
+            composed: true,
+            detail: { text: errData.error || 'не удалось сохранить райдер, войдите в аккаунт' },
+          }),
+        );
+        return;
+      }
       this.dispatchEvent(
         new CustomEvent('istina:rider-saved', {
           bubbles: true,
           detail: { answers: this.answers },
         }),
       );
+    } catch {
+      this.dispatchEvent(
+        new CustomEvent('istina:quick-toast', {
+          bubbles: true,
+          composed: true,
+          detail: { text: 'нет связи с сервером, попробуйте ещё раз' },
+        }),
+      );
+    } finally {
+      this.saving = false;
     }
   }
 

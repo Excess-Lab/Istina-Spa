@@ -109,23 +109,28 @@ html.admin-document {
 
 /* --- Двухколоночный каркас --- */
 .admin-shell {
+  width: 100%;
+  max-width: 100%;
   min-height: 100svh;
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr);
   background: var(--adm-bg);
   color: var(--adm-ink);
+  overflow-x: clip;
   transition: background 240ms var(--adm-ease), color 240ms var(--adm-ease);
 }
 
 @media (max-width: 1024px) {
   .admin-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .admin-sidebar {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   background: var(--adm-paper);
   border-right: 1px solid var(--adm-border);
   padding: 28px 20px 22px;
@@ -176,6 +181,8 @@ html.admin-document {
   flex-direction: column;
   gap: 4px;
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 1024px) {

@@ -1628,6 +1628,7 @@ export class IstinaAdmin extends LitElement {
                               this.qbMasterId = e.target.value;
                             }}
                           >
+                            <option value="">мастер не выбран</option>
                             ${this.masters.map(
                               (m) => html`<option value=${String(m.id)}>${m.name}</option>`,
                             )}

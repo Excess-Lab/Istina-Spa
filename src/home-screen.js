@@ -18,6 +18,7 @@ import {
   STUDIO_COORDS,
   buildHintConfirmationCopy,
   buildHintServices,
+  formatPointsRu,
   formatRuPhoneInput,
   getCarouselActionConfig,
   getHintDeckOffset,
@@ -221,6 +222,8 @@ export class IstinaHome extends LitElement {
     this._isLocalhost =
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    this._showDevTools =
+      this._isLocalhost && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dev') === '1';
   }
 
   createRenderRoot() {
@@ -289,7 +292,13 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeTimer);
     clearTimeout(this._masterCloseTimer);
+    clearTimeout(this._metricHoldTimer);
+    clearInterval(this._metricHoldInterval);
+    clearTimeout(this._deleteConfirmTimer);
     clearInterval(this._practiceTimer);
+    if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(this.privateAvatarUrl);
+    }
   }
 
   async _syncPushState() {
@@ -1011,6 +1020,9 @@ export class IstinaHome extends LitElement {
   _onAvatarSelect(event) {
     const file = event.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
+    if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(this.privateAvatarUrl);
+    }
     this.privateAvatarUrl = URL.createObjectURL(file);
     this._showToast('аватар обновлён (видите только вы)');
   }
@@ -1117,7 +1129,43 @@ export class IstinaHome extends LitElement {
 
   _renderSubscriptionDetailsSheet(data) {
     const sub = data.subscription;
-    if (!sub) return nothing;
+    const cert = data.certificate;
+    if (!sub) {
+      return html`
+        <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+          <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+          <div
+            class="home-bottom-sheet"
+            @click=${(e) => e.stopPropagation()}
+            @touchstart=${this._onSheetTouchStart}
+            @touchmove=${this._onSheetTouchMove}
+            @touchend=${this._onSheetTouchEnd}
+            @pointerdown=${this._onSheetTouchStart}
+            @pointermove=${this._onSheetTouchMove}
+            @pointerup=${this._onSheetTouchEnd}
+          >
+            <div class="sheet-white-card">
+              <div class="carousel-title">${cert ? cert.title : 'абонементы и сертификаты'}</div>
+              <div class="carousel-subtitle history-empty">
+                ${cert
+                  ? cert.subtitle
+                  : 'активных абонементов и сертификатов пока нет, они появятся здесь после оформления в студии'}
+              </div>
+              <button
+                type="button"
+                class="btn-primary home-cta-btn sheet-full-cta"
+                @click=${() => {
+                  this._closeSheet();
+                  this._handleBookClick({ type: 'visit' });
+                }}
+              >
+                записаться
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
     const circles = Array.from({ length: sub.totalVisits }, (_, idx) => ({
       idx,
       used: idx < sub.usedVisits,
@@ -1195,7 +1243,7 @@ export class IstinaHome extends LitElement {
           <div class="sheet-white-card loyalty-card-box">
             <div class="carousel-title">карта лояльности</div>
             <div class="carousel-subtitle">
-              ${loyalty.points} балла, ${loyalty.tierLabel}
+              ${formatPointsRu(loyalty.points)}, ${loyalty.tierLabel}
             </div>
 
             <div class="loyalty-barcode-box" aria-label="штрихкод карты лояльности">
@@ -1282,7 +1330,7 @@ export class IstinaHome extends LitElement {
           @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card">
-            <div class="carousel-title">история посещения</div>
+            <div class="carousel-title">история посещений</div>
             ${data.history.length
               ? html`
                   <div class="history-list">
@@ -2360,7 +2408,7 @@ export class IstinaHome extends LitElement {
                 <div class="program-visual-info">
                   <div class="program-visual-title program-visual-title--dark">программы скоро появятся</div>
                   <div class="program-visual-sub program-visual-sub--dark">
-                    добавьте услуги в админ-панели студии
+                    скоро здесь появятся ритуалы и спа-программы студии
                   </div>
                 </div>
               </div>
@@ -2451,7 +2499,7 @@ export class IstinaHome extends LitElement {
         <div class="home-quick-row">
           <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
             <span class="home-quick-title">карта<br />лояльности</span>
-            <span class="home-quick-desc">${data.loyalty.points} баллов, ${data.loyalty.tierPercent ?? 3}%</span>
+            <span class="home-quick-desc">${formatPointsRu(data.loyalty.points)}, ${data.loyalty.tierPercent ?? 3}%</span>
           </button>
           <button
             type="button"
@@ -2650,8 +2698,17 @@ export class IstinaHome extends LitElement {
         ? html`
             <istina-rider-flow
               .steps=${this.studioConfig?.riderTemplate}
+              .answers=${{ ...(this.dashboardData?.rider?.answers || {}) }}
               @istina:rider-close=${this._closeSheet}
-              @istina:rider-saved=${() => {
+              @istina:rider-saved=${(event) => {
+                const savedAnswers = event?.detail?.answers || {};
+                this.dashboardData = {
+                  ...(this.dashboardData || {}),
+                  rider: {
+                    ...(this.dashboardData?.rider || {}),
+                    answers: savedAnswers,
+                  },
+                };
                 this._closeSheet();
                 this._showToast('райдер сохранён');
               }}
@@ -2659,7 +2716,7 @@ export class IstinaHome extends LitElement {
           `
         : nothing}
 
-      ${this._isLocalhost
+      ${this._showDevTools
         ? html`
             <div class="home-dev-toggles" role="toolbar" aria-label="dev-инструменты">
               <button

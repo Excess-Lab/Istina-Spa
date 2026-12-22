@@ -256,6 +256,37 @@ test('Security: path traversal на /api/uploads/*, защита от javascript
       body: JSON.stringify({ code: issued.code, pointsToSpend: 0 }),
     });
     assert.equal(redeemRes.status, 200);
+
+    // Повторный PATCH завершённой записи не накручивает лишний визит лояльности (#23)
+    const apptCreate = await fetch(`${srv.baseUrl}/api/istina/appointments/create`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        clientId: guest.id,
+        startAt: '2026-12-22T12:00:00.000Z',
+        endAt: '2026-12-22T13:00:00.000Z',
+      }),
+    });
+    assert.equal(apptCreate.status, 201);
+    const { appointment } = await apptCreate.json();
+
+    const complete1 = await fetch(`${srv.baseUrl}/api/istina/appointments/${appointment.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'completed', notes: 'первое завершение' }),
+    });
+    assert.equal(complete1.status, 200);
+
+    const complete2 = await fetch(`${srv.baseUrl}/api/istina/appointments/${appointment.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'completed', notes: 'исправили заметку' }),
+    });
+    assert.equal(complete2.status, 200);
+
+    const loyList = await (await fetch(`${srv.baseUrl}/api/istina/loyalty`, { headers: adminHeaders })).json();
+    const guestAcc = (loyList.accounts || []).find((a) => a.clientId === guest.id);
+    assert.equal(guestAcc?.visitsCount, 1);
   } finally {
     await srv.close();
   }
