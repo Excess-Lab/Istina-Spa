@@ -5,6 +5,7 @@ import {
   SCRIBBLE_PATHS,
   buildHintConfirmationCopy,
   buildHintServices,
+  detectPwaBrowser,
   detectPwaPlatform,
   formatPointsRu,
   formatRuPhoneInput,
@@ -132,11 +133,31 @@ test('баннер райдера показывается только при �
   assert.equal(detectPwaPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), 'android');
   assert.equal(detectPwaPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'desktop');
 
-  for (const platform of ['ios', 'android', 'desktop']) {
-    const guide = getPwaInstallGuide(platform);
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'), 'safari');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1'), 'chrome');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 YaBrowser/24.1.0 Mobile Safari/537.36'), 'yandex');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Telegram/10.0'), 'inapp');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) SamsungBrowser/23.0'), 'samsung');
+
+  for (const [platform, browser] of [
+    ['ios', 'safari'],
+    ['ios', 'chrome'],
+    ['ios', 'yandex'],
+    ['ios', 'inapp'],
+    ['android', 'chrome'],
+    ['android', 'yandex'],
+    ['android', 'samsung'],
+    ['desktop', 'safari'],
+    ['desktop', 'chrome'],
+  ]) {
+    const guide = getPwaInstallGuide(platform, browser);
     assert.ok(guide.title.length > 0);
     assert.equal(guide.steps.length, 3);
-    const fullText = [guide.title, guide.subtitle, ...guide.steps].join(' ');
+    const fullText = [
+      guide.title,
+      guide.subtitle,
+      ...guide.steps.flatMap((s) => [s.title, s.subtitle]),
+    ].join(' ');
     assert.equal(fullText.includes('—'), false);
     assert.equal(fullText.includes('·'), false);
     assert.equal(fullText.includes('...'), false);

@@ -1048,49 +1048,340 @@ istina-home {
 }
 
 .pwa-install-card {
+  gap: 18px;
+  align-items: center;
+  text-align: center;
+}
+
+.pwa-step-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pwa-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.16);
+  transition: width 260ms var(--ease-soft, cubic-bezier(0.22, 1, 0.36, 1)), background 220ms ease;
+}
+
+.pwa-step-dot.is-active {
+  width: 22px;
+  background: var(--accent, #51332e);
+}
+
+.pwa-step-dot.is-done {
+  background: rgba(81, 51, 46, 0.45);
+}
+
+.pwa-schematic {
+  width: 100%;
+  min-height: 158px;
+  border-radius: 24px;
+  corner-shape: squircle;
+  background: var(--sheet-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pwa-phone-frame {
+  width: 184px;
+  background: var(--white);
+  border-radius: 26px;
+  corner-shape: squircle;
+  padding: 10px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 14px;
 }
 
-.pwa-steps-list {
-  list-style: none;
-  margin: 2px 0 4px;
-  padding: 0;
+.pwa-phone-pill {
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.14);
+}
+
+.pwa-app-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px 8px;
+  align-items: start;
+  justify-items: center;
+}
+
+.pwa-app-ghost {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  corner-shape: squircle;
+  background: rgba(81, 51, 46, 0.08);
+}
+
+.pwa-app-tile-wrap {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 3px;
 }
 
-.pwa-step-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  background: var(--sheet-bg);
-  border-radius: 18px;
+.pwa-app-tile {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   corner-shape: squircle;
-  padding: 12px 14px;
-}
-
-.pwa-step-num {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
   background: var(--accent, #51332e);
   color: var(--white);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
 }
 
-.pwa-step-text {
+.pwa-app-tile.is-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+
+.pwa-app-monogram {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pwa-app-label {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  color: var(--ink);
+  opacity: 0.7;
+}
+
+.pwa-browser-mock {
+  width: 100%;
+  max-width: 248px;
+  background: var(--white);
+  border-radius: 20px;
+  corner-shape: squircle;
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pwa-browser-url {
+  background: var(--sheet-bg);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.56);
+  text-align: center;
+}
+
+.pwa-browser-url--inline {
+  flex: 1;
+  text-align: left;
+}
+
+.pwa-safari-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding-top: 2px;
+}
+
+.pwa-android-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pwa-bar-icon {
+  font-size: 16px;
+  color: rgba(81, 51, 46, 0.28);
+}
+
+.pwa-bar-target {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--accent, #51332e);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pwa-pulse-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 16px;
+  border: 2px solid rgba(81, 51, 46, 0.28);
+  animation: pwaPulse 1.8s ease-out infinite;
+}
+
+.pwa-pulse-ring--pill {
+  border-radius: 999px;
+}
+
+@keyframes pwaPulse {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+.pwa-menu-mock {
+  width: 100%;
+  max-width: 248px;
+  background: var(--white);
+  border-radius: 20px;
+  corner-shape: squircle;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pwa-menu-ghost {
+  height: 14px;
+  width: 68%;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.08);
+}
+
+.pwa-menu-ghost.is-short {
+  width: 48%;
+}
+
+.pwa-menu-row.is-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--accent, #51332e);
+  color: var(--white);
+  border-radius: 13px;
+  corner-shape: squircle;
+  padding: 10px 13px;
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.pwa-menu-plus {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.pwa-confirm-mock {
+  width: 100%;
+  max-width: 248px;
+  background: var(--white);
+  border-radius: 20px;
+  corner-shape: squircle;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pwa-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.pwa-confirm-muted {
+  color: rgba(0, 0, 0, 0.36);
+}
+
+.pwa-confirm-action {
+  position: relative;
+  background: var(--accent, #51332e);
+  color: var(--white);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11px;
+}
+
+.pwa-confirm-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--sheet-bg);
+  border-radius: 14px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.pwa-confirm-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pwa-confirm-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pwa-confirm-host {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.pwa-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.pwa-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.pwa-skip-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
   font-family: var(--font-mono);
   font-size: 11px;
-  line-height: 1.45;
-  color: var(--ink);
-  padding-top: 2px;
+  color: rgba(0, 0, 0, 0.44);
+  cursor: pointer;
 }
 
 .home-quick-row {

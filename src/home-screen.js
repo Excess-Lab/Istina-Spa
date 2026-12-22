@@ -18,6 +18,7 @@ import {
   STUDIO_COORDS,
   buildHintConfirmationCopy,
   buildHintServices,
+  detectPwaBrowser,
   detectPwaPlatform,
   formatPointsRu,
   formatRuPhoneInput,
@@ -137,6 +138,7 @@ export class IstinaHome extends LitElement {
     practiceRunning: { type: Boolean },
     practiceSecondsLeft: { type: Number },
     activeProgram: { type: Object },
+    pwaStep: { type: Number },
   };
 
   constructor() {
@@ -204,6 +206,7 @@ export class IstinaHome extends LitElement {
     this.practiceRunning = false;
     this.practiceSecondsLeft = 7 * 60;
     this.activeProgram = null;
+    this.pwaStep = 0;
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -666,6 +669,9 @@ export class IstinaHome extends LitElement {
       this.hintRecipientName = '';
       this.hintRecipientPhone = '';
       this.hintPhoneShake = false;
+    }
+    if (name === 'pwa-install') {
+      this.pwaStep = 0;
     }
   }
 
@@ -1674,10 +1680,128 @@ export class IstinaHome extends LitElement {
     `;
   }
 
+  _renderPwaSchematic(stepKey) {
+    if (stepKey === 'intro') {
+      return html`
+        <div class="pwa-schematic pwa-schematic--intro" aria-hidden="true">
+          <div class="pwa-phone-frame">
+            <div class="pwa-phone-pill"></div>
+            <div class="pwa-app-grid">
+              <span class="pwa-app-ghost"></span>
+              <span class="pwa-app-ghost"></span>
+              <span class="pwa-app-ghost"></span>
+              <span class="pwa-app-ghost"></span>
+              <span class="pwa-app-ghost"></span>
+              <div class="pwa-app-tile-wrap">
+                <div class="pwa-app-tile is-istina">
+                  <span class="pwa-app-monogram">и</span>
+                </div>
+                <span class="pwa-app-label">истина</span>
+              </div>
+              <span class="pwa-app-ghost"></span>
+              <span class="pwa-app-ghost"></span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (stepKey === 'share') {
+      return html`
+        <div class="pwa-schematic" aria-hidden="true">
+          <div class="pwa-browser-mock">
+            <div class="pwa-browser-url">istina.makark.ru</div>
+            <div class="pwa-safari-bar">
+              <span class="pwa-bar-icon">‹</span>
+              <span class="pwa-bar-icon">›</span>
+              <span class="pwa-bar-target">
+                <span class="pwa-pulse-ring"></span>
+                ${svg`
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v12" />
+                    <path d="M8 7l4-4 4 4" />
+                    <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+                  </svg>
+                `}
+              </span>
+              <span class="pwa-bar-icon">▢</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (stepKey === 'menu') {
+      return html`
+        <div class="pwa-schematic" aria-hidden="true">
+          <div class="pwa-browser-mock pwa-browser-mock--top">
+            <div class="pwa-android-bar">
+              <span class="pwa-browser-url pwa-browser-url--inline">istina.makark.ru</span>
+              <span class="pwa-bar-target">
+                <span class="pwa-pulse-ring"></span>
+                ${svg`
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="12" cy="5" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="12" cy="19" r="2" />
+                  </svg>
+                `}
+              </span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (stepKey === 'add_home') {
+      return html`
+        <div class="pwa-schematic" aria-hidden="true">
+          <div class="pwa-menu-mock">
+            <div class="pwa-menu-ghost"></div>
+            <div class="pwa-menu-row is-target">
+              <span>На экран «Домой»</span>
+              <span class="pwa-menu-plus">+</span>
+            </div>
+            <div class="pwa-menu-ghost is-short"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    return html`
+      <div class="pwa-schematic" aria-hidden="true">
+        <div class="pwa-confirm-mock">
+          <div class="pwa-confirm-head">
+            <span class="pwa-confirm-muted">Отмена</span>
+            <span class="pwa-confirm-action">
+              <span class="pwa-pulse-ring pwa-pulse-ring--pill"></span>
+              Добавить
+            </span>
+          </div>
+          <div class="pwa-confirm-card">
+            <div class="pwa-app-tile is-istina is-sm">
+              <span class="pwa-app-monogram">и</span>
+            </div>
+            <div class="pwa-confirm-meta">
+              <span class="pwa-confirm-name">Истина</span>
+              <span class="pwa-confirm-host">istina.makark.ru</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   _renderPwaInstallSheet() {
-    const platform = detectPwaPlatform(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-    const guide = getPwaInstallGuide(platform);
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const platform = detectPwaPlatform(ua);
+    const browser = detectPwaBrowser(ua);
+    const guide = getPwaInstallGuide(platform, browser);
     const hasNativePrompt = Boolean(this._deferredInstallPrompt);
+    const step = this.pwaStep || 0;
+    const currentStep = step > 0 ? guide.steps[Math.min(step - 1, guide.steps.length - 1)] : null;
+    const isLast = step >= guide.steps.length;
+
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
         <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
@@ -1692,45 +1816,78 @@ export class IstinaHome extends LitElement {
           @pointerup=${this._onSheetTouchEnd}
         >
           <div class="sheet-white-card pwa-install-card">
-            <div class="carousel-title">${guide.title}</div>
-            <div class="carousel-subtitle">${guide.subtitle}</div>
-
-            <ol class="pwa-steps-list">
-              ${guide.steps.map(
-                (stepText, idx) => html`
-                  <li class="pwa-step-row">
-                    <span class="pwa-step-num">${idx + 1}</span>
-                    <span class="pwa-step-text">${stepText}</span>
-                  </li>
-                `,
-              )}
-            </ol>
-
-            ${hasNativePrompt
+            ${step > 0
               ? html`
-                  <button
-                    type="button"
-                    class="btn-primary home-cta-btn sheet-full-cta"
-                    @click=${this._triggerNativePwaInstall}
-                  >
-                    установить приложение
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-secondary home-cta-btn sheet-full-cta"
-                    @click=${this._closeSheet}
-                  >
-                    позже
-                  </button>
+                  <div class="pwa-step-dots" aria-label="шаг ${step} из ${guide.steps.length}">
+                    ${guide.steps.map(
+                      (_, idx) => html`
+                        <span class="pwa-step-dot ${idx + 1 === step ? 'is-active' : idx + 1 < step ? 'is-done' : ''}"></span>
+                      `,
+                    )}
+                  </div>
+                `
+              : nothing}
+
+            ${this._renderPwaSchematic(step === 0 ? 'intro' : currentStep.key)}
+
+            <div class="pwa-copy">
+              <div class="carousel-title">${step === 0 ? guide.title : currentStep.title}</div>
+              <div class="carousel-subtitle">${step === 0 ? guide.subtitle : currentStep.subtitle}</div>
+            </div>
+
+            ${step === 0
+              ? html`
+                  <div class="pwa-actions">
+                    <button
+                      type="button"
+                      class="btn-primary home-cta-btn sheet-full-cta"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (hasNativePrompt) {
+                          this._triggerNativePwaInstall();
+                        } else {
+                          this.pwaStep = 1;
+                        }
+                      }}
+                    >
+                      ${hasNativePrompt ? 'установить' : 'давайте'}
+                    </button>
+                    <button
+                      type="button"
+                      class="pwa-skip-btn"
+                      @click=${this._closeSheet}
+                    >
+                      позже
+                    </button>
+                  </div>
                 `
               : html`
-                  <button
-                    type="button"
-                    class="btn-primary home-cta-btn sheet-full-cta"
-                    @click=${this._closeSheet}
-                  >
-                    понятно
-                  </button>
+                  <div class="pwa-actions">
+                    <button
+                      type="button"
+                      class="btn-primary home-cta-btn sheet-full-cta"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (isLast) {
+                          this._closeSheet();
+                        } else {
+                          this.pwaStep = step + 1;
+                        }
+                      }}
+                    >
+                      ${isLast ? 'готово' : 'далее'}
+                    </button>
+                    <button
+                      type="button"
+                      class="pwa-skip-btn"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        this.pwaStep = step - 1;
+                      }}
+                    >
+                      назад
+                    </button>
+                  </div>
                 `}
           </div>
         </div>
@@ -1895,6 +2052,7 @@ export class IstinaHome extends LitElement {
                     class="priv-row priv-row-btn"
                     @click=${() => {
                       triggerStepHaptic();
+                      this.pwaStep = 0;
                       this.activeSheet = 'pwa-install';
                       this.closingSheet = false;
                     }}

@@ -221,39 +221,211 @@ export function detectPwaPlatform(userAgent = '') {
 }
 
 /**
- * Возвращает чистые пошаговые инструкции по добавлению сайта на главный экран
+ * Определяет браузер пользователя (включая Яндекс, Safari, Chrome, Samsung и встроенные in-app браузеры).
+ */
+export function detectPwaBrowser(userAgent = '') {
+  const ua = String(userAgent || '').toLowerCase();
+  if (/telegram|instagram|vkclient|fban|fbav|whatsapp|tiktok/.test(ua)) return 'inapp';
+  if (/yabrowser|yandex/.test(ua)) return 'yandex';
+  if (/samsungbrowser/.test(ua)) return 'samsung';
+  if (/crios|chrome/.test(ua) && !/edg|opr|opera/.test(ua)) return 'chrome';
+  if (/fxios|firefox/.test(ua)) return 'firefox';
+  if (/safari/.test(ua) && !/chrome|crios|android/.test(ua)) return 'safari';
+  return 'other';
+}
+
+/**
+ * Возвращает пошаговую схематическую инструкцию под конкретную платформу и браузер
  * (без длинных тире и разделителей, по правилам UI.md).
  */
-export function getPwaInstallGuide(platform = 'ios') {
+export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
+  const base = {
+    title: 'сделаем как приложение?',
+    subtitle: 'истина будет открываться в один тап на весь экран и присылать напоминания о визитах',
+  };
+
   if (platform === 'ios') {
+    if (browser === 'inapp') {
+      return {
+        ...base,
+        browserLabel: 'встроенный браузер',
+        steps: [
+          {
+            key: 'share',
+            title: 'откройте сайт в Safari',
+            subtitle: 'нажмите иконку компаса или «Открыть в Safari» в углу экрана',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'в Safari нажмите «Поделиться» внизу и пролистайте меню',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране телефона',
+          },
+        ],
+      };
+    }
+    if (browser === 'chrome') {
+      return {
+        ...base,
+        browserLabel: 'Chrome на iPhone',
+        steps: [
+          {
+            key: 'share',
+            title: 'нажмите «Поделиться»',
+            subtitle: 'иконка со стрелкой вверх в правом углу адресной строки Chrome',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'пролистайте открывшееся меню чуть ниже',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины сразу появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'yandex') {
+      return {
+        ...base,
+        browserLabel: 'Яндекс Браузер на iPhone',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: 'нажмите три полоски или «Поделиться» в нижней панели',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'если пункта нет, откройте страницу в Safari',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины сразу появится на главном экране',
+          },
+        ],
+      };
+    }
     return {
-      title: 'добавьте истину на экран домой',
-      subtitle: 'так приложение открывается в один тап на весь экран и приходят push уведомления о визитах',
+      ...base,
+      browserLabel: 'Safari',
       steps: [
-        'нажмите кнопку «Поделиться» внизу экрана Safari (квадрат со стрелкой вверх)',
-        'пролистайте меню и выберите «На экран «Домой»»',
-        'нажмите «Добавить» в правом верхнем углу',
+        {
+          key: 'share',
+          title: 'нажмите «Поделиться»',
+          subtitle: 'иконка со стрелкой вверх внизу экрана Safari',
+        },
+        {
+          key: 'add_home',
+          title: 'выберите «На экран «Домой»»',
+          subtitle: 'пролистайте открывшееся меню чуть ниже',
+        },
+        {
+          key: 'confirm',
+          title: 'нажмите «Добавить»',
+          subtitle: 'иконка истины сразу появится на главном экране',
+        },
       ],
     };
   }
+
   if (platform === 'android') {
+    if (browser === 'yandex') {
+      return {
+        ...base,
+        browserLabel: 'Яндекс Браузер',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню Яндекс Браузера',
+            subtitle: 'три точки в нижней или верхней панели',
+          },
+          {
+            key: 'add_home',
+            title: 'нажмите «Добавить ярлык»',
+            subtitle: 'или «Установить приложение» в списке меню',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите добавление',
+            subtitle: 'иконка истины сразу появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'samsung') {
+      return {
+        ...base,
+        browserLabel: 'Samsung Internet',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: 'три полоски в правом нижнем углу экрана',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «Добавить страницу»',
+            subtitle: 'затем нажмите «Главный экран»',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите добавление',
+            subtitle: 'иконка истины сразу появится на главном экране',
+          },
+        ],
+      };
+    }
     return {
-      title: 'добавьте истину на экран домой',
-      subtitle: 'так приложение открывается в один тап на весь экран и приходят push уведомления о визитах',
+      ...base,
+      browserLabel: browser === 'chrome' ? 'Chrome' : 'браузер Android',
       steps: [
-        'нажмите на меню браузера (три точки в углу экрана)',
-        'выберите «Добавить на главный экран» или «Установить приложение»',
-        'подтвердите установку, иконка «Истина» появится на экране',
+        {
+          key: 'menu',
+          title: 'откройте меню браузера',
+          subtitle: 'три точки в правом верхнем углу экрана',
+        },
+        {
+          key: 'add_home',
+          title: 'нажмите «Добавить на главный экран»',
+          subtitle: 'или пункт «Установить приложение»',
+        },
+        {
+          key: 'confirm',
+          title: 'подтвердите установку',
+          subtitle: 'иконка истины сразу появится на главном экране',
+        },
       ],
     };
   }
+
   return {
-    title: 'добавьте истину на главный экран',
-    subtitle: 'установите приложение на телефон или компьютер для быстрого входа и уведомлений о визитах',
+    ...base,
+    browserLabel: browser === 'safari' ? 'Safari' : browser === 'yandex' ? 'Яндекс Браузер' : 'браузер',
     steps: [
-      'откройте меню браузера или нажмите значок установки в адресной строке',
-      'выберите «Установить приложение» или «Добавить на главный экран»',
-      'подтвердите установку, чтобы открывать студию в один клик',
+      {
+        key: browser === 'safari' ? 'share' : 'menu',
+        title: browser === 'safari' ? 'нажмите «Поделиться» в Safari' : 'нажмите значок установки',
+        subtitle: browser === 'safari' ? 'в верхней панели браузера' : 'в адресной строке или в меню браузера',
+      },
+      {
+        key: 'add_home',
+        title: browser === 'safari' ? 'выберите «Добавить в Dock»' : 'выберите «Установить»',
+        subtitle: 'или пункт «Добавить на главный экран»',
+      },
+      {
+        key: 'confirm',
+        title: 'подтвердите установку',
+        subtitle: 'истина откроется как отдельное приложение',
+      },
     ],
   };
 }
