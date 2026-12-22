@@ -162,7 +162,7 @@ async function runCli() {
     console.log(`2FA ссылка:     ${result.otpauthUri}`);
     console.log(`Мастер-ключ БД: ${result.masterKey}`);
     console.log('=======================================\n');
-    console.log('Дальше запускай: npm run build && docker compose up -d --build\n');
+    console.log('Дальше запускай: docker compose up -d --build\n');
   } finally {
     rl.close();
   }
