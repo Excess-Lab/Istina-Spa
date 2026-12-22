@@ -221,27 +221,29 @@ export function detectPwaPlatform(userAgent = '') {
 }
 
 /**
- * Определяет браузер пользователя (включая Яндекс, Safari, Chrome, Samsung и встроенные in-app браузеры).
+ * Определяет браузер пользователя (Safari, Chrome, Яндекс, Samsung, Firefox, Edge, Opera и встроенные in-app).
  */
 export function detectPwaBrowser(userAgent = '') {
   const ua = String(userAgent || '').toLowerCase();
   if (/telegram|instagram|vkclient|fban|fbav|whatsapp|tiktok/.test(ua)) return 'inapp';
   if (/yabrowser|yandex/.test(ua)) return 'yandex';
   if (/samsungbrowser/.test(ua)) return 'samsung';
-  if (/crios|chrome/.test(ua) && !/edg|opr|opera/.test(ua)) return 'chrome';
+  if (/edg|edgios|edga/.test(ua)) return 'edge';
+  if (/opr|opera|opt/.test(ua)) return 'opera';
   if (/fxios|firefox/.test(ua)) return 'firefox';
-  if (/safari/.test(ua) && !/chrome|crios|android/.test(ua)) return 'safari';
+  if (/crios|chrome/.test(ua)) return 'chrome';
+  if (/safari/.test(ua) && !/android/.test(ua)) return 'safari';
   return 'other';
 }
 
 /**
- * Возвращает пошаговую схематическую инструкцию под конкретную платформу и браузер
- * (без длинных тире и разделителей, по правилам UI.md).
+ * Возвращает пошаговую инструкцию под конкретную платформу и браузер,
+ * включая физическое расположение кнопки браузера (pointerPosition).
  */
 export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
   const base = {
-    title: 'сделаем как приложение?',
-    subtitle: 'истина будет открываться в один тап на весь экран и присылать напоминания о визитах',
+    title: 'добавим на главный экран?',
+    subtitle: 'в одно нажатие на весь экран и напоминания о визитах',
   };
 
   if (platform === 'ios') {
@@ -249,11 +251,12 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
       return {
         ...base,
         browserLabel: 'встроенный браузер',
+        pointerPosition: 'bottom-right',
         steps: [
           {
-            key: 'share',
-            title: 'откройте сайт в Safari',
-            subtitle: 'нажмите иконку компаса или «Открыть в Safari» в углу экрана',
+            key: 'open_browser',
+            title: 'откройте в Safari',
+            subtitle: 'нажмите иконку браузера в правом нижнем углу экрана',
           },
           {
             key: 'add_home',
@@ -263,7 +266,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
           {
             key: 'confirm',
             title: 'нажмите «Добавить»',
-            subtitle: 'иконка истины появится на главном экране телефона',
+            subtitle: 'иконка истины появится на главном экране',
           },
         ],
       };
@@ -271,12 +274,13 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
     if (browser === 'chrome') {
       return {
         ...base,
-        browserLabel: 'Chrome на iPhone',
+        browserLabel: 'Chrome',
+        pointerPosition: 'top-right',
         steps: [
           {
             key: 'share',
             title: 'нажмите «Поделиться»',
-            subtitle: 'иконка со стрелкой вверх в правом углу адресной строки Chrome',
+            subtitle: 'кнопка со стрелкой вверх в правом верхнем углу Chrome',
           },
           {
             key: 'add_home',
@@ -286,7 +290,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
           {
             key: 'confirm',
             title: 'нажмите «Добавить»',
-            subtitle: 'иконка истины сразу появится на главном экране',
+            subtitle: 'иконка истины появится на главном экране',
           },
         ],
       };
@@ -294,22 +298,47 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
     if (browser === 'yandex') {
       return {
         ...base,
-        browserLabel: 'Яндекс Браузер на iPhone',
+        browserLabel: 'Яндекс Браузер',
+        pointerPosition: 'bottom-right',
         steps: [
           {
             key: 'menu',
             title: 'откройте меню браузера',
-            subtitle: 'нажмите три полоски или «Поделиться» в нижней панели',
+            subtitle: 'нажмите кнопку меню в правом нижнем углу',
           },
           {
             key: 'add_home',
             title: 'выберите «На экран «Домой»»',
-            subtitle: 'если пункта нет, откройте страницу в Safari',
+            subtitle: 'или «Поделиться» и затем «На экран «Домой»»',
           },
           {
             key: 'confirm',
             title: 'нажмите «Добавить»',
-            subtitle: 'иконка истины сразу появится на главном экране',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'firefox' || browser === 'edge' || browser === 'opera') {
+      return {
+        ...base,
+        browserLabel: browser === 'firefox' ? 'Firefox' : browser === 'edge' ? 'Edge' : 'Opera',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'share',
+            title: 'нажмите «Поделиться»',
+            subtitle: 'кнопка в нижней панели браузера',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'пролистайте открывшееся меню чуть ниже',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране',
           },
         ],
       };
@@ -317,11 +346,12 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
     return {
       ...base,
       browserLabel: 'Safari',
+      pointerPosition: 'bottom-center',
       steps: [
         {
           key: 'share',
           title: 'нажмите «Поделиться»',
-          subtitle: 'иконка со стрелкой вверх внизу экрана Safari',
+          subtitle: 'иконка со стрелкой вверх внизу по центру экрана',
         },
         {
           key: 'add_home',
@@ -331,7 +361,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
         {
           key: 'confirm',
           title: 'нажмите «Добавить»',
-          subtitle: 'иконка истины сразу появится на главном экране',
+          subtitle: 'иконка истины появится на главном экране',
         },
       ],
     };
@@ -342,11 +372,12 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
       return {
         ...base,
         browserLabel: 'Яндекс Браузер',
+        pointerPosition: 'bottom-right',
         steps: [
           {
             key: 'menu',
-            title: 'откройте меню Яндекс Браузера',
-            subtitle: 'три точки в нижней или верхней панели',
+            title: 'откройте меню браузера',
+            subtitle: 'три точки в правом нижнем углу Яндекс Браузера',
           },
           {
             key: 'add_home',
@@ -356,7 +387,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
           {
             key: 'confirm',
             title: 'подтвердите добавление',
-            subtitle: 'иконка истины сразу появится на главном экране',
+            subtitle: 'иконка истины появится на главном экране',
           },
         ],
       };
@@ -365,6 +396,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
       return {
         ...base,
         browserLabel: 'Samsung Internet',
+        pointerPosition: 'bottom-right',
         steps: [
           {
             key: 'menu',
@@ -379,7 +411,31 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
           {
             key: 'confirm',
             title: 'подтвердите добавление',
-            subtitle: 'иконка истины сразу появится на главном экране',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'firefox' || browser === 'edge' || browser === 'opera') {
+      return {
+        ...base,
+        browserLabel: browser === 'firefox' ? 'Firefox' : browser === 'edge' ? 'Edge' : 'Opera',
+        pointerPosition: browser === 'edge' ? 'bottom-right' : 'top-right',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: browser === 'edge' ? 'кнопка меню внизу справа' : 'три точки в правом верхнем углу',
+          },
+          {
+            key: 'add_home',
+            title: 'нажмите «На главный экран»',
+            subtitle: 'или пункт «Установить приложение»',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите установку',
+            subtitle: 'иконка истины появится на главном экране',
           },
         ],
       };
@@ -387,6 +443,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
     return {
       ...base,
       browserLabel: browser === 'chrome' ? 'Chrome' : 'браузер Android',
+      pointerPosition: 'top-right',
       steps: [
         {
           key: 'menu',
@@ -401,7 +458,7 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
         {
           key: 'confirm',
           title: 'подтвердите установку',
-          subtitle: 'иконка истины сразу появится на главном экране',
+          subtitle: 'иконка истины появится на главном экране',
         },
       ],
     };
@@ -409,12 +466,13 @@ export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
 
   return {
     ...base,
-    browserLabel: browser === 'safari' ? 'Safari' : browser === 'yandex' ? 'Яндекс Браузер' : 'браузер',
+    browserLabel: browser === 'safari' ? 'Safari' : browser === 'yandex' ? 'Яндекс Браузер' : browser === 'chrome' ? 'Chrome' : 'браузер',
+    pointerPosition: 'top-right',
     steps: [
       {
         key: browser === 'safari' ? 'share' : 'menu',
-        title: browser === 'safari' ? 'нажмите «Поделиться» в Safari' : 'нажмите значок установки',
-        subtitle: browser === 'safari' ? 'в верхней панели браузера' : 'в адресной строке или в меню браузера',
+        title: browser === 'safari' ? 'нажмите «Поделиться»' : 'нажмите значок установки',
+        subtitle: browser === 'safari' ? 'в правом верхнем углу Safari' : 'в правом краю адресной строки',
       },
       {
         key: 'add_home',
