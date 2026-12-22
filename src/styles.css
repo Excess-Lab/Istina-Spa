@@ -3571,10 +3571,26 @@ istina-aura-wave,
 
 .rider-question-title {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
+  padding: 0 4px;
+  box-sizing: border-box;
   font-family: var(--font-display);
-  font-size: 27px;
-  line-height: 1.1;
+  font-size: clamp(20px, 6.2vw, 27px);
+  line-height: 1.12;
   color: var(--ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+
+.rider-question-title[data-size='md'] {
+  font-size: clamp(18px, 5.4vw, 23px);
+}
+
+.rider-question-title[data-size='sm'] {
+  font-size: clamp(16px, 4.4vw, 19px);
 }
 
 .rider-control-center {
