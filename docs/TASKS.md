@@ -137,6 +137,30 @@
   домены обновлены в `nginx/default.conf`, `index.html`, `public/sitemap.xml`,
   `public/robots.txt`, `.env.example`, `scripts/setup-env.mjs`, `backend/` и `docs/`.
 
+- [следующая] **Аудит: мастера в PostgreSQL (`specialty` -> `specialization`) и логи гидрации (Issue №20)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/20 —
+  исправить имя колонки `masters.specialization` в `backend/store/mvp-extension.mjs`
+  и логировать сбои `hydrateFromPostgres()` при старте.
+
+- [следующая] **Аудит: починить claim-ссылки сертификатов/абонементов и активацию `/claim` (Issue №21)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/21 —
+  строить ссылки от клиентского `APP_DOMAIN`, добавить `POST /api/client/claim`
+  с персистентностью в PostgreSQL и клиентский экран активации.
+
+- [следующая] **Аудит: общие push-уведомления per-client и очистка кэша/пушей при удалении профиля 152-ФЗ (Issue №22)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/22 —
+  убрать общее прочтение для `clientId: 0` и чистить `push_subscriptions` +
+  in-memory кэши при `anonymizeClientById`.
+
+- [следующая] **Аудит: защита от двойного начисления визита лояльности при правке завершённой записи (Issue №23)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/23 —
+  начислять `+1` визит только при переходе `prevStatus !== 'completed'`.
+
+- [следующая] **Аудит: обработка ошибок сохранения райдера и утечки ObjectURL/таймеров на фронте (Issue №24)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/24 —
+  проверять `res.ok` в `src/rider-flow.js`, вызывать `URL.revokeObjectURL` и
+  чистить таймеры в `src/home-screen.js`.
+
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
   полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
