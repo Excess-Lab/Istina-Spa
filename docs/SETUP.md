@@ -164,7 +164,6 @@ ISTINA_VAPID_SUBJECT=mailto:admin@istina.makark.ru
 
 ```bash
 cd /opt/istina-spa
-npm run build
 docker compose up -d --build
 ```
 
@@ -231,8 +230,6 @@ sudo certbot --nginx -d istina.makark.ru -d isadmin.makark.ru --redirect --hsts
 ```bash
 cd /opt/istina-spa
 git pull origin prod
-npm ci
-npm run build
 docker compose up -d --build
 ```
 База данных (`istina-pgdata`) и загруженные видео/иконки (`istina-uploads`) при этом не стираются.

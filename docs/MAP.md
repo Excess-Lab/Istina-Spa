@@ -7,7 +7,8 @@
 ## Конфигурация и инфраструктура
 
 - `package.json` — манифест проекта (ESM) и скрипты запуска тестов.
-- `Dockerfile` — контейнер сборки и запуска backend Node.js.
+- `Dockerfile` — multi-stage сборка: `backend` (Node.js), `frontend-builder` (`npm run build`) и `nginx` (статика из `dist/` + `nginx/default.conf`).
+- `.dockerignore` — исключения из контекста сборки Docker (`.env`, `node_modules`, `dist`, `uploads`, `.git`).
 - `docker-compose.yml` — единый контур PostgreSQL 16 + backend + Nginx (`127.0.0.1:8080`).
 - `nginx/default.conf` — конфиг Nginx: проксирование `/api/*` на backend и заголовки безопасности.
 - `.env.example` — шаблон переменных окружения без секретов.
