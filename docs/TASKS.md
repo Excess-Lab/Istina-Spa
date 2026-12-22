@@ -161,6 +161,25 @@
   проверять `res.ok` в `src/rider-flow.js`, вызывать `URL.revokeObjectURL` и
   чистить таймеры в `src/home-screen.js`.
 
+- [следующая] **Аудит: гонка сплеш-экрана в онбординге и потеря `birthDate` (Issue №25)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/25 —
+  дожидаться `/api/client/me` перед переходом со сплеша, восстанавливать
+  `birthDay`/`birthMonth` и проверять `res.ok` при сохранении онбординга.
+
+- [следующая] **Аудит: сдвиг часового пояса в календаре записей админки и валидация дат (Issue №26)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/26 —
+  передавать ISO с таймзоной из админки, группировать календарь по локальной
+  дате и валидировать `endAt > startAt` с 400 вместо 500.
+
+- [следующая] **Аудит: потоковая раздача видеовизиток вместо `readFileSync` + уборка дублей `safeWriteAuditLog` (Issue №27)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/27 —
+  перевести `/api/uploads/masters/:file` на `createReadStream` с `416`, удалить
+  мёртвые дубликаты `safeWriteAuditLog` в `backend/server.mjs`.
+
+- [следующая] **Аудит: персистентность журнала бэкапов `backup_runs` в PostgreSQL (Issue №28)**
+  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/28 —
+  передать `pgPool` в `vk-backup-service.mjs`, писать и гидрировать `backup_runs`.
+
 - [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
   (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
   полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
