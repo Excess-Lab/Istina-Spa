@@ -108,4 +108,6 @@ test('колода услуг в «Намекнуть» строится тол�
   assert.equal(homeSrc.includes('вечер в истине'), false);
   assert.equal(homeSrc.includes('тайга и тёплые камни'), false);
   assert.equal(homeSrc.includes('HINT_SERVICES'), false);
+  assert.match(homeSrc, /this\.passcodeEnabled = false;\s*this\.pushEnabled = false;/);
+  assert.equal(homeSrc.includes("'/api/client/loyalty/code'"), true);
 });

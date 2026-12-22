@@ -475,6 +475,26 @@ export function createApp({
         return sendJson(res, 200, { ok: true, ...result });
       }
 
+      if (method === 'POST' && path === '/api/client/loyalty/code') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession?.clientId) {
+          return sendJson(res, 401, { error: 'Client login is required.' });
+        }
+        const body = await readJsonBody(req);
+        const issued = mvp.issueLoyaltyCode(
+          clientSession.clientId,
+          String(body?.serviceTitle || 'визит истины').trim().slice(0, 120),
+        );
+        return sendJson(res, 201, {
+          ok: true,
+          code: issued.code,
+          expiresAt: issued.expiresAt,
+        });
+      }
+
       if (method === 'GET' && path === '/api/auth/yandex/url') {
         const returnTo = url.searchParams.get('returnTo') || '/';
         const { url: authorizeUrl, stateCookie } = yandexOAuth.buildAuthorizeUrl({ returnTo });
