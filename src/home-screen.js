@@ -1685,10 +1685,10 @@ export class IstinaHome extends LitElement {
     return html`
       <div class="pwa-edge-pointer is-${position}" aria-hidden="true">
         ${svg`
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             ${isUp
-              ? svg`<path d="M14 22V6" /><path d="M8 12l6-6 6 6" />`
-              : svg`<path d="M14 6v16" /><path d="M8 16l6 6 6-6" />`}
+              ? svg`<path d="M6.5 14.5L12 9l5.5 5.5" />`
+              : svg`<path d="M6.5 9.5L12 15l5.5-5.5" />`}
           </svg>
         `}
       </div>

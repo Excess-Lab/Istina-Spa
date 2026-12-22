@@ -1104,17 +1104,22 @@ istina-home {
 }
 
 .home-bottom-sheet.has-bottom-pointer {
-  margin-bottom: 64px;
-  border-radius: 38px;
+  width: calc(100% - 24px);
+  margin: 0 auto 74px;
+  padding: 12px;
+  border-radius: 36px;
+  corner-shape: squircle;
 }
 
 .pwa-edge-pointer {
   position: fixed;
   z-index: 60;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: var(--white);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   color: var(--accent, #51332e);
   display: flex;
   align-items: center;
@@ -1123,37 +1128,37 @@ istina-home {
 }
 
 .pwa-edge-pointer.is-bottom-center {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
   left: 50%;
   transform: translateX(-50%);
-  animation: pwaNudgeDownCenter 1.3s ease-in-out infinite;
+  animation: pwaNudgeDownCenter 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 
 .pwa-edge-pointer.is-bottom-right {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
-  right: 20px;
-  animation: pwaNudgeDown 1.3s ease-in-out infinite;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  right: 22px;
+  animation: pwaNudgeDown 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 
 .pwa-edge-pointer.is-top-right {
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: 20px;
-  animation: pwaNudgeUp 1.3s ease-in-out infinite;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: 22px;
+  animation: pwaNudgeUp 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 
 @keyframes pwaNudgeDownCenter {
   0%, 100% { transform: translate(-50%, 0); }
-  50% { transform: translate(-50%, 8px); }
+  50% { transform: translate(-50%, 6px); }
 }
 
 @keyframes pwaNudgeDown {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(8px); }
+  50% { transform: translateY(6px); }
 }
 
 @keyframes pwaNudgeUp {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
+  50% { transform: translateY(-6px); }
 }
 
 .home-quick-row {
