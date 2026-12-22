@@ -204,6 +204,13 @@ export class IstinaRiderFlow extends LitElement {
     const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
     const step = list[Math.min(this.stepIndex, list.length - 1)];
     const isLast = this.stepIndex >= list.length - 1;
+    const longestWordLen = Math.max(
+      0,
+      ...String(step.title || '')
+        .split(/[\s\n]+/)
+        .map((w) => w.length),
+    );
+    const titleSize = longestWordLen >= 14 ? 'sm' : longestWordLen >= 11 ? 'md' : 'lg';
 
     return html`
       <div
@@ -218,7 +225,7 @@ export class IstinaRiderFlow extends LitElement {
         <div class="sheet-handle hint-handle" @click=${this._close}></div>
 
         <div class="rider-step-body">
-          <h2 class="rider-question-title">
+          <h2 class="rider-question-title" data-size=${titleSize}>
             ${String(step.title || '').split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
           </h2>
 
