@@ -1047,6 +1047,52 @@ istina-home {
   color: rgba(0, 0, 0, 0.52);
 }
 
+.pwa-install-card {
+  gap: 14px;
+}
+
+.pwa-steps-list {
+  list-style: none;
+  margin: 2px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pwa-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--sheet-bg);
+  border-radius: 18px;
+  corner-shape: squircle;
+  padding: 12px 14px;
+}
+
+.pwa-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent, #51332e);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pwa-step-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink);
+  padding-top: 2px;
+}
+
 .home-quick-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

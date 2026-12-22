@@ -5,14 +5,17 @@ import {
   SCRIBBLE_PATHS,
   buildHintConfirmationCopy,
   buildHintServices,
+  detectPwaPlatform,
   formatPointsRu,
   formatRuPhoneInput,
   getCarouselActionConfig,
   getHintDeckOffset,
   getProfileInitial,
+  getPwaInstallGuide,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
+  shouldShowRiderBanner,
 } from '../src/core/home-state.js';
 
 test('кнопки карусели Главной соответствуют правилам посещения, абонемента и сертификата', () => {
@@ -118,4 +121,24 @@ test('колода услуг в «Намекнуть» строится тол�
   assert.equal(formatPointsRu(5), '5 баллов');
   assert.equal(formatPointsRu(11), '11 баллов');
   assert.equal(formatPointsRu(21), '21 балл');
+});
+
+test('баннер райдера показывается только при наличии записи и незаполненном райдере, а PWA-инструкция чиста от запрещённых символов', () => {
+  assert.equal(shouldShowRiderBanner({ appointment: null, riderFilled: false }), false);
+  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: true }), false);
+  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: false }), true);
+
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'), 'ios');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), 'android');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'desktop');
+
+  for (const platform of ['ios', 'android', 'desktop']) {
+    const guide = getPwaInstallGuide(platform);
+    assert.ok(guide.title.length > 0);
+    assert.equal(guide.steps.length, 3);
+    const fullText = [guide.title, guide.subtitle, ...guide.steps].join(' ');
+    assert.equal(fullText.includes('—'), false);
+    assert.equal(fullText.includes('·'), false);
+    assert.equal(fullText.includes('...'), false);
+  }
 });
