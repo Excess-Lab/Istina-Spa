@@ -24,6 +24,12 @@
 
 ## Задачи
 
+- [готово] **Баннер райдера при наличии записи на Главной и шторка-инструкция «На экран Домой» при первом входе**
+  (22.12.2026, `6c07b98`). Добавлены `shouldShowRiderBanner`, `detectPwaPlatform`,
+  `getPwaInstallGuide` в `src/core/home-state.js`, баннер райдера и PWA-шторка
+  с поддержкой `beforeinstallprompt` и повторным открытием из настроек Профиля
+  в `src/home-screen.js`. `npm run test:unit` (48/48) и `vite build` зелёные.
+
 - [готово] **Исправления по ревью: честный Web Push, серверный код лояльности и обработка ошибок клиента**
   (22.12.2026, `e33d14a`). Тумблер Web Push в Профиле синхронизируется с реальной
   подпиской (`Notification.permission` + `PushManager.getSubscription`) вместо
