@@ -1047,6 +1047,120 @@ istina-home {
   color: rgba(0, 0, 0, 0.52);
 }
 
+.pwa-install-card {
+  gap: 20px;
+  padding-top: 26px;
+  padding-bottom: 22px;
+  align-items: center;
+  text-align: center;
+}
+
+.pwa-step-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pwa-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.16);
+  transition: width 260ms var(--ease-soft, cubic-bezier(0.22, 1, 0.36, 1)), background 220ms ease;
+}
+
+.pwa-step-dot.is-active {
+  width: 22px;
+  background: var(--accent, #51332e);
+}
+
+.pwa-step-dot.is-done {
+  background: rgba(81, 51, 46, 0.45);
+}
+
+.pwa-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 6px;
+}
+
+.pwa-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.pwa-skip-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.44);
+  cursor: pointer;
+}
+
+.home-bottom-sheet.has-bottom-pointer {
+  width: calc(100% - 24px);
+  margin: 0 auto 74px;
+  padding: 12px;
+  border-radius: 36px;
+  corner-shape: squircle;
+}
+
+.pwa-edge-pointer {
+  position: fixed;
+  z-index: 60;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--accent, #51332e);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pwa-edge-pointer.is-bottom-center {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  animation: pwaNudgeDownCenter 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.pwa-edge-pointer.is-bottom-right {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  right: 22px;
+  animation: pwaNudgeDown 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.pwa-edge-pointer.is-top-right {
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: 22px;
+  animation: pwaNudgeUp 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes pwaNudgeDownCenter {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, 6px); }
+}
+
+@keyframes pwaNudgeDown {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(6px); }
+}
+
+@keyframes pwaNudgeUp {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
 .home-quick-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

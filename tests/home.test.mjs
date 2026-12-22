@@ -5,14 +5,18 @@ import {
   SCRIBBLE_PATHS,
   buildHintConfirmationCopy,
   buildHintServices,
+  detectPwaBrowser,
+  detectPwaPlatform,
   formatPointsRu,
   formatRuPhoneInput,
   getCarouselActionConfig,
   getHintDeckOffset,
   getProfileInitial,
+  getPwaInstallGuide,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
+  shouldShowRiderBanner,
 } from '../src/core/home-state.js';
 
 test('кнопки карусели Главной соответствуют правилам посещения, абонемента и сертификата', () => {
@@ -118,4 +122,57 @@ test('колода услуг в «Намекнуть» строится тол�
   assert.equal(formatPointsRu(5), '5 баллов');
   assert.equal(formatPointsRu(11), '11 баллов');
   assert.equal(formatPointsRu(21), '21 балл');
+});
+
+test('баннер райдера показывается только при наличии записи и незаполненном райдере, а PWA-инструкция чиста от запрещённых символов', () => {
+  assert.equal(shouldShowRiderBanner({ appointment: null, riderFilled: false }), false);
+  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: true }), false);
+  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: false }), true);
+
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'), 'ios');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), 'android');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'desktop');
+
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'), 'safari');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1'), 'chrome');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 YaBrowser/24.1.0 Mobile Safari/537.36'), 'yandex');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Telegram/10.0'), 'inapp');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) SamsungBrowser/23.0'), 'samsung');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) EdgA/120.0'), 'edge');
+  assert.equal(detectPwaBrowser('Mozilla/5.0 (Linux; Android 14) OPR/80.0'), 'opera');
+
+  assert.equal(getPwaInstallGuide('ios', 'safari').pointerPosition, 'bottom-center');
+  assert.equal(getPwaInstallGuide('ios', 'chrome').pointerPosition, 'top-right');
+  assert.equal(getPwaInstallGuide('android', 'yandex').pointerPosition, 'bottom-right');
+  assert.equal(getPwaInstallGuide('android', 'chrome').pointerPosition, 'top-right');
+
+  for (const [platform, browser] of [
+    ['ios', 'safari'],
+    ['ios', 'chrome'],
+    ['ios', 'yandex'],
+    ['ios', 'firefox'],
+    ['ios', 'edge'],
+    ['ios', 'inapp'],
+    ['android', 'chrome'],
+    ['android', 'yandex'],
+    ['android', 'samsung'],
+    ['android', 'firefox'],
+    ['android', 'edge'],
+    ['android', 'opera'],
+    ['desktop', 'safari'],
+    ['desktop', 'chrome'],
+  ]) {
+    const guide = getPwaInstallGuide(platform, browser);
+    assert.ok(guide.title.length > 0);
+    assert.ok(['bottom-center', 'bottom-right', 'top-right'].includes(guide.pointerPosition));
+    assert.equal(guide.steps.length, 3);
+    const fullText = [
+      guide.title,
+      guide.subtitle,
+      ...guide.steps.flatMap((s) => [s.title, s.subtitle]),
+    ].join(' ');
+    assert.equal(fullText.includes('—'), false);
+    assert.equal(fullText.includes('·'), false);
+    assert.equal(fullText.includes('...'), false);
+  }
 });

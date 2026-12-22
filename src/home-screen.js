@@ -18,14 +18,18 @@ import {
   STUDIO_COORDS,
   buildHintConfirmationCopy,
   buildHintServices,
+  detectPwaBrowser,
+  detectPwaPlatform,
   formatPointsRu,
   formatRuPhoneInput,
   getCarouselActionConfig,
   getHintDeckOffset,
   getProfileInitial,
+  getPwaInstallGuide,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
+  shouldShowRiderBanner,
 } from './core/home-state.js';
 import { triggerStepHaptic } from './core/haptics.js';
 import {
@@ -134,6 +138,7 @@ export class IstinaHome extends LitElement {
     practiceRunning: { type: Boolean },
     practiceSecondsLeft: { type: Number },
     activeProgram: { type: Object },
+    pwaStep: { type: Number },
   };
 
   constructor() {
@@ -201,6 +206,7 @@ export class IstinaHome extends LitElement {
     this.practiceRunning = false;
     this.practiceSecondsLeft = 7 * 60;
     this.activeProgram = null;
+    this.pwaStep = 0;
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -208,6 +214,13 @@ export class IstinaHome extends LitElement {
     this._toastTimer = null;
     this._closeTimer = null;
     this._masterCloseTimer = null;
+    this._pwaPromptTimer = null;
+    this._deferredInstallPrompt = null;
+    this._onBeforeInstallPrompt = (e) => {
+      e.preventDefault();
+      this._deferredInstallPrompt = e;
+      this.requestUpdate();
+    };
 
     // Прямой DOM-драг без Lit-ререндеров для 120Hz плавности
     this._dragSheetEl = null;
@@ -237,6 +250,8 @@ export class IstinaHome extends LitElement {
     this._loadClientDashboard();
     this._syncPushState();
     if (typeof window !== 'undefined') {
+      window.addEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
+      this._scheduleFirstVisitPwaGuide();
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(() => preloadStudioMap3d(), { timeout: 1500 });
       } else {
@@ -295,10 +310,63 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._metricHoldTimer);
     clearInterval(this._metricHoldInterval);
     clearTimeout(this._deleteConfirmTimer);
+    clearTimeout(this._pwaPromptTimer);
     clearInterval(this._practiceTimer);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
+    }
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
     }
+  }
+
+  _isStandalonePwa() {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
+      window.navigator?.standalone === true
+    );
+  }
+
+  _scheduleFirstVisitPwaGuide() {
+    if (this._isStandalonePwa()) return;
+    try {
+      if (window.localStorage.getItem('istina_pwa_prompt_seen') === '1') return;
+    } catch {
+      return;
+    }
+    clearTimeout(this._pwaPromptTimer);
+    this._pwaPromptTimer = setTimeout(() => {
+      if (!this.activeSheet && !this.masterCardOpen && this.activeTab === 'home') {
+        this._openSheet('pwa-install');
+      }
+    }, 950);
+  }
+
+  _markPwaGuideSeen() {
+    try {
+      window.localStorage.setItem('istina_pwa_prompt_seen', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async _triggerNativePwaInstall() {
+    if (!this._deferredInstallPrompt) return;
+    triggerStepHaptic();
+    const promptEvt = this._deferredInstallPrompt;
+    this._deferredInstallPrompt = null;
+    try {
+      promptEvt.prompt();
+      const outcome = await promptEvt.userChoice;
+      if (outcome?.outcome === 'accepted') {
+        this._showToast('приложение добавлено на экран домой');
+      }
+    } catch {
+      // ignore
+    }
+    this._markPwaGuideSeen();
+    this._closeSheet();
   }
 
   async _syncPushState() {
@@ -602,10 +670,16 @@ export class IstinaHome extends LitElement {
       this.hintRecipientPhone = '';
       this.hintPhoneShake = false;
     }
+    if (name === 'pwa-install') {
+      this.pwaStep = 0;
+    }
   }
 
   _closeSheet(fromDrag = false) {
     if (!this.activeSheet || this.closingSheet) return;
+    if (this.activeSheet === 'pwa-install') {
+      this._markPwaGuideSeen();
+    }
     this._stopBodyMetricHold();
     this.closingSheet = true;
     this._isDraggingSheet = false;
@@ -1606,6 +1680,125 @@ export class IstinaHome extends LitElement {
     `;
   }
 
+  _renderPwaEdgePointer(position) {
+    const isUp = position === 'top-right';
+    return html`
+      <div class="pwa-edge-pointer is-${position}" aria-hidden="true">
+        ${svg`
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            ${isUp
+              ? svg`<path d="M6.5 14.5L12 9l5.5 5.5" />`
+              : svg`<path d="M6.5 9.5L12 15l5.5-5.5" />`}
+          </svg>
+        `}
+      </div>
+    `;
+  }
+
+  _renderPwaInstallSheet() {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const platform = detectPwaPlatform(ua);
+    const browser = detectPwaBrowser(ua);
+    const guide = getPwaInstallGuide(platform, browser);
+    const hasNativePrompt = Boolean(this._deferredInstallPrompt);
+    const step = this.pwaStep || 0;
+    const currentStep = step > 0 ? guide.steps[Math.min(step - 1, guide.steps.length - 1)] : null;
+    const isLast = step >= guide.steps.length;
+    const showPointer = step === 1;
+    const isBottomPointer = showPointer && guide.pointerPosition.startsWith('bottom');
+
+    return html`
+      <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
+        ${showPointer ? this._renderPwaEdgePointer(guide.pointerPosition) : nothing}
+        <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
+        <div
+          class="home-bottom-sheet ${isBottomPointer ? 'has-bottom-pointer' : ''}"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="sheet-white-card pwa-install-card">
+            ${step > 0
+              ? html`
+                  <div class="pwa-step-dots" aria-label="шаг ${step} из ${guide.steps.length}">
+                    ${guide.steps.map(
+                      (_, idx) => html`
+                        <span class="pwa-step-dot ${idx + 1 === step ? 'is-active' : idx + 1 < step ? 'is-done' : ''}"></span>
+                      `,
+                    )}
+                  </div>
+                `
+              : nothing}
+
+            <div class="pwa-copy">
+              <div class="carousel-title">${step === 0 ? guide.title : currentStep.title}</div>
+              <div class="carousel-subtitle">${step === 0 ? guide.subtitle : currentStep.subtitle}</div>
+            </div>
+
+            ${step === 0
+              ? html`
+                  <div class="pwa-actions">
+                    <button
+                      type="button"
+                      class="btn-primary home-cta-btn sheet-full-cta"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (hasNativePrompt) {
+                          this._triggerNativePwaInstall();
+                        } else {
+                          this.pwaStep = 1;
+                        }
+                      }}
+                    >
+                      ${hasNativePrompt ? 'установить' : 'давайте'}
+                    </button>
+                    <button
+                      type="button"
+                      class="pwa-skip-btn"
+                      @click=${this._closeSheet}
+                    >
+                      позже
+                    </button>
+                  </div>
+                `
+              : html`
+                  <div class="pwa-actions">
+                    <button
+                      type="button"
+                      class="btn-primary home-cta-btn sheet-full-cta"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (isLast) {
+                          this._closeSheet();
+                        } else {
+                          this.pwaStep = step + 1;
+                        }
+                      }}
+                    >
+                      ${isLast ? 'готово' : 'далее'}
+                    </button>
+                    <button
+                      type="button"
+                      class="pwa-skip-btn"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        this.pwaStep = step - 1;
+                      }}
+                    >
+                      назад
+                    </button>
+                  </div>
+                `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   _renderVisitRatingSheet() {
     const score = this.visitRatingScore;
     const moodText =
@@ -1755,6 +1948,26 @@ export class IstinaHome extends LitElement {
                 <span></span>
               </button>
             </div>
+
+            ${!this._isStandalonePwa()
+              ? html`
+                  <button
+                    type="button"
+                    class="priv-row priv-row-btn"
+                    @click=${() => {
+                      triggerStepHaptic();
+                      this.pwaStep = 0;
+                      this.activeSheet = 'pwa-install';
+                      this.closingSheet = false;
+                    }}
+                  >
+                    <div>
+                      <div class="priv-row-title">добавить на экран домой</div>
+                      <div class="priv-row-sub">инструкция по установке приложения</div>
+                    </div>
+                  </button>
+                `
+              : nothing}
           </div>
 
           <div class="privacy-white-card">
@@ -2592,6 +2805,27 @@ export class IstinaHome extends LitElement {
                 </div>
 
                 <div class="home-blocks-stack">
+                  ${shouldShowRiderBanner(data)
+                    ? html`
+                        <div class="home-hint-card home-rider-banner">
+                          <div class="home-card-title">заполните райдер к визиту</div>
+                          <div class="home-card-desc">
+                            расскажите о желаемой силе массажа и акцентах, чтобы мастер подготовился заранее
+                          </div>
+                          <button
+                            type="button"
+                            class="btn-primary home-cta-btn"
+                            @click=${() => {
+                              triggerStepHaptic();
+                              this._openSheet('rider');
+                            }}
+                          >
+                            заполнить
+                          </button>
+                        </div>
+                      `
+                    : nothing}
+
                   <div class="home-hint-card">
                     <div class="home-card-title">намекнуть</div>
                     <div class="home-card-desc">
@@ -2694,6 +2928,7 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
+      ${this.activeSheet === 'pwa-install' ? this._renderPwaInstallSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow

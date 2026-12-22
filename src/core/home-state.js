@@ -201,3 +201,289 @@ export function getHintDeckOffset(index, activeIndex, total) {
   if (offset < -half) offset += total;
   return offset;
 }
+
+/**
+ * Баннер про заполнение райдера показывается на Главной только
+ * когда у гостя есть предстоящая запись и райдер ещё не заполнен.
+ */
+export function shouldShowRiderBanner(data) {
+  return Boolean(data?.appointment) && !Boolean(data?.riderFilled);
+}
+
+/**
+ * Определяет платформу для пошаговой инструкции «На экран Домой».
+ */
+export function detectPwaPlatform(userAgent = '') {
+  const ua = String(userAgent || '').toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  if (/android/.test(ua)) return 'android';
+  return 'desktop';
+}
+
+/**
+ * Определяет браузер пользователя (Safari, Chrome, Яндекс, Samsung, Firefox, Edge, Opera и встроенные in-app).
+ */
+export function detectPwaBrowser(userAgent = '') {
+  const ua = String(userAgent || '').toLowerCase();
+  if (/telegram|instagram|vkclient|fban|fbav|whatsapp|tiktok/.test(ua)) return 'inapp';
+  if (/yabrowser|yandex/.test(ua)) return 'yandex';
+  if (/samsungbrowser/.test(ua)) return 'samsung';
+  if (/edg|edgios|edga/.test(ua)) return 'edge';
+  if (/opr|opera|opt/.test(ua)) return 'opera';
+  if (/fxios|firefox/.test(ua)) return 'firefox';
+  if (/crios|chrome/.test(ua)) return 'chrome';
+  if (/safari/.test(ua) && !/android/.test(ua)) return 'safari';
+  return 'other';
+}
+
+/**
+ * Возвращает пошаговую инструкцию под конкретную платформу и браузер,
+ * включая физическое расположение кнопки браузера (pointerPosition).
+ */
+export function getPwaInstallGuide(platform = 'ios', browser = 'safari') {
+  const base = {
+    title: 'добавим на главный экран?',
+    subtitle: 'в одно нажатие на весь экран и напоминания о визитах',
+  };
+
+  if (platform === 'ios') {
+    if (browser === 'inapp') {
+      return {
+        ...base,
+        browserLabel: 'встроенный браузер',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'open_browser',
+            title: 'откройте в Safari',
+            subtitle: 'нажмите иконку браузера в правом нижнем углу экрана',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'в Safari нажмите «Поделиться» внизу и пролистайте меню',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'chrome') {
+      return {
+        ...base,
+        browserLabel: 'Chrome',
+        pointerPosition: 'top-right',
+        steps: [
+          {
+            key: 'share',
+            title: 'нажмите «Поделиться»',
+            subtitle: 'кнопка со стрелкой вверх в правом верхнем углу Chrome',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'пролистайте открывшееся меню чуть ниже',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'yandex') {
+      return {
+        ...base,
+        browserLabel: 'Яндекс Браузер',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: 'нажмите кнопку меню в правом нижнем углу',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'или «Поделиться» и затем «На экран «Домой»»',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'firefox' || browser === 'edge' || browser === 'opera') {
+      return {
+        ...base,
+        browserLabel: browser === 'firefox' ? 'Firefox' : browser === 'edge' ? 'Edge' : 'Opera',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'share',
+            title: 'нажмите «Поделиться»',
+            subtitle: 'кнопка в нижней панели браузера',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «На экран «Домой»»',
+            subtitle: 'пролистайте открывшееся меню чуть ниже',
+          },
+          {
+            key: 'confirm',
+            title: 'нажмите «Добавить»',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    return {
+      ...base,
+      browserLabel: 'Safari',
+      pointerPosition: 'bottom-center',
+      steps: [
+        {
+          key: 'share',
+          title: 'нажмите «Поделиться»',
+          subtitle: 'иконка со стрелкой вверх внизу по центру экрана',
+        },
+        {
+          key: 'add_home',
+          title: 'выберите «На экран «Домой»»',
+          subtitle: 'пролистайте открывшееся меню чуть ниже',
+        },
+        {
+          key: 'confirm',
+          title: 'нажмите «Добавить»',
+          subtitle: 'иконка истины появится на главном экране',
+        },
+      ],
+    };
+  }
+
+  if (platform === 'android') {
+    if (browser === 'yandex') {
+      return {
+        ...base,
+        browserLabel: 'Яндекс Браузер',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: 'три точки в правом нижнем углу Яндекс Браузера',
+          },
+          {
+            key: 'add_home',
+            title: 'нажмите «Добавить ярлык»',
+            subtitle: 'или «Установить приложение» в списке меню',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите добавление',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'samsung') {
+      return {
+        ...base,
+        browserLabel: 'Samsung Internet',
+        pointerPosition: 'bottom-right',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: 'три полоски в правом нижнем углу экрана',
+          },
+          {
+            key: 'add_home',
+            title: 'выберите «Добавить страницу»',
+            subtitle: 'затем нажмите «Главный экран»',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите добавление',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    if (browser === 'firefox' || browser === 'edge' || browser === 'opera') {
+      return {
+        ...base,
+        browserLabel: browser === 'firefox' ? 'Firefox' : browser === 'edge' ? 'Edge' : 'Opera',
+        pointerPosition: browser === 'edge' ? 'bottom-right' : 'top-right',
+        steps: [
+          {
+            key: 'menu',
+            title: 'откройте меню браузера',
+            subtitle: browser === 'edge' ? 'кнопка меню внизу справа' : 'три точки в правом верхнем углу',
+          },
+          {
+            key: 'add_home',
+            title: 'нажмите «На главный экран»',
+            subtitle: 'или пункт «Установить приложение»',
+          },
+          {
+            key: 'confirm',
+            title: 'подтвердите установку',
+            subtitle: 'иконка истины появится на главном экране',
+          },
+        ],
+      };
+    }
+    return {
+      ...base,
+      browserLabel: browser === 'chrome' ? 'Chrome' : 'браузер Android',
+      pointerPosition: 'top-right',
+      steps: [
+        {
+          key: 'menu',
+          title: 'откройте меню браузера',
+          subtitle: 'три точки в правом верхнем углу экрана',
+        },
+        {
+          key: 'add_home',
+          title: 'нажмите «Добавить на главный экран»',
+          subtitle: 'или пункт «Установить приложение»',
+        },
+        {
+          key: 'confirm',
+          title: 'подтвердите установку',
+          subtitle: 'иконка истины появится на главном экране',
+        },
+      ],
+    };
+  }
+
+  return {
+    ...base,
+    browserLabel: browser === 'safari' ? 'Safari' : browser === 'yandex' ? 'Яндекс Браузер' : browser === 'chrome' ? 'Chrome' : 'браузер',
+    pointerPosition: 'top-right',
+    steps: [
+      {
+        key: browser === 'safari' ? 'share' : 'menu',
+        title: browser === 'safari' ? 'нажмите «Поделиться»' : 'нажмите значок установки',
+        subtitle: browser === 'safari' ? 'в правом верхнем углу Safari' : 'в правом краю адресной строки',
+      },
+      {
+        key: 'add_home',
+        title: browser === 'safari' ? 'выберите «Добавить в Dock»' : 'выберите «Установить»',
+        subtitle: 'или пункт «Добавить на главный экран»',
+      },
+      {
+        key: 'confirm',
+        title: 'подтвердите установку',
+        subtitle: 'истина откроется как отдельное приложение',
+      },
+    ],
+  };
+}
