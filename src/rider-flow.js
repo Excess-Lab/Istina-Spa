@@ -54,8 +54,6 @@ export class IstinaRiderFlow extends LitElement {
     answers: { type: Object },
     saving: { type: Boolean },
     shakeError: { type: Boolean },
-    _sliderDragStepId: { state: true },
-    _sliderDragPct: { state: true },
   };
 
   constructor() {
@@ -65,9 +63,15 @@ export class IstinaRiderFlow extends LitElement {
     this.answers = {};
     this.saving = false;
     this.shakeError = false;
+    this._sliderDragging = false;
     this._sliderDragStepId = null;
-    this._sliderDragPct = null;
-    this._activeSliderEl = null;
+    this._sliderLivePct = null;
+    this._sliderRect = null;
+    this._sliderHitEl = null;
+    this._sliderThumbEl = null;
+    this._sliderFillEl = null;
+    this._sliderReadoutEl = null;
+    this._sliderLastIdx = null;
   }
 
   createRenderRoot() {
@@ -120,24 +124,38 @@ export class IstinaRiderFlow extends LitElement {
     const rawIdx = hasAnswer && Number.isFinite(Number(this.answers[step.id])) ? Math.round(Number(this.answers[step.id])) : fallbackIdx;
     const clampedIdx = Math.max(0, Math.min(maxIdx, rawIdx));
     const snapPct = maxIdx > 0 ? (clampedIdx / maxIdx) * 100 : 50;
-    const isDragging = this._sliderDragStepId === step.id && this._sliderDragPct !== null;
-    const pct = isDragging ? this._sliderDragPct : snapPct;
+    const isDragging = this._sliderDragging && this._sliderDragStepId === step.id;
+    const pct = isDragging && this._sliderLivePct !== null ? this._sliderLivePct : snapPct;
     const label = options[clampedIdx] ?? '';
     return { options, maxIdx, clampedIdx, pct, isDragging, label };
   }
 
-  _updateSliderFromPointer(step, railEl, clientX) {
-    if (!railEl) return;
-    const rect = railEl.getBoundingClientRect();
-    if (!rect.width) return;
+  _applySliderDom(pct) {
+    if (this._sliderThumbEl) {
+      this._sliderThumbEl.style.left = `${pct.toFixed(3)}%`;
+    }
+    if (this._sliderFillEl) {
+      this._sliderFillEl.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
+    }
+  }
+
+  _updateSliderFromPointer(step, clientX) {
+    const rect = this._sliderRect;
+    if (!rect || !rect.width) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const pct = ratio * 100;
+    this._sliderLivePct = pct;
+    // Прямой DOM-апдейт без ререндера Lit на каждый pointermove (120Hz плавность)
+    this._applySliderDom(pct);
+
     const options = Array.isArray(step?.options) ? step.options.filter(Boolean) : [];
     const maxIdx = Math.max(0, options.length - 1);
-    this._sliderDragStepId = step.id;
-    this._sliderDragPct = ratio * 100;
     const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
-    const prevIdx = this._getSliderState(step).clampedIdx;
-    if (nextIdx !== prevIdx || this.answers[step.id] === undefined) {
+    if (nextIdx !== this._sliderLastIdx || this.answers[step.id] === undefined) {
+      this._sliderLastIdx = nextIdx;
+      if (this._sliderReadoutEl) {
+        this._sliderReadoutEl.textContent = options[nextIdx] ?? '';
+      }
       this._setAnswer(step.id, nextIdx);
     }
   }
@@ -154,18 +172,26 @@ export class IstinaRiderFlow extends LitElement {
         // ignore synthetic events
       }
     }
-    this._activeSliderEl = railEl;
-    this._updateSliderFromPointer(step, railEl, event.clientX);
+    this._sliderDragging = true;
+    this._sliderDragStepId = step.id;
+    this._sliderRect = railEl.getBoundingClientRect();
+    this._sliderHitEl = hitEl;
+    this._sliderThumbEl = railEl.querySelector('.rider-slider-thumb');
+    this._sliderFillEl = railEl.querySelector('.rider-slider-fill');
+    this._sliderReadoutEl = hitEl.closest('.rider-slider-wrap')?.querySelector('.rider-slider-readout') || null;
+    this._sliderLastIdx = this._getSliderState(step).clampedIdx;
+    hitEl.classList.add('is-dragging');
+    this._updateSliderFromPointer(step, event.clientX);
   }
 
   _onSliderPointerMove(step, event) {
-    if (this._sliderDragStepId !== step.id || !this._activeSliderEl) return;
+    if (!this._sliderDragging || this._sliderDragStepId !== step.id) return;
     event.stopPropagation();
-    this._updateSliderFromPointer(step, this._activeSliderEl, event.clientX);
+    this._updateSliderFromPointer(step, event.clientX);
   }
 
   _onSliderPointerEnd(step, event) {
-    if (this._sliderDragStepId !== step.id) return;
+    if (!this._sliderDragging || this._sliderDragStepId !== step.id) return;
     event.stopPropagation();
     const hitEl = event.currentTarget;
     if (typeof hitEl.releasePointerCapture === 'function' && event.pointerId !== undefined) {
@@ -175,9 +201,18 @@ export class IstinaRiderFlow extends LitElement {
         // ignore
       }
     }
+    hitEl.classList.remove('is-dragging');
+    this._sliderDragging = false;
     this._sliderDragStepId = null;
-    this._sliderDragPct = null;
-    this._activeSliderEl = null;
+    this._sliderLivePct = null;
+    this._sliderRect = null;
+    this._sliderHitEl = null;
+    const snapPct = this._getSliderState(step).pct;
+    this._applySliderDom(snapPct);
+    this._sliderThumbEl = null;
+    this._sliderFillEl = null;
+    this._sliderReadoutEl = null;
+    this.requestUpdate();
   }
 
   _onSliderKeyDown(step, event) {
@@ -359,6 +394,8 @@ export class IstinaRiderFlow extends LitElement {
                         aria-valuemax=${String(s.maxIdx)}
                         aria-valuenow=${String(s.clampedIdx)}
                         aria-valuetext=${s.label}
+                        @touchstart=${(e) => e.stopPropagation()}
+                        @touchmove=${(e) => e.stopPropagation()}
                         @pointerdown=${(e) => this._onSliderPointerDown(step, e)}
                         @pointermove=${(e) => this._onSliderPointerMove(step, e)}
                         @pointerup=${(e) => this._onSliderPointerEnd(step, e)}
@@ -366,7 +403,7 @@ export class IstinaRiderFlow extends LitElement {
                         @keydown=${(e) => this._onSliderKeyDown(step, e)}
                       >
                         <div class="rider-slider-rail">
-                          <div class="rider-slider-fill" style="width: ${s.pct}%"></div>
+                          <div class="rider-slider-fill" style="transform: scaleX(${(s.pct / 100).toFixed(4)})"></div>
                           <div class="rider-slider-thumb" style="left: ${s.pct}%"></div>
                         </div>
                       </div>
