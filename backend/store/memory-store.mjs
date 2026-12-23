@@ -56,14 +56,43 @@ export function createMemoryStore({ keyRing }) {
     };
   }
 
-  async function upsertClientByYandexId({ yandexId, fullName = '', email = null, phone = null }) {
+  async function upsertClientByYandexId({
+    yandexId,
+    fullName = '',
+    email = null,
+    phone = null,
+    yandexLogin = null,
+    yandexFirstName = null,
+    yandexLastName = null,
+    yandexDisplayName = null,
+  }) {
     const cleanYandexId = String(yandexId || '').trim();
     if (!cleanYandexId) {
       throw Object.assign(new Error('Yandex ID is required.'), { statusCode: 400 });
     }
+    const yandexProfile = {
+      login: yandexLogin ? String(yandexLogin).trim() : null,
+      firstName: yandexFirstName ? String(yandexFirstName).trim() : null,
+      lastName: yandexLastName ? String(yandexLastName).trim() : null,
+      displayName: yandexDisplayName ? String(yandexDisplayName).trim() : null,
+    };
+    const hasYandexMeta = Boolean(
+      yandexProfile.login || yandexProfile.firstName || yandexProfile.lastName || yandexProfile.displayName,
+    );
     const candidates = computeBlindIndexCandidates(keyRing, cleanYandexId, { context: 'clients:yandex_id' });
     for (const row of rawClients.values()) {
       if (row.yandex_id_bidx && candidates.includes(row.yandex_id_bidx)) {
+        if (hasYandexMeta) {
+          const prevMeta = row.metadata_enc
+            ? decryptJson(keyRing, row.metadata_enc, { aad: `clients:metadata:${row.id}` })
+            : {};
+          const nextMeta = {
+            ...(prevMeta || {}),
+            yandexProfile: { ...(prevMeta?.yandexProfile || {}), ...yandexProfile },
+          };
+          row.metadata_enc = encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${row.id}` });
+          row.updated_at = new Date().toISOString();
+        }
         return { client: decryptClientRow(row), isNew: false };
       }
     }
@@ -72,6 +101,7 @@ export function createMemoryStore({ keyRing }) {
     const now = new Date().toISOString();
     const normalizedEmail = normalizeEmail(email);
     const normalizedPhone = normalizePhone(phone);
+    const initMeta = hasYandexMeta ? { yandexProfile } : null;
     const row = {
       id,
       yandex_id_bidx: computeBlindIndex(keyRing, cleanYandexId, { context: 'clients:yandex_id' }),
@@ -83,7 +113,7 @@ export function createMemoryStore({ keyRing }) {
       email_enc: normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
       birth_date_enc: null,
       visits_count: 0,
-      metadata_enc: null,
+      metadata_enc: initMeta ? encryptJson(keyRing, initMeta, { aad: `clients:metadata:${id}` }) : null,
       anonymized_at: null,
       created_at: now,
       updated_at: now,
@@ -267,6 +297,14 @@ export function createMemoryStore({ keyRing }) {
   }
 
   async function createAppointment({ clientId, masterId = null, serviceId = null, startAt, endAt, notes = null }) {
+    const startMs = Date.parse(String(startAt || ''));
+    const endMs = Date.parse(String(endAt || ''));
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      throw Object.assign(
+        new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+        { statusCode: 400 },
+      );
+    }
     if (!rawClients.has(Number(clientId))) {
       throw Object.assign(new Error('Client not found.'), { statusCode: 404 });
     }
@@ -315,6 +353,16 @@ export function createMemoryStore({ keyRing }) {
   async function updateAppointment(id, patch = {}) {
     const row = rawAppointments.get(Number(id));
     if (!row) return null;
+    if (patch.startAt !== undefined || patch.endAt !== undefined) {
+      const nextStartMs = Date.parse(String(patch.startAt ?? row.start_at));
+      const nextEndMs = Date.parse(String(patch.endAt ?? row.end_at));
+      if (!Number.isFinite(nextStartMs) || !Number.isFinite(nextEndMs) || nextEndMs <= nextStartMs) {
+        throw Object.assign(
+          new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+          { statusCode: 400 },
+        );
+      }
+    }
     if (patch.status) row.status = String(patch.status);
     if (patch.startAt) row.start_at = String(patch.startAt);
     if (patch.endAt) row.end_at = String(patch.endAt);

@@ -23,11 +23,66 @@ export function createVkBackupService({
   collectSnapshot,
   env = process.env,
   fetchFn = null,
+  pool = null,
 } = {}) {
   const vkToken = String(env.ISTINA_VK_BACKUP_TOKEN || '').trim();
   const vkPeerId = String(env.ISTINA_VK_BACKUP_PEER_ID || '').trim();
   const history = [];
   let seqRun = 1;
+
+  function persistRun(record) {
+    if (!pool) return;
+    pool
+      .query(
+        `INSERT INTO backup_runs (target, status, filename, bytes, sha256, vk_attachment, actor_email, error_text, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          record.target,
+          record.status,
+          record.filename,
+          Number(record.bytes) || 0,
+          record.sha256 || '',
+          record.vkAttachment || '',
+          record.actorEmail || '',
+          record.error || '',
+          record.createdAt || new Date().toISOString(),
+        ],
+      )
+      .catch((err) => {
+        console.error('[vk-backup-pg] persist error:', err?.message || err);
+      });
+  }
+
+  async function hydrateFromPostgres() {
+    if (!pool) return;
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, target, status, filename, bytes, sha256, vk_attachment, actor_email, error_text, created_at
+         FROM backup_runs
+         ORDER BY created_at ASC, id ASC
+         LIMIT 200`,
+      );
+      history.length = 0;
+      for (const r of rows) {
+        const id = Number(r.id);
+        if (Number.isFinite(id) && id >= seqRun) seqRun = id + 1;
+        history.push({
+          id,
+          target: r.target,
+          status: r.status,
+          filename: r.filename,
+          bytes: Number(r.bytes) || 0,
+          sha256: r.sha256 || '',
+          vkAttachment: r.vk_attachment || '',
+          actorEmail: r.actor_email || '',
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          error: r.error_text || '',
+        });
+      }
+    } catch (err) {
+      console.error('[vk-backup-pg] hydrate error:', err?.message || err);
+    }
+  }
 
   function getStatus() {
     return {
@@ -114,6 +169,7 @@ export function createVkBackupService({
       error: '',
     };
     history.push(record);
+    persistRun(record);
     return { record, archive };
   }
 
@@ -197,6 +253,7 @@ export function createVkBackupService({
         error: '',
       };
       history.push(record);
+      persistRun(record);
       return { record };
     } catch (err) {
       const record = {
@@ -211,6 +268,7 @@ export function createVkBackupService({
         error: String(err?.message || 'VK backup failed'),
       };
       history.push(record);
+      persistRun(record);
       const outErr = new Error(record.error);
       outErr.statusCode = 502;
       throw outErr;
@@ -223,5 +281,6 @@ export function createVkBackupService({
     buildEncryptedArchive,
     runLocalDownload,
     runVkUpload,
+    hydrateFromPostgres,
   });
 }

@@ -86,6 +86,7 @@ export class IstinaAdmin extends LitElement {
     clients: { type: Array },
     hints: { type: Array },
     loyaltyAccounts: { type: Array },
+    reviewBonusClaims: { type: Array },
     subscriptions: { type: Array },
     certificates: { type: Array },
     masters: { type: Array },
@@ -149,6 +150,8 @@ export class IstinaAdmin extends LitElement {
     qbTime: { type: String },
     qbDuration: { type: Number },
     qbNotes: { type: String },
+    qbSubmitting: { type: Boolean },
+    qbError: { type: String },
   };
 
   constructor() {
@@ -164,6 +167,7 @@ export class IstinaAdmin extends LitElement {
     this.clients = [];
     this.hints = [];
     this.loyaltyAccounts = [];
+    this.reviewBonusClaims = [];
     this.subscriptions = [];
     this.certificates = [];
     this.masters = [];
@@ -176,6 +180,15 @@ export class IstinaAdmin extends LitElement {
       address: 'ул. 40 лет Победы, 1, Волжский',
       addressHint: '',
       detailsNote: '',
+      loyaltyMaxSpendPercent: 10,
+      loyaltyPointsTtlDays: 0,
+      reviewBonusEnabled: true,
+      reviewBonusUrl: 'https://yandex.ru/maps/',
+      reviewBonusPoints: 1000,
+      reviewBonusTitle: 'оцените визит в истине',
+      reviewBonusSubtitle: 'оставьте отзыв на Яндекс Картах и получите бонусы на следующий ритуал',
+      reviewBonusModerationHours: 24,
+      reviewBonusModerationText: 'в течение 24 часов',
       loyaltyTiers: [
         { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
         { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -241,6 +254,8 @@ export class IstinaAdmin extends LitElement {
     this.qbTime = '15:00';
     this.qbDuration = 90;
     this.qbNotes = '';
+    this.qbSubmitting = false;
+    this.qbError = '';
     this._toastTimer = null;
   }
 
@@ -328,6 +343,7 @@ export class IstinaAdmin extends LitElement {
         auditRes,
         servicesRes,
         passkeysRes,
+        reviewBonusRes,
       ] = await Promise.all([
         this._api('/api/istina/calendar'),
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
@@ -343,6 +359,7 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/audit?limit=40'),
         this._api('/api/istina/services'),
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
+        this._api('/api/istina/review-bonus').catch(() => ({ claims: [] })),
       ]);
       this.appointments = calendarRes?.appointments || [];
       this.clients = clientsRes.clients || [];
@@ -360,6 +377,7 @@ export class IstinaAdmin extends LitElement {
       this.auditLogs = auditRes?.logs || [];
       this.services = servicesRes?.services || [];
       this.passkeys = passkeysRes?.passkeys || [];
+      this.reviewBonusClaims = reviewBonusRes?.claims || [];
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
       }
@@ -720,7 +738,7 @@ export class IstinaAdmin extends LitElement {
         method: 'POST',
         body: { title: this.newSubTitle, totalVisits: Number(this.newSubTotal) || 5 },
       });
-      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
       await this._loadAll();
       this._notify('абонемент создан');
     } catch (err) {
@@ -749,7 +767,7 @@ export class IstinaAdmin extends LitElement {
           serviceTitle: this.newCertService,
         },
       });
-      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
       await this._loadAll();
       this._notify('сертификат выпущен');
     } catch (err) {
@@ -869,6 +887,19 @@ export class IstinaAdmin extends LitElement {
       this._notify('push-уведомления админу о новых намёках включены');
     } catch (err) {
       this._notify(err.message || 'push будут активны на https');
+    }
+  }
+
+  async _handleResolveReviewBonus(clientId, decision) {
+    try {
+      await this._api(`/api/istina/review-bonus/${clientId}/resolve`, {
+        method: 'POST',
+        body: { decision },
+      });
+      await this._loadAll();
+      this._notify(decision === 'approve' ? 'отзыв подтверждён, бонусы начислены' : 'заявка отклонена');
+    } catch (err) {
+      this._notify(err.message);
     }
   }
 
@@ -1053,7 +1084,7 @@ export class IstinaAdmin extends LitElement {
       const d = new Date(base);
       d.setDate(base.getDate() + i);
       const key = toLocalDateKey(d);
-      const count = this.appointments.filter((a) => String(a.startAt || '').startsWith(key)).length;
+      const count = this.appointments.filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === key).length;
       days.push({
         key,
         weekday: fmtWd.format(d),
@@ -1066,25 +1097,40 @@ export class IstinaAdmin extends LitElement {
 
   async _handleQuickBook(e) {
     e.preventDefault();
+    if (this.qbSubmitting) return;
+    this.qbError = '';
+    this.qbSubmitting = true;
     try {
       let clientId = this.qbClientId ? Number(this.qbClientId) : 0;
       if (!clientId) {
         if (!this.qbGuestName.trim() || !this.qbGuestPhone.trim()) {
-          this._notify('выберите гостя или введите имя и телефон');
+          this.qbError = 'выберите гостя из списка или введите имя и телефон';
+          this._notify(this.qbError);
           return;
         }
         const created = await this._api('/api/istina/clients/create', {
           method: 'POST',
-          body: { fullName: this.qbGuestName.trim(), phone: this.qbGuestPhone.trim() },
+          body: {
+            fullName: this.qbGuestName.trim(),
+            phone: this.qbGuestPhone.trim(),
+            reuseIfExists: true,
+          },
         });
         clientId = created.client?.id;
       }
+      if (!clientId) {
+        throw new Error('не удалось определить гостя для записи');
+      }
 
-      const startIso = `${this.qbDate}T${this.qbTime}:00`;
-      const startDate = new Date(startIso);
+      const cleanDate = String(this.qbDate || '').trim();
+      const cleanTime = String(this.qbTime || '15:00').trim().slice(0, 5);
+      const startDate = new Date(`${cleanDate}T${cleanTime}:00`);
+      if (!cleanDate || !Number.isFinite(startDate.getTime())) {
+        throw new Error('укажите корректную дату и время записи');
+      }
       const endDate = new Date(startDate.getTime() + (Number(this.qbDuration) || 60) * 60000);
-      const pad = (n) => String(n).padStart(2, '0');
-      const endIso = `${toLocalDateKey(endDate)}T${pad(endDate.getHours())}:${pad(endDate.getMinutes())}:00`;
+      const startIso = startDate.toISOString();
+      const endIso = endDate.toISOString();
 
       const notesParts = [];
       if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
@@ -1101,14 +1147,18 @@ export class IstinaAdmin extends LitElement {
         },
       });
 
-      this.calendarDate = this.qbDate;
+      this.calendarDate = cleanDate;
       this.qbGuestName = '';
       this.qbGuestPhone = '';
       this.qbNotes = '';
+      this.qbError = '';
       await this._loadAll();
       this._notify('запись создана в календаре');
     } catch (err) {
-      this._notify(err.message);
+      this.qbError = err.message || 'не удалось создать запись';
+      this._notify(this.qbError);
+    } finally {
+      this.qbSubmitting = false;
     }
   }
 
@@ -1124,8 +1174,11 @@ export class IstinaAdmin extends LitElement {
 
   _startEditAppt(a) {
     this.editingApptId = a.id;
-    this.editApptDate = String(a.startAt || '').slice(0, 10) || this.calendarDate;
-    this.editApptTime = String(a.startAt || '').slice(11, 16) || '12:00';
+    const d = a.startAt ? new Date(a.startAt) : null;
+    const valid = d && Number.isFinite(d.getTime());
+    const pad = (n) => String(n).padStart(2, '0');
+    this.editApptDate = valid ? toLocalDateKey(d) : this.calendarDate;
+    this.editApptTime = valid ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '12:00';
     const durMin = Math.max(
       15,
       Math.round((Date.parse(a.endAt) - Date.parse(a.startAt)) / 60000) || 60,
@@ -1139,10 +1192,10 @@ export class IstinaAdmin extends LitElement {
     e.preventDefault();
     if (!this.editingApptId) return;
     try {
-      const startIso = `${this.editApptDate}T${this.editApptTime}:00`;
-      const endMs = Date.parse(startIso) + (Number(this.editApptDuration) || 60) * 60000;
-      const endDate = new Date(endMs);
-      const endIso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}T${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}:00`;
+      const startDate = new Date(`${this.editApptDate}T${this.editApptTime}:00`);
+      const endDate = new Date(startDate.getTime() + (Number(this.editApptDuration) || 60) * 60000);
+      const startIso = startDate.toISOString();
+      const endIso = endDate.toISOString();
       await this._api(`/api/istina/appointments/${this.editingApptId}`, {
         method: 'PATCH',
         body: {
@@ -1210,7 +1263,7 @@ export class IstinaAdmin extends LitElement {
     if (!this.authenticated) return this._renderLogin();
 
     const todayKey = toLocalDateKey(new Date());
-    const todayApptsCount = this.appointments.filter((a) => String(a.startAt || '').startsWith(todayKey)).length;
+    const todayApptsCount = this.appointments.filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === todayKey).length;
 
     const tabCounts = {
       calendar: todayApptsCount || this.appointments.length,
@@ -1349,7 +1402,7 @@ export class IstinaAdmin extends LitElement {
             ? (() => {
                 const weekDays = this._getCalendarWeekDays();
                 const dayAppts = this.appointments
-                  .filter((a) => String(a.startAt || '').startsWith(this.calendarDate))
+                  .filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === this.calendarDate)
                   .sort((a, b) => String(a.startAt).localeCompare(String(b.startAt)));
                 const clientMap = new Map(this.clients.map((c) => [c.id, c]));
                 const masterMap = new Map(this.masters.map((m) => [m.id, m]));
@@ -1699,7 +1752,10 @@ export class IstinaAdmin extends LitElement {
                         />
                       </label>
 
-                      <button type="submit" class="btn-primary home-cta-btn">записать гостя</button>
+                      ${this.qbError ? html`<p class="admin-error">${this.qbError}</p>` : nothing}
+                      <button type="submit" class="btn-primary home-cta-btn" ?disabled=${this.qbSubmitting}>
+                        ${this.qbSubmitting ? 'записываем' : 'записать гостя'}
+                      </button>
                     </form>
                   </div>
                 `;
@@ -2072,7 +2128,7 @@ export class IstinaAdmin extends LitElement {
                       />
                     </label>
                     <label class="admin-field">
-                      <span>списать баллов (до 10% от услуги)</span>
+                      <span>списать баллов (до ${this.settings.loyaltyMaxSpendPercent ?? 10}% от услуги)</span>
                       <input
                         type="number"
                         min="0"
@@ -2106,8 +2162,185 @@ export class IstinaAdmin extends LitElement {
                         </div>
                       `,
                     )}
-                    <button type="submit" class="btn-primary home-cta-btn">сохранить уровни</button>
+                    <div class="admin-inline-form" style="margin-top: 12px">
+                      <label class="admin-field" style="flex: 1">
+                        <span>макс. списание баллами (%)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          .value=${String(this.settings.loyaltyMaxSpendPercent ?? 10)}
+                          @input=${(e) => {
+                            this.settings = {
+                              ...this.settings,
+                              loyaltyMaxSpendPercent: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
+                            };
+                          }}
+                        />
+                      </label>
+                      <label class="admin-field" style="flex: 1">
+                        <span>срок жизни баллов (дней, 0 = бессрочно)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="1825"
+                          .value=${String(this.settings.loyaltyPointsTtlDays ?? 0)}
+                          @input=${(e) => {
+                            this.settings = {
+                              ...this.settings,
+                              loyaltyPointsTtlDays: Math.max(0, Math.min(1825, Number(e.target.value) || 0)),
+                            };
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить правила лояльности</button>
                   </form>
+                </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">бонус за отзыв на Яндекс Картах</h2>
+                    <p class="admin-sub">показывается гостю один раз после первого завершённого визита</p>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="admin-chip ${this.settings.reviewBonusEnabled ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.settings = { ...this.settings, reviewBonusEnabled: !this.settings.reviewBonusEnabled };
+                        }}
+                      >
+                        ${this.settings.reviewBonusEnabled ? 'включено' : 'выключено'}
+                      </button>
+                    </div>
+                    <label class="admin-field">
+                      <span>ссылка на карточку в Яндекс Картах</span>
+                      <input
+                        type="text"
+                        placeholder="https://yandex.ru/maps/org/..."
+                        .value=${this.settings.reviewBonusUrl || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusUrl: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <div class="admin-inline-form">
+                      <label class="admin-field" style="flex: 1">
+                        <span>бонусов за отзыв</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="50000"
+                          .value=${String(this.settings.reviewBonusPoints ?? 1000)}
+                          @input=${(e) => {
+                            this.settings = { ...this.settings, reviewBonusPoints: Number(e.target.value) || 0 };
+                          }}
+                        />
+                      </label>
+                      <label class="admin-field" style="flex: 1">
+                        <span>модерация (часов)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="720"
+                          .value=${String(this.settings.reviewBonusModerationHours ?? 24)}
+                          @input=${(e) => {
+                            this.settings = { ...this.settings, reviewBonusModerationHours: Number(e.target.value) || 24 };
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <label class="admin-field">
+                      <span>заголовок предложения</span>
+                      <input
+                        type="text"
+                        .value=${this.settings.reviewBonusTitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusTitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>подзаголовок</span>
+                      <input
+                        type="text"
+                        .value=${this.settings.reviewBonusSubtitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusSubtitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>текст срока модерации (после возврата гостя)</span>
+                      <input
+                        type="text"
+                        placeholder="в течение 24 часов"
+                        .value=${this.settings.reviewBonusModerationText || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusModerationText: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить настройки отзыва</button>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">проверка отзывов на Яндекс Картах</h2>
+                    <p class="admin-sub">
+                      ожидают проверки: ${(this.reviewBonusClaims || []).filter((c) => c.status === 'pending').length}
+                    </p>
+                    <div class="admin-list">
+                      ${(this.reviewBonusClaims || []).length
+                        ? this.reviewBonusClaims.map((c) => {
+                            const yaFullName = [c.yandexFirstName, c.yandexLastName].filter(Boolean).join(' ').trim();
+                            const yaHandle = c.yandexLogin ? `@${c.yandexLogin}` : c.yandexEmail || '';
+                            return html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${yaFullName || c.clientName}</div>
+                                  <div class="admin-row-meta">
+                                    ${yaHandle ? `Яндекс: ${yaHandle}` : 'Яндекс ID без логина'}
+                                    ${yaFullName && c.clientName && yaFullName !== c.clientName
+                                      ? `, в приложении: ${c.clientName}`
+                                      : ''}
+                                  </div>
+                                  <div class="admin-row-meta">
+                                    +${c.points} б, статус:
+                                    ${c.status === 'pending'
+                                      ? c.overdue
+                                        ? 'нужно проверить (срок истёк)'
+                                        : 'на проверке'
+                                      : c.status === 'approved'
+                                        ? 'подтверждён'
+                                        : 'отклонён'}
+                                  </div>
+                                </div>
+                                ${c.status === 'pending'
+                                  ? html`
+                                      <div class="admin-row-actions">
+                                        <button
+                                          type="button"
+                                          class="admin-chip is-on"
+                                          @click=${() => this._handleResolveReviewBonus(c.clientId, 'approve')}
+                                        >
+                                          подтвердить +${c.points} б
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip"
+                                          @click=${() => this._handleResolveReviewBonus(c.clientId, 'reject')}
+                                        >
+                                          отклонить
+                                        </button>
+                                      </div>
+                                    `
+                                  : nothing}
+                              </div>
+                            `;
+                          })
+                        : html`<div class="admin-empty">заявок на проверку отзывов пока нет</div>`}
+                    </div>
+                  </div>
                 </div>
 
                 <div class="admin-card admin-stack" style="margin-top: 16px">

@@ -32,6 +32,7 @@ import {
   isValidRuPhone,
   resolveBookingAction,
   shouldShowPwaInstallPrompt,
+  shouldShowReviewBonusPrompt,
   shouldShowRiderBanner,
 } from './core/home-state.js';
 import { triggerStepHaptic } from './core/haptics.js';
@@ -143,6 +144,8 @@ export class IstinaHome extends LitElement {
     practiceSecondsLeft: { type: Number },
     activeProgram: { type: Object },
     pwaStep: { type: Number },
+    reviewBonusPendingView: { type: Boolean },
+    reviewCardTilting: { type: Boolean },
   };
 
   constructor() {
@@ -185,6 +188,15 @@ export class IstinaHome extends LitElement {
       addressHint: '',
       coords: STUDIO_COORDS,
       detailsNote: '',
+      loyaltyMaxSpendPercent: 10,
+      loyaltyPointsTtlDays: 0,
+      reviewBonusEnabled: true,
+      reviewBonusUrl: 'https://yandex.ru/maps/',
+      reviewBonusPoints: 1000,
+      reviewBonusTitle: 'оцените визит в истине',
+      reviewBonusSubtitle: 'оставьте отзыв на Яндекс Картах и получите бонусы на следующий ритуал',
+      reviewBonusModerationHours: 24,
+      reviewBonusModerationText: 'в течение 24 часов',
       loyaltyTiers: [
         { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
         { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -214,6 +226,24 @@ export class IstinaHome extends LitElement {
     this.practiceSecondsLeft = 7 * 60;
     this.activeProgram = null;
     this.pwaStep = 0;
+    this.reviewBonusPendingView = false;
+    this.reviewCardTilting = false;
+    this._reviewPromptTimer = null;
+    this._reviewIdleRaf = 0;
+    this._reviewGyroActive = false;
+    this._reviewKeyTilt = { rx: 0, ry: 0 };
+    this._reviewSpring = { rx: 0, ry: 0, vrx: 0, vry: 0, tx: 0, ty: 0 };
+    this._onReviewGyro = (ev) => this._handleReviewGyro(ev);
+    this._onReviewKeyGlobal = (ev) => {
+      if (this.activeSheet === 'review-bonus' && ev.key === 'Escape') {
+        ev.preventDefault();
+        this._handleReviewBonusLater();
+      }
+    };
+    this._onReviewReturnVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this._checkReviewBonusReturn();
+    };
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -265,15 +295,50 @@ export class IstinaHome extends LitElement {
     this._loadStudioConfig();
     this._loadClientDashboard();
     this._syncPushState();
+    this._handleIncomingClaim();
     if (typeof window !== 'undefined') {
       window.addEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.addEventListener('appinstalled', this._onAppInstalled);
+      window.addEventListener('focus', this._onReviewReturnVisible);
+      window.addEventListener('pageshow', this._onReviewReturnVisible);
+      document.addEventListener('visibilitychange', this._onReviewReturnVisible);
       this._scheduleFirstVisitPwaGuide();
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(() => preloadStudioMap3d(), { timeout: 1500 });
       } else {
         setTimeout(() => preloadStudioMap3d(), 700);
       }
+    }
+  }
+
+  async _handleIncomingClaim() {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== '/claim') return;
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get('type');
+    const token = params.get('token');
+    if (!type || !token) return;
+    try {
+      const res = await fetch('/api/client/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ type, token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // ignore
+      }
+      if (!res.ok) {
+        this._showToast(data.error || 'не удалось активировать ссылку');
+        return;
+      }
+      await this._loadClientDashboard();
+      this._showToast(type === 'subscription' ? 'абонемент добавлен в ваш кабинет' : 'сертификат добавлен в ваш кабинет');
+    } catch {
+      this._showToast('нет связи с сервером для активации');
     }
   }
 
@@ -329,10 +394,15 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._deleteConfirmTimer);
     clearTimeout(this._pwaPromptTimer);
     clearTimeout(this._pushPromptTimer);
+    clearTimeout(this._reviewPromptTimer);
+    this._stopReviewShimmerEffects();
     clearInterval(this._practiceTimer);
     if (typeof window !== 'undefined') {
       window.removeEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', this._onAppInstalled);
+      window.removeEventListener('focus', this._onReviewReturnVisible);
+      window.removeEventListener('pageshow', this._onReviewReturnVisible);
+      document.removeEventListener('visibilitychange', this._onReviewReturnVisible);
     }
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
@@ -565,6 +635,7 @@ export class IstinaHome extends LitElement {
       if (res.ok) {
         const dash = await res.json();
         this.dashboardData = dash;
+        this._maybeOpenReviewBonusPrompt();
         if (dash.settings) {
           this.studioConfig = {
             ...this.studioConfig,
@@ -772,6 +843,240 @@ export class IstinaHome extends LitElement {
     if (name === 'pwa-install') {
       this.pwaStep = 0;
     }
+    if (name === 'review-bonus') {
+      this._reviewPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.reviewBonusPendingView = this.dashboardData?.reviewBonus?.status === 'pending';
+      this._startReviewShimmerEffects();
+    }
+  }
+
+  _checkReviewBonusReturn() {
+    if (typeof window === 'undefined') return false;
+    let awaiting = false;
+    try {
+      awaiting = window.localStorage.getItem('istina_review_awaiting_return') === '1';
+    } catch {
+      awaiting = false;
+    }
+    if (!awaiting) return false;
+    try {
+      window.localStorage.removeItem('istina_review_awaiting_return');
+    } catch {
+      // ignore
+    }
+    this.reviewBonusPendingView = true;
+    this.closingSheet = false;
+    clearTimeout(this._closeTimer);
+    if (this.activeSheet !== 'review-bonus') {
+      this._openSheet('review-bonus');
+    } else {
+      this.requestUpdate();
+    }
+    return true;
+  }
+
+  _maybeOpenReviewBonusPrompt() {
+    if (typeof window === 'undefined') return;
+    if (this._checkReviewBonusReturn()) return;
+    let dismissedAfterVisits = 0;
+    try {
+      dismissedAfterVisits = Number(window.localStorage.getItem('istina_review_dismissed_visits') || 0) || 0;
+    } catch {
+      dismissedAfterVisits = 0;
+    }
+    const shouldShow = shouldShowReviewBonusPrompt({
+      studioConfig: this.studioConfig,
+      dashboardData: this.dashboardData,
+      dismissedAfterVisits,
+    });
+    if (!shouldShow) return;
+    clearTimeout(this._reviewPromptTimer);
+    this._reviewPromptTimer = setTimeout(() => {
+      if (!this.activeSheet && !this.masterCardOpen && this.activeTab === 'home') {
+        this._openSheet('review-bonus');
+      }
+    }, 1250);
+  }
+
+  _isReducedMotion() {
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  }
+
+  _applyReviewCardTilt(rx, ry) {
+    const card = this.querySelector('.review-shimmer-card');
+    if (!card) return;
+    if (this._isReducedMotion()) {
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+      return;
+    }
+    const clampRx = Math.max(-13, Math.min(13, rx));
+    const clampRy = Math.max(-13, Math.min(13, ry));
+    const gx = 50 + clampRy * 3.1;
+    const gy = 40 - clampRx * 2.8;
+    const shimmer = 50 + clampRy * 3.8 - clampRx * 1.5;
+    card.style.setProperty('--rx', `${clampRx.toFixed(3)}deg`);
+    card.style.setProperty('--ry', `${clampRy.toFixed(3)}deg`);
+    card.style.setProperty('--gx', `${gx.toFixed(2)}%`);
+    card.style.setProperty('--gy', `${gy.toFixed(2)}%`);
+    card.style.setProperty('--shimmer-pos', `${shimmer.toFixed(2)}%`);
+  }
+
+  _handleReviewGyro(ev) {
+    if (this.activeSheet !== 'review-bonus' || this.reviewCardTilting || this._isReducedMotion()) return;
+    if (typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
+    this._reviewGyroActive = true;
+    this._reviewSpring.ty = Math.max(-12, Math.min(12, ev.gamma * 0.35));
+    this._reviewSpring.tx = Math.max(-12, Math.min(12, (ev.beta - 42) * -0.25));
+  }
+
+  _startReviewShimmerEffects() {
+    this._stopReviewShimmerEffects();
+    if (typeof window === 'undefined') return;
+    window.addEventListener('keydown', this._onReviewKeyGlobal);
+    if (this._isReducedMotion()) return;
+    window.addEventListener('deviceorientation', this._onReviewGyro);
+    // Match Spielwerk 1198365467: emerge from angled 3D pose (-26deg Y, 6deg X) and settle smoothly to 0deg
+    this._reviewSpring = { rx: 6, ry: -26, vrx: 0, vry: 0, tx: 0, ty: 0 };
+    const startTs = performance.now();
+    let prevTs = startTs;
+    const tick = (now) => {
+      if (this.activeSheet !== 'review-bonus') {
+        this._stopReviewShimmerEffects();
+        return;
+      }
+      const dt = Math.min(0.032, Math.max(0.004, (now - prevTs) / 1000));
+      prevTs = now;
+      const t = (now - startTs) / 1000;
+      const s = this._reviewSpring;
+
+      if (!this.reviewCardTilting && !this._reviewGyroActive) {
+        s.tx = 0;
+        s.ty = 0;
+      }
+
+      // Critically damped spring (zero bounce/wobble, silky 120fps)
+      const stiffness = this.reviewCardTilting ? 135 : 54;
+      const damping = this.reviewCardTilting ? 21 : 15;
+      const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
+      const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
+      s.vrx += ax * dt;
+      s.vry += ay * dt;
+      s.rx += s.vrx * dt;
+      s.ry += s.vry * dt;
+
+      this._applyReviewCardTilt(s.rx, s.ry);
+      if (!this.reviewCardTilting && !this._reviewGyroActive) {
+        const card = this.querySelector('.review-shimmer-card');
+        if (card) {
+          // Periodic subtle sheen after initial Spielwerk bloom reveal finishes (~1.2s)
+          if (t > 1.3) {
+            const cycle = ((t - 1.3) % 4.6) / 4.6;
+            const shimmerPos = cycle < 0.24 ? -45 + (cycle / 0.24) * 195 : 155;
+            card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
+          }
+        }
+      }
+      this._reviewIdleRaf = requestAnimationFrame(tick);
+    };
+    this._reviewIdleRaf = requestAnimationFrame(tick);
+  }
+
+  _stopReviewShimmerEffects() {
+    if (this._reviewIdleRaf) {
+      cancelAnimationFrame(this._reviewIdleRaf);
+      this._reviewIdleRaf = 0;
+    }
+    this._reviewGyroActive = false;
+    this.reviewCardTilting = false;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('deviceorientation', this._onReviewGyro);
+      window.removeEventListener('keydown', this._onReviewKeyGlobal);
+    }
+  }
+
+  _onReviewCardPointerMove(e) {
+    if (this._isReducedMotion()) return;
+    e.stopPropagation();
+    const card = e.currentTarget;
+    const r = card.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+    this.reviewCardTilting = true;
+    this._reviewSpring.tx = -ny * 12;
+    this._reviewSpring.ty = nx * 13;
+  }
+
+  _onReviewCardPointerReset(e) {
+    e?.stopPropagation?.();
+    this.reviewCardTilting = false;
+    this._reviewKeyTilt = { rx: 0, ry: 0 };
+  }
+
+  _onReviewCardKeyDown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this._handleReviewBonusLater();
+      return;
+    }
+    if (this._isReducedMotion()) return;
+    const step = 3.5;
+    if (e.key === 'ArrowLeft') this._reviewKeyTilt.ry = Math.max(-12, this._reviewKeyTilt.ry - step);
+    else if (e.key === 'ArrowRight') this._reviewKeyTilt.ry = Math.min(12, this._reviewKeyTilt.ry + step);
+    else if (e.key === 'ArrowUp') this._reviewKeyTilt.rx = Math.min(12, this._reviewKeyTilt.rx + step);
+    else if (e.key === 'ArrowDown') this._reviewKeyTilt.rx = Math.max(-12, this._reviewKeyTilt.rx - step);
+    else return;
+    e.preventDefault();
+    this.reviewCardTilting = true;
+    this._reviewSpring.tx = this._reviewKeyTilt.rx;
+    this._reviewSpring.ty = this._reviewKeyTilt.ry;
+  }
+
+  async _handleReviewBonusContinue() {
+    triggerStepHaptic();
+    const url = this.studioConfig?.reviewBonusUrl || 'https://yandex.ru/maps/';
+    try {
+      window.localStorage.setItem('istina_review_awaiting_return', '1');
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const res = await fetch('/api/client/review-bonus/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        this.dashboardData = {
+          ...(this.dashboardData || {}),
+          reviewBonus: data.claim || { status: 'pending' },
+        };
+      }
+    } catch {
+      // ignore network error, still redirect to Yandex Maps
+    }
+    // Закрываем шторку до ухода, а при возврате на вкладку/в приложение покажем «спасибо за отзыв»
+    this._closeSheet();
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!opened && typeof window !== 'undefined' && !this._isLocalhost) {
+      window.location.href = url;
+    }
+  }
+
+  _handleReviewBonusLater() {
+    triggerStepHaptic();
+    const historyVisits = Array.isArray(this.dashboardData?.history) ? this.dashboardData.history.length : 0;
+    const loyaltyVisits = Number(this.dashboardData?.loyalty?.visitsCount || 0);
+    const completedVisits = Math.max(1, historyVisits, loyaltyVisits);
+    try {
+      window.localStorage.setItem('istina_review_dismissed_visits', String(completedVisits));
+    } catch {
+      // ignore storage errors
+    }
+    this._closeSheet();
   }
 
   _closeSheet(fromDrag = false) {
@@ -781,6 +1086,14 @@ export class IstinaHome extends LitElement {
     }
     if (this.activeSheet === 'push-optin') {
       this._markPushPromptSeen();
+    }
+    if (this.activeSheet === 'review-bonus') {
+      this._stopReviewShimmerEffects();
+      const prev = this._reviewPrevFocus;
+      this._reviewPrevFocus = null;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+      }
     }
     this._stopBodyMetricHold();
     this.closingSheet = true;
@@ -1479,7 +1792,18 @@ export class IstinaHome extends LitElement {
             </div>
           </div>
 
-          <div class="sheet-section-title">какие уровни бывают?</div>
+          <div class="sheet-section-title">правила и уровни</div>
+          <div class="loyalty-tier-item" style="margin-bottom: 10px">
+            <div class="loyalty-tier-head">
+              <span class="loyalty-tier-name">списание баллами</span>
+              <span class="loyalty-tier-pct">до ${this.studioConfig?.loyaltyMaxSpendPercent ?? 10}%</span>
+            </div>
+            <div class="loyalty-tier-desc">
+              ${(this.studioConfig?.loyaltyPointsTtlDays ?? 0) > 0
+                ? `баллы действуют ${this.studioConfig.loyaltyPointsTtlDays} дней с последнего визита`
+                : 'баллы бессрочные и не сгорают'}
+            </div>
+          </div>
           <div class="loyalty-tiers-list">
             ${(this.studioConfig?.loyaltyTiers || []).map((tier, idx, arr) => {
               const next = arr[idx + 1];
@@ -1912,6 +2236,117 @@ export class IstinaHome extends LitElement {
                   </div>
                 `}
           </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderReviewBonusSheet() {
+    const cfg = this.studioConfig || {};
+    const points = Number(cfg.reviewBonusPoints ?? 1000);
+    const pointsFormatted = points.toLocaleString('ru-RU');
+    const title = cfg.reviewBonusTitle || 'оцените визит в истине';
+    const rawSubtitle =
+      cfg.reviewBonusSubtitle || `оставьте отзыв на Яндекс Картах и получите ${pointsFormatted} бонусов`;
+    const subtitle = rawSubtitle.includes('{points}')
+      ? rawSubtitle.replaceAll('{points}', pointsFormatted)
+      : /\d/.test(rawSubtitle)
+        ? rawSubtitle
+        : `${rawSubtitle} (+${pointsFormatted} бонусов)`;
+    const moderationText = cfg.reviewBonusModerationText || `в течение ${cfg.reviewBonusModerationHours || 24} часов`;
+    const isPending = this.reviewBonusPendingView || this.dashboardData?.reviewBonus?.status === 'pending';
+
+    return html`
+      <div
+        class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}"
+        role="dialog"
+        aria-modal="true"
+        aria-label=${title}
+        @click=${() => (isPending ? this._closeSheet() : this._handleReviewBonusLater())}
+      >
+        <div
+          class="sheet-handle-outer"
+          @click=${() => (isPending ? this._closeSheet() : this._handleReviewBonusLater())}
+        ></div>
+        <div
+          class="home-bottom-sheet review-bonus-sheet"
+          @click=${(e) => e.stopPropagation()}
+          @touchstart=${this._onSheetTouchStart}
+          @touchmove=${this._onSheetTouchMove}
+          @touchend=${this._onSheetTouchEnd}
+          @pointerdown=${this._onSheetTouchStart}
+          @pointermove=${this._onSheetTouchMove}
+          @pointerup=${this._onSheetTouchEnd}
+        >
+          <div class="review-shimmer-stage">
+            <div
+              class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
+              tabindex="0"
+              role="img"
+              aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
+              @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
+              @pointermove=${(e) => this._onReviewCardPointerMove(e)}
+              @pointerup=${(e) => this._onReviewCardPointerReset(e)}
+              @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
+              @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
+              @blur=${(e) => this._onReviewCardPointerReset(e)}
+              @keydown=${(e) => this._onReviewCardKeyDown(e)}
+            >
+              <div class="review-shimmer-glare" aria-hidden="true"></div>
+              <div class="review-shimmer-sweep" aria-hidden="true"></div>
+              <div class="review-shimmer-bloom" aria-hidden="true"></div>
+              <div class="review-ymaps-pin" aria-hidden="true">
+                <svg width="74" height="74" viewBox="0 0 28 28" fill="none">
+                  <path
+                    d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
+                    fill="#FC3F1D"
+                  />
+                  <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          ${isPending
+            ? html`
+                <div class="pwa-copy review-sheet-copy">
+                  <div class="carousel-title">спасибо за отзыв</div>
+                  <div class="carousel-subtitle">
+                    мы проверим отзыв ${moderationText} и начислим ${pointsFormatted} бонусов на вашу карту
+                  </div>
+                </div>
+                <div class="pwa-actions review-sheet-actions">
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-full-cta"
+                    @click=${() => this._closeSheet()}
+                  >
+                    готово
+                  </button>
+                </div>
+              `
+            : html`
+                <div class="pwa-copy review-sheet-copy">
+                  <div class="carousel-title">${title}</div>
+                  <div class="carousel-subtitle">${subtitle}</div>
+                </div>
+                <div class="pwa-actions review-sheet-actions">
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-full-cta"
+                    @click=${() => this._handleReviewBonusContinue()}
+                  >
+                    продолжить
+                  </button>
+                  <button
+                    type="button"
+                    class="pwa-skip-btn"
+                    @click=${() => this._handleReviewBonusLater()}
+                  >
+                    не сейчас
+                  </button>
+                </div>
+              `}
         </div>
       </div>
     `;
@@ -3119,6 +3554,7 @@ export class IstinaHome extends LitElement {
 
       ${this.activeSheet === 'pwa-install' ? this._renderPwaInstallSheet() : nothing}
       ${this.activeSheet === 'push-optin' ? this._renderPushOptInSheet() : nothing}
+      ${this.activeSheet === 'review-bonus' ? this._renderReviewBonusSheet() : nothing}
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow

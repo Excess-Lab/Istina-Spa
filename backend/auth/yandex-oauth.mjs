@@ -136,9 +136,16 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
       throw Object.assign(new Error('Yandex user info request failed.'), { statusCode: 502 });
     }
     const info = await infoRes.json();
+    const yandexFirstName = String(info?.first_name || '').trim();
+    const yandexLastName = String(info?.last_name || '').trim();
+    const yandexFullName = [yandexFirstName, yandexLastName].filter(Boolean).join(' ').trim();
     return {
       yandexId: String(info?.id || '').trim(),
-      fullName: String(info?.first_name || info?.real_name || info?.display_name || '').trim(),
+      fullName: String(yandexFullName || info?.real_name || info?.display_name || info?.login || '').trim(),
+      yandexLogin: String(info?.login || '').trim() || null,
+      yandexFirstName: yandexFirstName || null,
+      yandexLastName: yandexLastName || null,
+      yandexDisplayName: String(info?.display_name || info?.real_name || '').trim() || null,
       email: info?.default_email ? String(info.default_email).trim() : null,
       phone: info?.default_phone?.number ? String(info.default_phone.number).trim() : null,
     };

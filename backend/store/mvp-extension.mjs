@@ -65,6 +65,15 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   addressHint: 'вход со стороны проспекта, домофон 1',
   coords: { lat: 48.7501298, lon: 44.7961445 },
   detailsNote: 'приходите за 10 минут, чтобы спокойно переодеться и выпить чай',
+  loyaltyMaxSpendPercent: 10,
+  loyaltyPointsTtlDays: 0,
+  reviewBonusEnabled: true,
+  reviewBonusUrl: 'https://yandex.ru/maps/',
+  reviewBonusPoints: 1000,
+  reviewBonusTitle: 'оцените визит в истине',
+  reviewBonusSubtitle: 'оставьте отзыв на Яндекс Картах и получите бонусы на следующий ритуал',
+  reviewBonusModerationHours: 24,
+  reviewBonusModerationText: 'в течение 24 часов',
   loyaltyTiers: [
     { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
     { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -105,6 +114,17 @@ export function createMvpExtension({ keyRing, pool = null }) {
   const ratings = new Map();
   const clientRiders = new Map();
   const notifications = new Map();
+  const broadcastReadBy = new Map();
+  const reviewBonusClaims = new Map();
+
+  function persistReviewBonusClaims() {
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('review_bonus_claims', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify([...reviewBonusClaims.values()])],
+    );
+  }
 
   function getSettings() {
     return structuredClone(settings);
@@ -180,6 +200,65 @@ export function createMvpExtension({ keyRing, pool = null }) {
     }
     if (patch.coords && Number.isFinite(Number(patch.coords.lat)) && Number.isFinite(Number(patch.coords.lon))) {
       settings.coords = { lat: Number(patch.coords.lat), lon: Number(patch.coords.lon) };
+    }
+    if (patch.loyaltyMaxSpendPercent !== undefined) {
+      const pct = Math.round(Number(patch.loyaltyMaxSpendPercent));
+      if (!Number.isFinite(pct) || pct < 1 || pct > 100) {
+        throw Object.assign(new Error('Процент списания баллов должен быть от 1 до 100.'), { statusCode: 400 });
+      }
+      settings.loyaltyMaxSpendPercent = pct;
+    }
+    if (patch.loyaltyPointsTtlDays !== undefined) {
+      const days = Math.round(Number(patch.loyaltyPointsTtlDays));
+      if (!Number.isFinite(days) || days < 0 || days > 1825) {
+        throw Object.assign(new Error('Срок жизни баллов должен быть от 0 (бессрочно) до 1825 дней.'), { statusCode: 400 });
+      }
+      settings.loyaltyPointsTtlDays = days;
+    }
+    if (patch.reviewBonusEnabled !== undefined) {
+      settings.reviewBonusEnabled = Boolean(patch.reviewBonusEnabled);
+    }
+    if (typeof patch.reviewBonusUrl === 'string') {
+      const u = patch.reviewBonusUrl.trim();
+      if (!u) {
+        settings.reviewBonusUrl = DEFAULT_STUDIO_SETTINGS.reviewBonusUrl;
+      } else {
+        let parsed = null;
+        try {
+          parsed = new URL(u);
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
+          throw Object.assign(new Error('Ссылка на Яндекс Карты должна быть корректным https:// URL.'), { statusCode: 400 });
+        }
+        settings.reviewBonusUrl = parsed.toString().slice(0, 500);
+      }
+    }
+    if (patch.reviewBonusPoints !== undefined) {
+      const pts = Math.round(Number(patch.reviewBonusPoints));
+      if (!Number.isFinite(pts) || pts < 0 || pts > 50000) {
+        throw Object.assign(new Error('Количество бонусов за отзыв должно быть от 0 до 50000.'), { statusCode: 400 });
+      }
+      settings.reviewBonusPoints = pts;
+    }
+    if (typeof patch.reviewBonusTitle === 'string') {
+      const t = patch.reviewBonusTitle.trim().slice(0, 120);
+      if (t) settings.reviewBonusTitle = t;
+    }
+    if (typeof patch.reviewBonusSubtitle === 'string') {
+      settings.reviewBonusSubtitle = patch.reviewBonusSubtitle.trim().slice(0, 260);
+    }
+    if (patch.reviewBonusModerationHours !== undefined) {
+      const hrs = Math.round(Number(patch.reviewBonusModerationHours));
+      if (!Number.isFinite(hrs) || hrs < 1 || hrs > 720) {
+        throw Object.assign(new Error('Срок модерации должен быть от 1 до 720 часов.'), { statusCode: 400 });
+      }
+      settings.reviewBonusModerationHours = hrs;
+    }
+    if (typeof patch.reviewBonusModerationText === 'string') {
+      const mt = patch.reviewBonusModerationText.trim().slice(0, 100);
+      if (mt) settings.reviewBonusModerationText = mt;
     }
     if (Array.isArray(patch.loyaltyTiers) && patch.loyaltyTiers.length > 0) {
       // Нормализуем и сортируем уровни, чтобы пороги визитов никогда не пересекались и не конфликтовали
@@ -389,6 +468,46 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
   }
 
+  function claimByToken({ type, token, clientId }) {
+    const cleanToken = String(token || '').trim();
+    const cid = Number(clientId);
+    if (!cleanToken || !Number.isFinite(cid) || cid <= 0) {
+      throw Object.assign(new Error('Некорректный токен активации.'), { statusCode: 400 });
+    }
+    const tokenHash = hashToken(cleanToken);
+    const nowIso = new Date().toISOString();
+
+    if (type === 'subscription') {
+      const sub = [...subscriptions.values()].find((s) => s.claimTokenHash === tokenHash);
+      if (!sub) {
+        throw Object.assign(new Error('Абонемент по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (sub.claimedAt || (sub.clientId && sub.clientId !== cid)) {
+        throw Object.assign(new Error('Этот абонемент уже активирован.'), { statusCode: 409 });
+      }
+      sub.clientId = cid;
+      sub.claimedAt = nowIso;
+      pgExec('UPDATE subscriptions SET client_id = $2, claimed_at = $3 WHERE id = $1', [sub.id, cid, nowIso]);
+      return { type: 'subscription', subscription: { ...sub } };
+    }
+
+    if (type === 'certificate') {
+      const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
+      if (!cert) {
+        throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (cert.claimedAt || (cert.clientId && cert.clientId !== cid)) {
+        throw Object.assign(new Error('Этот сертификат уже активирован.'), { statusCode: 409 });
+      }
+      cert.clientId = cid;
+      cert.claimedAt = nowIso;
+      pgExec('UPDATE certificates SET client_id = $2, claimed_at = $3 WHERE id = $1', [cert.id, cid, nowIso]);
+      return { type: 'certificate', certificate: { ...cert } };
+    }
+
+    throw Object.assign(new Error('Неизвестный тип активации.'), { statusCode: 400 });
+  }
+
   // --- Loyalty Accounts & 6-digit Redemption Codes ---
   function getOrCreateLoyaltyAccount(clientId) {
     const cid = Number(clientId);
@@ -408,10 +527,32 @@ export function createMvpExtension({ keyRing, pool = null }) {
       );
     }
     const acc = loyaltyAccounts.get(cid);
+    const ttlDays = Number(settings.loyaltyPointsTtlDays) || 0;
+    let pointsExpiresAt = null;
+    if (ttlDays > 0 && acc.points > 0 && acc.updatedAt) {
+      const updatedMs = Date.parse(acc.updatedAt);
+      if (Number.isFinite(updatedMs)) {
+        const expiresMs = updatedMs + ttlDays * 86400 * 1000;
+        if (Date.now() > expiresMs) {
+          acc.points = 0;
+          acc.updatedAt = new Date().toISOString();
+          pgExec('UPDATE loyalty_accounts SET points = 0, updated_at = NOW() WHERE client_id = $1', [acc.clientId]);
+        } else {
+          pointsExpiresAt = new Date(expiresMs).toISOString();
+        }
+      }
+    }
     const tier = [...settings.loyaltyTiers]
       .sort((a, b) => b.minVisits - a.minVisits)
       .find((t) => acc.visitsCount >= t.minVisits) || settings.loyaltyTiers[0];
-    return { ...acc, tierName: tier.name, tierPercent: tier.percent };
+    return {
+      ...acc,
+      tierName: tier.name,
+      tierPercent: tier.percent,
+      maxSpendPercent: Number(settings.loyaltyMaxSpendPercent) || 10,
+      pointsTtlDays: ttlDays,
+      pointsExpiresAt,
+    };
   }
 
   function listLoyaltyAccounts() {
@@ -446,7 +587,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { code: `${rawCode.slice(0, 3)} ${rawCode.slice(3)}`, rawCode, expiresAt };
   }
 
-  function redeemLoyaltyCode(codeInput, pointsToSpend = 0) {
+  function redeemLoyaltyCode(codeInput, pointsToSpend = 0, servicePriceRub = 0) {
     const clean = String(codeInput || '').replace(/\D/g, '');
     const rec = loyaltyCodes.get(clean);
     if (!rec) {
@@ -458,7 +599,22 @@ export function createMvpExtension({ keyRing, pool = null }) {
     if (Date.now() > Date.parse(rec.expiresAt)) {
       throw Object.assign(new Error('Loyalty code expired.'), { statusCode: 410 });
     }
-    const spend = Math.max(0, Number(pointsToSpend) || 0);
+    const spend = Math.max(0, Math.round(Number(pointsToSpend) || 0));
+    const currentAcc = getOrCreateLoyaltyAccount(rec.clientId);
+    if (spend > currentAcc.points) {
+      throw Object.assign(new Error(`Недостаточно баллов на карте (доступно ${currentAcc.points}).`), { statusCode: 400 });
+    }
+    const maxPct = Number(settings.loyaltyMaxSpendPercent) || 10;
+    const price = Math.max(0, Number(servicePriceRub) || 0);
+    if (price > 0) {
+      const maxAllowed = Math.floor((price * maxPct) / 100);
+      if (spend > maxAllowed) {
+        throw Object.assign(
+          new Error(`Максимум к списанию: ${maxAllowed} баллов (${maxPct}% от услуги).`),
+          { statusCode: 400 },
+        );
+      }
+    }
     const acc = adjustLoyaltyPoints(rec.clientId, -spend, 0);
     rec.usedAt = new Date().toISOString();
     return {
@@ -574,7 +730,14 @@ export function createMvpExtension({ keyRing, pool = null }) {
       .filter((n) => n.clientId === cid || n.clientId === 0)
       .sort((a, b) => b.id - a.id)
       .slice(0, 40)
-      .map((n) => ({ ...n }));
+      .map((n) => {
+        if (n.clientId === 0) {
+          const readers = broadcastReadBy.get(n.id);
+          const isRead = cid > 0 ? Boolean(readers?.has(cid)) : Boolean(n.isRead);
+          return { ...n, isRead };
+        }
+        return { ...n };
+      });
     const unreadCount = list.filter((n) => !n.isRead).length;
     return { notifications: list, unreadCount };
   }
@@ -587,6 +750,18 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const item of notifications.values()) {
       if (item.clientId !== cid && item.clientId !== 0) continue;
       if (idSet && !idSet.has(item.id)) continue;
+      if (item.clientId === 0 && cid > 0) {
+        let readers = broadcastReadBy.get(item.id);
+        if (!readers) {
+          readers = new Set();
+          broadcastReadBy.set(item.id, readers);
+        }
+        if (!readers.has(cid)) {
+          readers.add(cid);
+          updated += 1;
+        }
+        continue;
+      }
       if (!item.isRead) {
         item.isRead = true;
         item.readAt = nowIso;
@@ -597,12 +772,118 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { updated, ...listClientNotifications(cid) };
   }
 
+  function getClientReviewBonusState(clientId) {
+    const cid = Number(clientId);
+    const claim = reviewBonusClaims.get(cid);
+    return claim ? { ...claim } : null;
+  }
+
+  function listReviewBonusClaims() {
+    const now = Date.now();
+    return [...reviewBonusClaims.values()]
+      .map((c) => ({
+        ...c,
+        overdue: c.status === 'pending' && Number.isFinite(Date.parse(c.moderationEndsAt)) && now > Date.parse(c.moderationEndsAt),
+      }))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }
+
+  function submitReviewBonusClaim({
+    clientId,
+    clientName = '',
+    yandexLogin = '',
+    yandexFirstName = '',
+    yandexLastName = '',
+    yandexEmail = '',
+  }) {
+    const cid = Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) {
+      throw Object.assign(new Error('Invalid clientId.'), { statusCode: 400 });
+    }
+    const existing = reviewBonusClaims.get(cid);
+    if (existing && (existing.status === 'pending' || existing.status === 'approved')) {
+      return { ...existing, alreadySubmitted: true };
+    }
+    const now = Date.now();
+    const hours = Math.max(1, Number(settings.reviewBonusModerationHours) || 24);
+    const points = Math.max(0, Number(settings.reviewBonusPoints) || 0);
+    const claim = {
+      clientId: cid,
+      clientName: String(clientName || '').trim().slice(0, 120) || `клиент #${cid}`,
+      yandexLogin: String(yandexLogin || '').trim().slice(0, 120),
+      yandexFirstName: String(yandexFirstName || '').trim().slice(0, 80),
+      yandexLastName: String(yandexLastName || '').trim().slice(0, 80),
+      yandexEmail: String(yandexEmail || '').trim().slice(0, 160),
+      status: 'pending',
+      points,
+      createdAt: new Date(now).toISOString(),
+      moderationEndsAt: new Date(now + hours * 3600 * 1000).toISOString(),
+      resolvedAt: null,
+      resolvedBy: '',
+    };
+    reviewBonusClaims.set(cid, claim);
+    persistReviewBonusClaims();
+    return { ...claim, alreadySubmitted: false };
+  }
+
+  function resolveReviewBonusClaim(clientId, decision, actorEmail = 'admin') {
+    const cid = Number(clientId);
+    const claim = reviewBonusClaims.get(cid);
+    if (!claim) {
+      throw Object.assign(new Error('Заявка на бонус за отзыв не найдена.'), { statusCode: 404 });
+    }
+    if (claim.status !== 'pending') {
+      throw Object.assign(new Error('Эта заявка уже обработана.'), { statusCode: 409 });
+    }
+    if (decision !== 'approve' && decision !== 'reject') {
+      throw Object.assign(new Error('Некорректное решение (approve / reject).'), { statusCode: 400 });
+    }
+    claim.status = decision === 'approve' ? 'approved' : 'rejected';
+    claim.resolvedAt = new Date().toISOString();
+    claim.resolvedBy = String(actorEmail || 'admin').slice(0, 120);
+    let account = null;
+    if (decision === 'approve' && claim.points > 0) {
+      account = adjustLoyaltyPoints(cid, claim.points, 0);
+      createClientNotification({
+        clientId: cid,
+        title: `начислено +${claim.points} бонусов`,
+        body: 'спасибо за отзыв на Яндекс Картах, бонусы уже на вашей карте лояльности',
+      });
+    }
+    persistReviewBonusClaims();
+    return { claim: { ...claim }, account };
+  }
+
+  function purgeClientCache(clientId) {
+    const cid = Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) return;
+    clientRiders.delete(cid);
+    reviewBonusClaims.delete(cid);
+    persistReviewBonusClaims();
+    for (const [id, n] of notifications.entries()) {
+      if (n.clientId === cid) notifications.delete(id);
+    }
+    for (const readers of broadcastReadBy.values()) {
+      readers.delete(cid);
+    }
+  }
+
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
       const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
       if (sRes.rows[0]?.value_json) {
         settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
+      }
+
+      const rbRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'review_bonus_claims'");
+      if (Array.isArray(rbRes.rows[0]?.value_json)) {
+        reviewBonusClaims.clear();
+        for (const c of rbRes.rows[0].value_json) {
+          if (c && Number.isFinite(Number(c.clientId))) {
+            reviewBonusClaims.set(Number(c.clientId), c);
+          }
+        }
       }
 
       const mRes = await pool.query('SELECT * FROM masters ORDER BY id ASC');
@@ -732,6 +1013,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     consumeSubscriptionVisit,
     listCertificates,
     createCertificate,
+    claimByToken,
     getOrCreateLoyaltyAccount,
     listLoyaltyAccounts,
     adjustLoyaltyPoints,
@@ -744,5 +1026,10 @@ export function createMvpExtension({ keyRing, pool = null }) {
     createClientNotification,
     listClientNotifications,
     markClientNotificationsRead,
+    getClientReviewBonusState,
+    listReviewBonusClaims,
+    submitReviewBonusClaim,
+    resolveReviewBonusClaim,
+    purgeClientCache,
   };
 }
