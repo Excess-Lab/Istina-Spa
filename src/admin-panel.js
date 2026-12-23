@@ -1001,7 +1001,11 @@ export class IstinaAdmin extends LitElement {
     const list = (this.settings.riderTemplate || []).map((s, idx) => {
       if (idx !== index) return s;
       if (field === 'optionsText') {
-        return { ...s, options: value.split(',').map((v) => v.trim()).filter(Boolean) };
+        return {
+          ...s,
+          _optionsRaw: value,
+          options: value.split(',').map((v) => v.trim()).filter(Boolean),
+        };
       }
       return { ...s, [field]: value };
     });
@@ -1945,7 +1949,11 @@ export class IstinaAdmin extends LitElement {
                                         class="admin-input"
                                         type="text"
                                         placeholder="варианты через запятую"
-                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        .value=${step._optionsRaw !== undefined
+                                          ? step._optionsRaw
+                                          : Array.isArray(step.options)
+                                            ? step.options.join(', ')
+                                            : ''}
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
                                       <div class="admin-row-actions">
@@ -1993,8 +2001,12 @@ export class IstinaAdmin extends LitElement {
                                         <input
                                           class="admin-input"
                                           type="text"
-                                          placeholder="значения ползунка через запятую"
-                                          .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                          placeholder="все значения через запятую (минимум 2), например: мягкая, умеренная, интенсивная"
+                                          .value=${step._optionsRaw !== undefined
+                                            ? step._optionsRaw
+                                            : Array.isArray(step.options)
+                                              ? step.options.join(', ')
+                                              : ''}
                                           @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                         />
                                       `
@@ -2905,7 +2917,11 @@ export class IstinaAdmin extends LitElement {
                                         class="admin-input"
                                         type="text"
                                         placeholder="варианты через запятую"
-                                        .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
+                                        .value=${step._optionsRaw !== undefined
+                                          ? step._optionsRaw
+                                          : Array.isArray(step.options)
+                                            ? step.options.join(', ')
+                                            : ''}
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
                                       <div class="admin-row-actions">
