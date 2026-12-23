@@ -2163,8 +2163,15 @@ export class IstinaHome extends LitElement {
   _renderReviewBonusSheet() {
     const cfg = this.studioConfig || {};
     const points = Number(cfg.reviewBonusPoints ?? 1000);
+    const pointsFormatted = points.toLocaleString('ru-RU');
     const title = cfg.reviewBonusTitle || 'оцените визит в истине';
-    const subtitle = cfg.reviewBonusSubtitle || 'оставьте отзыв на Яндекс Картах и получите бонусы на следующий ритуал';
+    const rawSubtitle =
+      cfg.reviewBonusSubtitle || `оставьте отзыв на Яндекс Картах и получите ${pointsFormatted} бонусов`;
+    const subtitle = rawSubtitle.includes('{points}')
+      ? rawSubtitle.replaceAll('{points}', pointsFormatted)
+      : /\d/.test(rawSubtitle)
+        ? rawSubtitle
+        : `${rawSubtitle} (+${pointsFormatted} бонусов)`;
     const moderationText = cfg.reviewBonusModerationText || `в течение ${cfg.reviewBonusModerationHours || 24} часов`;
     const isPending = this.reviewBonusPendingView || this.dashboardData?.reviewBonus?.status === 'pending';
 
@@ -2196,7 +2203,7 @@ export class IstinaHome extends LitElement {
                 class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
                 tabindex="0"
                 role="img"
-                aria-label="бонусная карта за отзыв на Яндекс Картах: +${points} бонусов"
+                aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
                 @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
                 @pointermove=${(e) => this._onReviewCardPointerMove(e)}
                 @pointerup=${(e) => this._onReviewCardPointerReset(e)}
@@ -2206,17 +2213,15 @@ export class IstinaHome extends LitElement {
               >
                 <div class="review-shimmer-glare" aria-hidden="true"></div>
                 <div class="review-shimmer-sweep" aria-hidden="true"></div>
-                <div class="review-ymaps-badge" aria-hidden="true">
-                  <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                <div class="review-ymaps-pin" aria-hidden="true">
+                  <svg width="64" height="64" viewBox="0 0 28 28" fill="none">
                     <path
-                      d="M14 2.5C8.75 2.5 4.5 6.75 4.5 12c0 6.55 7.9 12.62 9.02 13.45a.8.8 0 0 0 .96 0C15.6 24.62 23.5 18.55 23.5 12c0-5.25-4.25-9.5-9.5-9.5Z"
+                      d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
                       fill="#FC3F1D"
                     />
-                    <circle cx="14" cy="11.8" r="3.9" fill="#FFFFFF" />
+                    <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
                   </svg>
                 </div>
-                <div class="review-bonus-amount">+${points.toLocaleString('ru-RU')} бонусов</div>
-                <div class="review-bonus-tag">Яндекс Карты</div>
               </div>
             </div>
 
@@ -2225,7 +2230,7 @@ export class IstinaHome extends LitElement {
                   <div class="pwa-copy">
                     <div class="carousel-title">спасибо за отзыв</div>
                     <div class="carousel-subtitle">
-                      мы проверим отзыв ${moderationText} и начислим ${points.toLocaleString('ru-RU')} бонусов на вашу карту
+                      мы проверим отзыв ${moderationText} и начислим ${pointsFormatted} бонусов на вашу карту
                     </div>
                   </div>
                   <div class="pwa-actions">
