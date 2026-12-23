@@ -150,6 +150,8 @@ export class IstinaAdmin extends LitElement {
     qbTime: { type: String },
     qbDuration: { type: Number },
     qbNotes: { type: String },
+    qbSubmitting: { type: Boolean },
+    qbError: { type: String },
   };
 
   constructor() {
@@ -252,6 +254,8 @@ export class IstinaAdmin extends LitElement {
     this.qbTime = '15:00';
     this.qbDuration = 90;
     this.qbNotes = '';
+    this.qbSubmitting = false;
+    this.qbError = '';
     this._toastTimer = null;
   }
 
@@ -1093,21 +1097,37 @@ export class IstinaAdmin extends LitElement {
 
   async _handleQuickBook(e) {
     e.preventDefault();
+    if (this.qbSubmitting) return;
+    this.qbError = '';
+    this.qbSubmitting = true;
     try {
       let clientId = this.qbClientId ? Number(this.qbClientId) : 0;
       if (!clientId) {
         if (!this.qbGuestName.trim() || !this.qbGuestPhone.trim()) {
-          this._notify('выберите гостя или введите имя и телефон');
+          this.qbError = 'выберите гостя из списка или введите имя и телефон';
+          this._notify(this.qbError);
           return;
         }
         const created = await this._api('/api/istina/clients/create', {
           method: 'POST',
-          body: { fullName: this.qbGuestName.trim(), phone: this.qbGuestPhone.trim() },
+          body: {
+            fullName: this.qbGuestName.trim(),
+            phone: this.qbGuestPhone.trim(),
+            reuseIfExists: true,
+          },
         });
         clientId = created.client?.id;
       }
+      if (!clientId) {
+        throw new Error('не удалось определить гостя для записи');
+      }
 
-      const startDate = new Date(`${this.qbDate}T${this.qbTime}:00`);
+      const cleanDate = String(this.qbDate || '').trim();
+      const cleanTime = String(this.qbTime || '15:00').trim().slice(0, 5);
+      const startDate = new Date(`${cleanDate}T${cleanTime}:00`);
+      if (!cleanDate || !Number.isFinite(startDate.getTime())) {
+        throw new Error('укажите корректную дату и время записи');
+      }
       const endDate = new Date(startDate.getTime() + (Number(this.qbDuration) || 60) * 60000);
       const startIso = startDate.toISOString();
       const endIso = endDate.toISOString();
@@ -1127,14 +1147,18 @@ export class IstinaAdmin extends LitElement {
         },
       });
 
-      this.calendarDate = this.qbDate;
+      this.calendarDate = cleanDate;
       this.qbGuestName = '';
       this.qbGuestPhone = '';
       this.qbNotes = '';
+      this.qbError = '';
       await this._loadAll();
       this._notify('запись создана в календаре');
     } catch (err) {
-      this._notify(err.message);
+      this.qbError = err.message || 'не удалось создать запись';
+      this._notify(this.qbError);
+    } finally {
+      this.qbSubmitting = false;
     }
   }
 
@@ -1728,7 +1752,10 @@ export class IstinaAdmin extends LitElement {
                         />
                       </label>
 
-                      <button type="submit" class="btn-primary home-cta-btn">записать гостя</button>
+                      ${this.qbError ? html`<p class="admin-error">${this.qbError}</p>` : nothing}
+                      <button type="submit" class="btn-primary home-cta-btn" ?disabled=${this.qbSubmitting}>
+                        ${this.qbSubmitting ? 'записываем' : 'записать гостя'}
+                      </button>
                     </form>
                   </div>
                 `;

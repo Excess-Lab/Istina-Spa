@@ -364,6 +364,16 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     if (!exists.rows.length) {
       throw Object.assign(new Error('Client not found.'), { statusCode: 404 });
     }
+    let safeMasterId = masterId ? Number(masterId) : null;
+    if (safeMasterId) {
+      const mExists = await db.query('SELECT id FROM masters WHERE id = $1', [safeMasterId]);
+      if (!mExists.rows.length) safeMasterId = null;
+    }
+    let safeServiceId = serviceId ? Number(serviceId) : null;
+    if (safeServiceId) {
+      const sExists = await db.query('SELECT id FROM services WHERE id = $1', [safeServiceId]);
+      if (!sExists.rows.length) safeServiceId = null;
+    }
     const dbClient = await db.connect();
     try {
       await dbClient.query('BEGIN');
@@ -375,8 +385,8 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
         [
           id,
           Number(clientId),
-          masterId ? Number(masterId) : null,
-          serviceId ? Number(serviceId) : null,
+          safeMasterId,
+          safeServiceId,
           String(startAt),
           String(endAt),
           notes ? encryptField(keyRing, String(notes), { aad: `appointments:notes:${id}` }) : null,

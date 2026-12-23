@@ -1101,9 +1101,19 @@ export function createApp({
 
         if (method === 'POST' && path === '/api/istina/clients/create') {
           const body = await readJsonBody(req);
-          const client = await dataStore.createClient(body);
-          await audit('clients.create', 'client', client.id, Object.keys(body));
-          return sendJson(res, 201, { client });
+          try {
+            const client = await dataStore.createClient(body);
+            await audit('clients.create', 'client', client.id, Object.keys(body));
+            return sendJson(res, 201, { client });
+          } catch (err) {
+            if (err?.statusCode === 409 && body.reuseIfExists && body.phone) {
+              const existing = await dataStore.findClientByPhone(body.phone);
+              if (existing) {
+                return sendJson(res, 200, { client: existing, reused: true });
+              }
+            }
+            throw err;
+          }
         }
 
         const clientMatch = /^\/api\/istina\/clients\/(\d+)$/.exec(path);
