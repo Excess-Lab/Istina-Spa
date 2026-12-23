@@ -113,8 +113,22 @@ export class IstinaRiderFlow extends LitElement {
     return val === option;
   }
 
+  _getSliderOptions(step) {
+    const raw = Array.isArray(step?.options) ? step.options.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    if (raw.length >= 2) return raw;
+    const merged = [];
+    const pushUnique = (val) => {
+      const clean = String(val || '').trim();
+      if (clean && !merged.includes(clean)) merged.push(clean);
+    };
+    pushUnique(step?.leftLabel);
+    raw.forEach(pushUnique);
+    pushUnique(step?.rightLabel);
+    return merged.length >= 2 ? merged : raw;
+  }
+
   _getSliderState(step) {
-    const options = Array.isArray(step?.options) ? step.options.filter(Boolean) : [];
+    const options = this._getSliderOptions(step);
     const maxIdx = Math.max(0, options.length - 1);
     const hasAnswer = this.answers[step.id] !== undefined && this.answers[step.id] !== null && this.answers[step.id] !== '';
     const fallbackIdx =
@@ -148,7 +162,7 @@ export class IstinaRiderFlow extends LitElement {
     // Прямой DOM-апдейт без ререндера Lit на каждый pointermove (120Hz плавность)
     this._applySliderDom(pct);
 
-    const options = Array.isArray(step?.options) ? step.options.filter(Boolean) : [];
+    const options = this._getSliderOptions(step);
     const maxIdx = Math.max(0, options.length - 1);
     const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
     if (nextIdx !== this._sliderLastIdx || this.answers[step.id] === undefined) {
@@ -395,7 +409,10 @@ export class IstinaRiderFlow extends LitElement {
                         aria-valuenow=${String(s.clampedIdx)}
                         aria-valuetext=${s.label}
                         @touchstart=${(e) => e.stopPropagation()}
-                        @touchmove=${(e) => e.stopPropagation()}
+                        @touchmove=${(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                        }}
                         @pointerdown=${(e) => this._onSliderPointerDown(step, e)}
                         @pointermove=${(e) => this._onSliderPointerMove(step, e)}
                         @pointerup=${(e) => this._onSliderPointerEnd(step, e)}
