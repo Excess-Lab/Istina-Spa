@@ -2491,6 +2491,40 @@ export class IstinaAdmin extends LitElement {
                     </div>
 
                     <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px" class="admin-stack">
+                      <h3 class="admin-h2" style="font-size: 15px">сезонные эффекты на сайте</h3>
+                      <p class="admin-sub">мягкая анимация поверх интерфейса у гостей (выключается в один клик)</p>
+                      <div class="admin-row-actions">
+                        ${[
+                          { id: 'none', label: 'выключено' },
+                          { id: 'snow', label: 'падающий снег' },
+                          { id: 'petals', label: 'розовые листочки' },
+                        ].map(
+                          (fx) => html`
+                            <button
+                              type="button"
+                              class="admin-chip ${(this.settings.seasonalEffect || 'none') === fx.id ? 'is-on' : ''}"
+                              @click=${async () => {
+                                this.settings = { ...this.settings, seasonalEffect: fx.id };
+                                try {
+                                  const res = await this._api('/api/istina/settings', {
+                                    method: 'PATCH',
+                                    body: { seasonalEffect: fx.id },
+                                  });
+                                  this.settings = res.settings;
+                                  this._notify(`эффект: ${fx.label}`);
+                                } catch (err) {
+                                  this._notify(err.message);
+                                }
+                              }}
+                            >
+                              ${fx.label}
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    </div>
+
+                    <div style="border-top: 1px solid rgba(81,51,46,0.1); padding-top: 14px" class="admin-stack">
                       <h3 class="admin-h2" style="font-size: 15px">push-уведомления админу о намёках</h3>
                       <p class="admin-sub">
                         подписанных устройств админа: ${this.pushStatus?.adminSubscribersCount || 0} (намёки приходят только вам, клиенты их не видят)
