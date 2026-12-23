@@ -834,6 +834,7 @@ export class IstinaHome extends LitElement {
       this.pwaStep = 0;
     }
     if (name === 'review-bonus') {
+      this._reviewPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.reviewBonusPendingView = this.dashboardData?.reviewBonus?.status === 'pending';
       this._startReviewShimmerEffects();
     }
@@ -899,7 +900,8 @@ export class IstinaHome extends LitElement {
     window.addEventListener('keydown', this._onReviewKeyGlobal);
     if (this._isReducedMotion()) return;
     window.addEventListener('deviceorientation', this._onReviewGyro);
-    this._reviewSpring = { rx: -8, ry: 8, vrx: 0, vry: 0, tx: 0, ty: 0 };
+    // Start slightly turned in 3D and swivel smoothly to face-on rest (0deg, 0deg)
+    this._reviewSpring = { rx: 10, ry: -24, vrx: 0, vry: 0, tx: 0, ty: 0 };
     const startTs = performance.now();
     let prevTs = startTs;
     const tick = (now) => {
@@ -913,14 +915,13 @@ export class IstinaHome extends LitElement {
       const s = this._reviewSpring;
 
       if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        // Стикер остаётся приклеенным ровно в покое (0deg, 0deg); мягко бежит только световой блик
         s.tx = 0;
         s.ty = 0;
       }
 
-      // Critically damped spring integration (silky 60/120fps, zero jumps between idle/touch/release)
-      const stiffness = 95;
-      const damping = 16;
+      // Critically damped spring integration (silky 60/120fps, zero jumps between entrance/idle/touch/release)
+      const stiffness = this.reviewCardTilting ? 130 : 68;
+      const damping = this.reviewCardTilting ? 20 : 15.5;
       const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
       const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
       s.vrx += ax * dt;
@@ -932,8 +933,16 @@ export class IstinaHome extends LitElement {
       if (!this.reviewCardTilting && !this._reviewGyroActive) {
         const card = this.querySelector('.review-shimmer-card');
         if (card) {
-          const cycle = (t % 4.2) / 4.2;
-          const shimmerPos = -30 + cycle * 160;
+          // Entrance shimmer sweeps across during 0.15s..1.05s, then gentle periodic sheen every 4.4s
+          let shimmerPos;
+          if (t < 1.15) {
+            const p = Math.max(0, Math.min(1, (t - 0.14) / 0.92));
+            const eased = 1 - Math.pow(1 - p, 3);
+            shimmerPos = -42 + eased * 188;
+          } else {
+            const cycle = ((t - 1.15) % 4.4) / 4.4;
+            shimmerPos = cycle < 0.28 ? -42 + (cycle / 0.28) * 188 : 150;
+          }
           card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
         }
       }
@@ -1040,6 +1049,11 @@ export class IstinaHome extends LitElement {
     }
     if (this.activeSheet === 'review-bonus') {
       this._stopReviewShimmerEffects();
+      const prev = this._reviewPrevFocus;
+      this._reviewPrevFocus = null;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+      }
     }
     this._stopBodyMetricHold();
     this.closingSheet = true;
@@ -2235,12 +2249,13 @@ export class IstinaHome extends LitElement {
               @pointerup=${(e) => this._onReviewCardPointerReset(e)}
               @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
               @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
+              @blur=${(e) => this._onReviewCardPointerReset(e)}
               @keydown=${(e) => this._onReviewCardKeyDown(e)}
             >
               <div class="review-shimmer-glare" aria-hidden="true"></div>
               <div class="review-shimmer-sweep" aria-hidden="true"></div>
               <div class="review-ymaps-pin" aria-hidden="true">
-                <svg width="64" height="64" viewBox="0 0 28 28" fill="none">
+                <svg width="74" height="74" viewBox="0 0 28 28" fill="none">
                   <path
                     d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
                     fill="#FC3F1D"
@@ -2253,13 +2268,13 @@ export class IstinaHome extends LitElement {
 
           ${isPending
             ? html`
-                <div class="pwa-copy">
+                <div class="pwa-copy review-sheet-copy">
                   <div class="carousel-title">спасибо за отзыв</div>
                   <div class="carousel-subtitle">
                     мы проверим отзыв ${moderationText} и начислим ${pointsFormatted} бонусов на вашу карту
                   </div>
                 </div>
-                <div class="pwa-actions">
+                <div class="pwa-actions review-sheet-actions">
                   <button
                     type="button"
                     class="btn-primary home-cta-btn sheet-full-cta"
@@ -2270,11 +2285,11 @@ export class IstinaHome extends LitElement {
                 </div>
               `
             : html`
-                <div class="pwa-copy">
+                <div class="pwa-copy review-sheet-copy">
                   <div class="carousel-title">${title}</div>
                   <div class="carousel-subtitle">${subtitle}</div>
                 </div>
-                <div class="pwa-actions">
+                <div class="pwa-actions review-sheet-actions">
                   <button
                     type="button"
                     class="btn-primary home-cta-btn sheet-full-cta"
