@@ -2206,7 +2206,7 @@ export class IstinaHome extends LitElement {
           @click=${() => (isPending ? this._closeSheet() : this._handleReviewBonusLater())}
         ></div>
         <div
-          class="home-bottom-sheet"
+          class="home-bottom-sheet review-bonus-sheet"
           @click=${(e) => e.stopPropagation()}
           @touchstart=${this._onSheetTouchStart}
           @touchmove=${this._onSheetTouchMove}
@@ -2215,75 +2215,73 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="sheet-white-card review-bonus-card-sheet">
-            <div class="review-shimmer-stage">
-              <div
-                class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
-                tabindex="0"
-                role="img"
-                aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
-                @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
-                @pointermove=${(e) => this._onReviewCardPointerMove(e)}
-                @pointerup=${(e) => this._onReviewCardPointerReset(e)}
-                @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
-                @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
-                @keydown=${(e) => this._onReviewCardKeyDown(e)}
-              >
-                <div class="review-shimmer-glare" aria-hidden="true"></div>
-                <div class="review-shimmer-sweep" aria-hidden="true"></div>
-                <div class="review-ymaps-pin" aria-hidden="true">
-                  <svg width="64" height="64" viewBox="0 0 28 28" fill="none">
-                    <path
-                      d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
-                      fill="#FC3F1D"
-                    />
-                    <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
-                  </svg>
-                </div>
+          <div class="review-shimmer-stage">
+            <div
+              class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
+              tabindex="0"
+              role="img"
+              aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
+              @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
+              @pointermove=${(e) => this._onReviewCardPointerMove(e)}
+              @pointerup=${(e) => this._onReviewCardPointerReset(e)}
+              @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
+              @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
+              @keydown=${(e) => this._onReviewCardKeyDown(e)}
+            >
+              <div class="review-shimmer-glare" aria-hidden="true"></div>
+              <div class="review-shimmer-sweep" aria-hidden="true"></div>
+              <div class="review-ymaps-pin" aria-hidden="true">
+                <svg width="64" height="64" viewBox="0 0 28 28" fill="none">
+                  <path
+                    d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
+                    fill="#FC3F1D"
+                  />
+                  <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
+                </svg>
               </div>
             </div>
-
-            ${isPending
-              ? html`
-                  <div class="pwa-copy">
-                    <div class="carousel-title">спасибо за отзыв</div>
-                    <div class="carousel-subtitle">
-                      мы проверим отзыв ${moderationText} и начислим ${pointsFormatted} бонусов на вашу карту
-                    </div>
-                  </div>
-                  <div class="pwa-actions">
-                    <button
-                      type="button"
-                      class="btn-primary home-cta-btn sheet-full-cta"
-                      @click=${() => this._closeSheet()}
-                    >
-                      готово
-                    </button>
-                  </div>
-                `
-              : html`
-                  <div class="pwa-copy">
-                    <div class="carousel-title">${title}</div>
-                    <div class="carousel-subtitle">${subtitle}</div>
-                  </div>
-                  <div class="pwa-actions">
-                    <button
-                      type="button"
-                      class="btn-primary home-cta-btn sheet-full-cta"
-                      @click=${() => this._handleReviewBonusContinue()}
-                    >
-                      продолжить
-                    </button>
-                    <button
-                      type="button"
-                      class="pwa-skip-btn"
-                      @click=${() => this._handleReviewBonusLater()}
-                    >
-                      не сейчас
-                    </button>
-                  </div>
-                `}
           </div>
+
+          ${isPending
+            ? html`
+                <div class="pwa-copy">
+                  <div class="carousel-title">спасибо за отзыв</div>
+                  <div class="carousel-subtitle">
+                    мы проверим отзыв ${moderationText} и начислим ${pointsFormatted} бонусов на вашу карту
+                  </div>
+                </div>
+                <div class="pwa-actions">
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-full-cta"
+                    @click=${() => this._closeSheet()}
+                  >
+                    готово
+                  </button>
+                </div>
+              `
+            : html`
+                <div class="pwa-copy">
+                  <div class="carousel-title">${title}</div>
+                  <div class="carousel-subtitle">${subtitle}</div>
+                </div>
+                <div class="pwa-actions">
+                  <button
+                    type="button"
+                    class="btn-primary home-cta-btn sheet-full-cta"
+                    @click=${() => this._handleReviewBonusContinue()}
+                  >
+                    продолжить
+                  </button>
+                  <button
+                    type="button"
+                    class="pwa-skip-btn"
+                    @click=${() => this._handleReviewBonusLater()}
+                  >
+                    не сейчас
+                  </button>
+                </div>
+              `}
         </div>
       </div>
     `;
