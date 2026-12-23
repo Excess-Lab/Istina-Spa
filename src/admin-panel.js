@@ -11,6 +11,7 @@
   - настройки студии (ссылка DIKIDI «записаться», адрес/3D-карта, детали, шаблон райдера).
 */
 import { LitElement, html, nothing } from 'lit';
+import { INTERNAL_BOOKING_ROUTES, validateBookingTarget } from './core/home-state.js';
 import './rider-flow.js';
 
 const ADMIN_TABS = Object.freeze([
@@ -873,10 +874,24 @@ export class IstinaAdmin extends LitElement {
 
   async _handleSaveSettings(e) {
     e.preventDefault();
+    const check = validateBookingTarget({
+      mode: this.settings.bookingMode || 'url',
+      url: this.settings.bookingUrl || '',
+      internalRoute: this.settings.bookingInternalRoute || 'programs',
+    });
+    if (!check.ok) {
+      this._notify(check.error);
+      return;
+    }
     try {
       const res = await this._api('/api/istina/settings', {
         method: 'PATCH',
-        body: this.settings,
+        body: {
+          ...this.settings,
+          bookingMode: check.value.mode,
+          bookingUrl: check.value.mode === 'url' ? check.value.url : this.settings.bookingUrl,
+          bookingInternalRoute: check.value.internalRoute,
+        },
       });
       this.settings = res.settings;
       this._notify('настройки студии сохранены');
@@ -897,7 +912,7 @@ export class IstinaAdmin extends LitElement {
     const id = `step_${Date.now()}`;
     const nextStep =
       type === 'text'
-        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', skippable: false }
+        ? { id, type: 'text', title: 'что ещё важно знать?', placeholder: 'свободный ответ гостя', required: false, skippable: true }
         : type === 'slider'
           ? {
               id,
@@ -907,7 +922,8 @@ export class IstinaAdmin extends LitElement {
               rightLabel: 'глубоко',
               options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
               defaultValue: 2,
-              skippable: false,
+              required: false,
+              skippable: true,
             }
           : type === 'cards'
             ? {
@@ -918,9 +934,18 @@ export class IstinaAdmin extends LitElement {
                   { id: 'opt_1', title: 'в тишине', subtitle: 'минимум разговоров' },
                   { id: 'opt_2', title: 'можно пообщаться', subtitle: 'в спокойном темпе' },
                 ],
-                skippable: false,
+                required: false,
+                skippable: true,
               }
-            : { id, type: 'multi', title: 'выберите варианты', options: ['вариант 1', 'вариант 2'], skippable: false };
+            : {
+                id,
+                type: 'multi',
+                selectionMode: 'multi',
+                title: 'выберите варианты',
+                options: ['вариант 1', 'вариант 2'],
+                required: false,
+                skippable: true,
+              };
     this.settings = { ...this.settings, riderTemplate: [...current, nextStep] };
   }
 
@@ -1858,7 +1883,7 @@ export class IstinaAdmin extends LitElement {
                                       @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
                                     />
                                   `
-                                : step.type === 'multi'
+                                : step.type === 'multi' || step.type === 'single'
                                   ? html`
                                       <input
                                         class="admin-input"
@@ -1867,6 +1892,29 @@ export class IstinaAdmin extends LitElement {
                                         .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
+                                      <div class="admin-row-actions">
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${(step.type === 'single' || step.selectionMode === 'single') ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
+                                        >
+                                          один вариант
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${(step.type !== 'single' && step.selectionMode !== 'single') ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
+                                        >
+                                          несколько
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${step.required === true ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'required', step.required !== true)}
+                                        >
+                                          ${step.required === true ? 'обязательный' : 'необязательный'}
+                                        </button>
+                                      </div>
                                     `
                                   : step.type === 'slider'
                                     ? html`
@@ -2457,17 +2505,63 @@ export class IstinaAdmin extends LitElement {
                 <form class="admin-card" style="margin-top: 16px" @submit=${this._handleSaveSettings}>
                   <h2 class="admin-h2">настройки студии и кнопки «записаться»</h2>
                   <p class="admin-sub">все изменения сразу применяются в клиентском приложении</p>
-                  <label class="admin-field">
-                    <span>ссылка «записаться» (DIKIDI URL)</span>
-                    <input
-                      type="url"
-                      required
-                      .value=${this.settings.bookingUrl || ''}
-                      @input=${(e) => {
-                        this.settings = { ...this.settings, bookingUrl: e.target.value };
-                      }}
-                    />
-                  </label>
+                  <div class="admin-field">
+                    <span>куда ведёт кнопка «записаться»</span>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="admin-chip ${(this.settings.bookingMode || 'url') === 'url' ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.settings = { ...this.settings, bookingMode: 'url' };
+                        }}
+                      >
+                        внешняя ссылка
+                      </button>
+                      <button
+                        type="button"
+                        class="admin-chip ${this.settings.bookingMode === 'internal' ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.settings = {
+                            ...this.settings,
+                            bookingMode: 'internal',
+                            bookingInternalRoute: this.settings.bookingInternalRoute || 'programs',
+                          };
+                        }}
+                      >
+                        раздел сайта
+                      </button>
+                    </div>
+                  </div>
+                  ${this.settings.bookingMode === 'internal'
+                    ? html`
+                        <label class="admin-field">
+                          <span>раздел приложения</span>
+                          <select
+                            class="admin-input"
+                            .value=${this.settings.bookingInternalRoute || 'programs'}
+                            @change=${(e) => {
+                              this.settings = { ...this.settings, bookingInternalRoute: e.target.value };
+                            }}
+                          >
+                            ${INTERNAL_BOOKING_ROUTES.map(
+                              (r) => html`<option value=${r.id} ?selected=${(this.settings.bookingInternalRoute || 'programs') === r.id}>${r.label}</option>`,
+                            )}
+                          </select>
+                        </label>
+                      `
+                    : html`
+                        <label class="admin-field">
+                          <span>ссылка «записаться» (https://, tel: или tg://)</span>
+                          <input
+                            type="text"
+                            placeholder="https://dikidi.net/"
+                            .value=${this.settings.bookingUrl || ''}
+                            @input=${(e) => {
+                              this.settings = { ...this.settings, bookingUrl: e.target.value };
+                            }}
+                          />
+                        </label>
+                      `}
                   <label class="admin-field">
                     <span>адрес студии</span>
                     <input
@@ -2538,7 +2632,7 @@ export class IstinaAdmin extends LitElement {
                                       @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
                                     />
                                   `
-                                : step.type === 'multi'
+                                : step.type === 'multi' || step.type === 'single'
                                   ? html`
                                       <input
                                         class="admin-input"
@@ -2547,6 +2641,29 @@ export class IstinaAdmin extends LitElement {
                                         .value=${Array.isArray(step.options) ? step.options.join(', ') : ''}
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
+                                      <div class="admin-row-actions">
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${(step.type === 'single' || step.selectionMode === 'single') ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
+                                        >
+                                          один вариант
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${(step.type !== 'single' && step.selectionMode !== 'single') ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
+                                        >
+                                          несколько
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip ${step.required === true ? 'is-on' : ''}"
+                                          @click=${() => this._updateRiderStep(idx, 'required', step.required !== true)}
+                                        >
+                                          ${step.required === true ? 'обязательный' : 'необязательный'}
+                                        </button>
+                                      </div>
                                     `
                                   : nothing}
                             </div>

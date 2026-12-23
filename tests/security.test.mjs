@@ -171,13 +171,13 @@ test('Security: path traversal на /api/uploads/*, защита от javascript
       origin: srv.baseUrl,
     };
 
-    // bookingUrl с javascript: игнорируется
+    // bookingUrl с javascript: отклоняется с 400 и не сохраняется (#45)
     const badSettings = await fetch(`${srv.baseUrl}/api/istina/settings`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({ bookingUrl: 'javascript:alert(1)' }),
     });
-    assert.equal(badSettings.status, 200);
+    assert.equal(badSettings.status, 400);
     const cfg = await (await fetch(`${srv.baseUrl}/api/public/config`)).json();
     assert.notEqual(cfg.bookingUrl, 'javascript:alert(1)');
 

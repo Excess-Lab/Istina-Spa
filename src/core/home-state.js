@@ -211,6 +211,90 @@ export function shouldShowRiderBanner(data) {
 }
 
 /**
+ * Возвращает ключ localStorage для состояния PWA, изолированный по платформе.
+ */
+export function getPwaStorageKey(platform = 'desktop', kind = 'seen') {
+  const safePlatform = ['ios', 'android', 'desktop'].includes(platform) ? platform : 'desktop';
+  const safeKind = kind === 'installed' ? 'installed' : 'seen';
+  return `istina_pwa_${safeKind}_${safePlatform}`;
+}
+
+/**
+ * Решает, показывать ли автоматическое предложение установить PWA на текущей платформе.
+ */
+export function shouldShowPwaInstallPrompt({
+  platform = 'desktop',
+  isStandalone = false,
+  seenOnPlatform = false,
+  installedOnPlatform = false,
+  hasNativePrompt = false,
+} = {}) {
+  if (isStandalone || installedOnPlatform || seenOnPlatform) return false;
+  if (platform === 'desktop' && !hasNativePrompt) return false;
+  return true;
+}
+
+export const INTERNAL_BOOKING_ROUTES = Object.freeze([
+  { id: 'programs', label: 'вкладка «программы»' },
+  { id: 'rider', label: 'анкета райдера' },
+  { id: 'hint', label: 'шторка «намекнуть»' },
+  { id: 'loyalty', label: 'карта лояльности' },
+  { id: 'profile', label: 'профиль гостя' },
+]);
+
+export const DEFAULT_BOOKING_URL = 'https://dikidi.net/';
+
+/**
+ * Проверяет корректность настройки назначения кнопки «Записаться».
+ * Возвращает { ok: true, value } или { ok: false, error }.
+ */
+export function validateBookingTarget({ mode = 'url', url = '', internalRoute = 'programs' } = {}) {
+  if (mode === 'internal') {
+    const allowed = INTERNAL_BOOKING_ROUTES.some((r) => r.id === internalRoute);
+    if (!allowed) {
+      return { ok: false, error: 'выберите корректный раздел сайта' };
+    }
+    return { ok: true, value: { mode: 'internal', internalRoute, url: '' } };
+  }
+  const clean = String(url || '').trim();
+  if (!clean) {
+    return { ok: true, value: { mode: 'url', url: DEFAULT_BOOKING_URL, internalRoute: 'programs' } };
+  }
+  if (/^(javascript|data|vbscript):/i.test(clean)) {
+    return { ok: false, error: 'недопустимый протокол ссылки' };
+  }
+  if (/^(tel:|mailto:|tg:\/\/)/i.test(clean)) {
+    return { ok: true, value: { mode: 'url', url: clean, internalRoute: 'programs' } };
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'ссылка должна начинаться с https://, http://, tel: или tg://' };
+    }
+    if (!parsed.hostname) {
+      return { ok: false, error: 'укажите корректный адрес сайта' };
+    }
+    return { ok: true, value: { mode: 'url', url: parsed.toString(), internalRoute: 'programs' } };
+  } catch {
+    return { ok: false, error: 'введите корректный URL, например https://dikidi.net/...' };
+  }
+}
+
+/**
+ * Разрешает итоговое действие кнопки «Записаться» из настроек студии.
+ */
+export function resolveBookingAction(studioConfig = {}) {
+  const mode = studioConfig?.bookingMode === 'internal' ? 'internal' : 'url';
+  if (mode === 'internal') {
+    const route = studioConfig?.bookingInternalRoute;
+    const valid = INTERNAL_BOOKING_ROUTES.some((r) => r.id === route);
+    if (valid) return { mode: 'internal', internalRoute: route };
+  }
+  const check = validateBookingTarget({ mode: 'url', url: studioConfig?.bookingUrl || DEFAULT_BOOKING_URL });
+  return { mode: 'url', url: check.ok ? check.value.url : DEFAULT_BOOKING_URL };
+}
+
+/**
  * Определяет платформу для пошаговой инструкции «На экран Домой».
  */
 export function detectPwaPlatform(userAgent = '') {

@@ -57,7 +57,9 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   siteDescription:
     'Истина, студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
   siteIconUrl: '',
+  bookingMode: 'url',
   bookingUrl: 'https://dikidi.net/',
+  bookingInternalRoute: 'programs',
   address: 'ул. 40 лет Победы, 1, Волжский',
   addressHint: 'вход со стороны проспекта, домофон 1',
   coords: { lat: 48.7501298, lon: 44.7961445 },
@@ -120,9 +122,44 @@ export function createMvpExtension({ keyRing, pool = null }) {
         settings.siteIconUrl = iconUrl;
       }
     }
-    if (typeof patch.bookingUrl === 'string' && patch.bookingUrl.trim()) {
+    const allowedInternalRoutes = new Set(['programs', 'rider', 'hint', 'loyalty', 'profile']);
+    if (patch.bookingMode !== undefined) {
+      const mode = String(patch.bookingMode || '').trim();
+      if (mode !== 'url' && mode !== 'internal') {
+        throw Object.assign(new Error('Некорректный режим кнопки «Записаться».'), { statusCode: 400 });
+      }
+      settings.bookingMode = mode;
+    }
+    if (patch.bookingInternalRoute !== undefined) {
+      const route = String(patch.bookingInternalRoute || '').trim();
+      if (!allowedInternalRoutes.has(route)) {
+        throw Object.assign(new Error('Некорректный внутренний раздел для кнопки «Записаться».'), { statusCode: 400 });
+      }
+      settings.bookingInternalRoute = route;
+    }
+    if (typeof patch.bookingUrl === 'string') {
       const url = patch.bookingUrl.trim();
-      if (/^https?:\/\//i.test(url)) settings.bookingUrl = url;
+      if (!url) {
+        settings.bookingUrl = DEFAULT_STUDIO_SETTINGS.bookingUrl;
+      } else if (/^(javascript|data|vbscript):/i.test(url)) {
+        throw Object.assign(new Error('Недопустимый протокол ссылки «Записаться».'), { statusCode: 400 });
+      } else if (/^(tel:|mailto:|tg:\/\/)/i.test(url)) {
+        settings.bookingUrl = url.slice(0, 300);
+      } else {
+        let parsed = null;
+        try {
+          parsed = new URL(url);
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
+          throw Object.assign(
+            new Error('Ссылка «Записаться» должна быть корректным URL (https://, http://, tel: или tg://).'),
+            { statusCode: 400 },
+          );
+        }
+        settings.bookingUrl = parsed.toString().slice(0, 500);
+      }
     }
     if (typeof patch.address === 'string' && patch.address.trim()) {
       settings.address = patch.address.trim().slice(0, 180);
