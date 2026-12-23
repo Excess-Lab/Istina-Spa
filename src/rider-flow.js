@@ -54,15 +54,20 @@ export class IstinaRiderFlow extends LitElement {
     answers: { type: Object },
     saving: { type: Boolean },
     shakeError: { type: Boolean },
+    _sliderDragStepId: { state: true },
+    _sliderDragPct: { state: true },
   };
 
   constructor() {
     super();
     this.steps = FALLBACK_RIDER_TEMPLATE;
     this.stepIndex = 0;
-    this.answers = { intensity: 2, zones: ['шея и плечи', 'спина'], silence: 'silence' };
+    this.answers = {};
     this.saving = false;
     this.shakeError = false;
+    this._sliderDragStepId = null;
+    this._sliderDragPct = null;
+    this._activeSliderEl = null;
   }
 
   createRenderRoot() {
@@ -74,19 +79,128 @@ export class IstinaRiderFlow extends LitElement {
     this.answers = { ...this.answers, [key]: value };
   }
 
-  _toggleMulti(key, option) {
+  _isSingleChoice(step) {
+    return step?.type === 'single' || step?.selectionMode === 'single';
+  }
+
+  _toggleChoice(step, option) {
     triggerStepHaptic();
-    const current = Array.isArray(this.answers[key]) ? this.answers[key] : [];
+    const key = step.id;
+    if (this._isSingleChoice(step)) {
+      const current = this.answers[key];
+      const next = current === option ? '' : option;
+      this.answers = { ...this.answers, [key]: next };
+      return;
+    }
+    const raw = this.answers[key];
+    const current = Array.isArray(raw) ? raw : raw ? [raw] : [];
     const next = current.includes(option)
       ? current.filter((item) => item !== option)
       : [...current, option];
     this.answers = { ...this.answers, [key]: next };
   }
 
+  _isChoiceActive(step, option) {
+    const val = this.answers[step.id];
+    if (this._isSingleChoice(step)) {
+      return Array.isArray(val) ? val[0] === option : val === option;
+    }
+    if (Array.isArray(val)) return val.includes(option);
+    return val === option;
+  }
+
+  _getSliderState(step) {
+    const options = Array.isArray(step?.options) ? step.options.filter(Boolean) : [];
+    const maxIdx = Math.max(0, options.length - 1);
+    const hasAnswer = this.answers[step.id] !== undefined && this.answers[step.id] !== null && this.answers[step.id] !== '';
+    const fallbackIdx =
+      step?.defaultValue !== undefined && Number.isFinite(Number(step.defaultValue))
+        ? Math.round(Number(step.defaultValue))
+        : Math.floor(maxIdx / 2);
+    const rawIdx = hasAnswer && Number.isFinite(Number(this.answers[step.id])) ? Math.round(Number(this.answers[step.id])) : fallbackIdx;
+    const clampedIdx = Math.max(0, Math.min(maxIdx, rawIdx));
+    const snapPct = maxIdx > 0 ? (clampedIdx / maxIdx) * 100 : 50;
+    const isDragging = this._sliderDragStepId === step.id && this._sliderDragPct !== null;
+    const pct = isDragging ? this._sliderDragPct : snapPct;
+    const label = options[clampedIdx] ?? '';
+    return { options, maxIdx, clampedIdx, pct, isDragging, label };
+  }
+
+  _updateSliderFromPointer(step, railEl, clientX) {
+    if (!railEl) return;
+    const rect = railEl.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const options = Array.isArray(step?.options) ? step.options.filter(Boolean) : [];
+    const maxIdx = Math.max(0, options.length - 1);
+    this._sliderDragStepId = step.id;
+    this._sliderDragPct = ratio * 100;
+    const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
+    const prevIdx = this._getSliderState(step).clampedIdx;
+    if (nextIdx !== prevIdx || this.answers[step.id] === undefined) {
+      this._setAnswer(step.id, nextIdx);
+    }
+  }
+
+  _onSliderPointerDown(step, event) {
+    event.stopPropagation();
+    const hitEl = event.currentTarget;
+    const railEl = hitEl.querySelector('.rider-slider-rail');
+    if (!railEl) return;
+    if (typeof hitEl.setPointerCapture === 'function' && event.pointerId !== undefined) {
+      try {
+        hitEl.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+    }
+    this._activeSliderEl = railEl;
+    this._updateSliderFromPointer(step, railEl, event.clientX);
+  }
+
+  _onSliderPointerMove(step, event) {
+    if (this._sliderDragStepId !== step.id || !this._activeSliderEl) return;
+    event.stopPropagation();
+    this._updateSliderFromPointer(step, this._activeSliderEl, event.clientX);
+  }
+
+  _onSliderPointerEnd(step, event) {
+    if (this._sliderDragStepId !== step.id) return;
+    event.stopPropagation();
+    const hitEl = event.currentTarget;
+    if (typeof hitEl.releasePointerCapture === 'function' && event.pointerId !== undefined) {
+      try {
+        hitEl.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    this._sliderDragStepId = null;
+    this._sliderDragPct = null;
+    this._activeSliderEl = null;
+  }
+
+  _onSliderKeyDown(step, event) {
+    const { maxIdx, clampedIdx } = this._getSliderState(step);
+    if (maxIdx <= 0) return;
+    let next = clampedIdx;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = Math.max(0, clampedIdx - 1);
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = Math.min(maxIdx, clampedIdx + 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = maxIdx;
+    else return;
+    event.preventDefault();
+    if (next !== clampedIdx) this._setAnswer(step.id, next);
+  }
+
   _isStepAnswered(step) {
     if (!step) return true;
+    if (step.required !== true) return true;
     const val = this.answers[step.id];
-    if (step.type === 'multi') return Array.isArray(val) && val.length > 0;
+    if (step.type === 'multi' || step.type === 'single') {
+      if (Array.isArray(val)) return val.length > 0;
+      return Boolean(String(val || '').trim());
+    }
     if (step.type === 'cards') return Boolean(val);
     if (step.type === 'text') return String(val || '').trim().length > 0;
     return true;
@@ -161,7 +275,7 @@ export class IstinaRiderFlow extends LitElement {
   }
 
   _onSwipeStart(event) {
-    if (event.target.closest('input, textarea, button')) return;
+    if (event.target.closest('input, textarea, button, .rider-slider-track-hit')) return;
     const el = event.currentTarget;
     const pt = event.touches ? event.touches[0] : event;
     this._swipeEl = el;
@@ -231,45 +345,66 @@ export class IstinaRiderFlow extends LitElement {
 
           <div class="rider-control-center ${this.shakeError ? 'is-shake' : ''}">
             ${step.type === 'slider'
-              ? html`
-                  <div class="rider-slider-wrap">
-                    <div class="rider-slider-readout">
-                      ${step.options?.[Number(this.answers[step.id] ?? step.defaultValue ?? 2)] || 'средняя'}
+              ? (() => {
+                  const s = this._getSliderState(step);
+                  return html`
+                    <div class="rider-slider-wrap">
+                      <div class="rider-slider-readout">${s.label}</div>
+                      <div
+                        class="rider-slider-track-hit ${s.isDragging ? 'is-dragging' : ''}"
+                        role="slider"
+                        tabindex="0"
+                        aria-label=${step.title || 'ползунок'}
+                        aria-valuemin="0"
+                        aria-valuemax=${String(s.maxIdx)}
+                        aria-valuenow=${String(s.clampedIdx)}
+                        aria-valuetext=${s.label}
+                        @pointerdown=${(e) => this._onSliderPointerDown(step, e)}
+                        @pointermove=${(e) => this._onSliderPointerMove(step, e)}
+                        @pointerup=${(e) => this._onSliderPointerEnd(step, e)}
+                        @pointercancel=${(e) => this._onSliderPointerEnd(step, e)}
+                        @keydown=${(e) => this._onSliderKeyDown(step, e)}
+                      >
+                        <div class="rider-slider-rail">
+                          <div class="rider-slider-fill" style="width: ${s.pct}%"></div>
+                          <div class="rider-slider-thumb" style="left: ${s.pct}%"></div>
+                        </div>
+                      </div>
+                      <div class="rider-slider-ends">
+                        <span>${step.leftLabel || s.options[0] || ''}</span>
+                        <span>${step.rightLabel || s.options[s.options.length - 1] || ''}</span>
+                      </div>
                     </div>
-                    <input
-                      type="range"
-                      class="istina-range"
-                      min="0"
-                      max=${Math.max(1, (step.options?.length || 5) - 1)}
-                      step="1"
-                      .value=${String(this.answers[step.id] ?? step.defaultValue ?? 2)}
-                      @input=${(e) => this._setAnswer(step.id, Number(e.target.value))}
-                    />
-                    <div class="rider-slider-ends">
-                      <span>${step.leftLabel || 'мягко'}</span>
-                      <span>${step.rightLabel || 'глубоко'}</span>
-                    </div>
-                  </div>
-                `
+                  `;
+                })()
               : nothing}
 
-            ${step.type === 'multi'
-              ? html`
-                  <div class="rider-pills-col">
-                    ${(step.options || []).map((opt) => {
-                      const active = Array.isArray(this.answers[step.id]) && this.answers[step.id].includes(opt);
-                      return html`
-                        <button
-                          type="button"
-                          class="rider-pill-choice ${active ? 'is-selected' : ''}"
-                          @click=${() => this._toggleMulti(step.id, opt)}
-                        >
-                          ${opt}
-                        </button>
-                      `;
-                    })}
-                  </div>
-                `
+            ${step.type === 'multi' || step.type === 'single'
+              ? (() => {
+                  const isSingle = this._isSingleChoice(step);
+                  return html`
+                    <div class="rider-choice-mode-hint">
+                      ${isSingle ? 'выберите один вариант' : 'можно выбрать несколько'}
+                    </div>
+                    <div class="rider-pills-col" role=${isSingle ? 'radiogroup' : 'group'}>
+                      ${(step.options || []).map((opt) => {
+                        const active = this._isChoiceActive(step, opt);
+                        return html`
+                          <button
+                            type="button"
+                            role=${isSingle ? 'radio' : 'checkbox'}
+                            aria-checked=${active ? 'true' : 'false'}
+                            class="rider-pill-choice ${isSingle ? 'is-single' : 'is-multi'} ${active ? 'is-selected' : ''}"
+                            @click=${() => this._toggleChoice(step, opt)}
+                          >
+                            <span class="rider-pill-indicator ${isSingle ? 'is-single' : 'is-multi'}" aria-hidden="true"></span>
+                            <span class="rider-pill-label">${opt}</span>
+                          </button>
+                        `;
+                      })}
+                    </div>
+                  `;
+                })()
               : nothing}
 
             ${step.type === 'cards'

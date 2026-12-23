@@ -13,10 +13,14 @@ import {
   getHintDeckOffset,
   getProfileInitial,
   getPwaInstallGuide,
+  getPwaStorageKey,
   getScribblePath,
   isLoyaltyCodeWindowOpen,
   isValidRuPhone,
+  resolveBookingAction,
+  shouldShowPwaInstallPrompt,
   shouldShowRiderBanner,
+  validateBookingTarget,
 } from '../src/core/home-state.js';
 
 test('кнопки карусели Главной соответствуют правилам посещения, абонемента и сертификата', () => {
@@ -175,4 +179,37 @@ test('баннер райдера показывается только при �
     assert.equal(fullText.includes('·'), false);
     assert.equal(fullText.includes('...'), false);
   }
+});
+
+test('состояние установки PWA изолировано по платформе и не предлагает повторно в standalone (#36)', () => {
+  assert.equal(getPwaStorageKey('ios', 'installed'), 'istina_pwa_installed_ios');
+  assert.equal(getPwaStorageKey('desktop', 'installed'), 'istina_pwa_installed_desktop');
+  assert.notEqual(getPwaStorageKey('ios', 'seen'), getPwaStorageKey('android', 'seen'));
+
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'ios', isStandalone: true }), false);
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'ios', installedOnPlatform: true }), false);
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'ios', seenOnPlatform: true }), false);
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'ios', isStandalone: false }), true);
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'desktop', hasNativePrompt: false }), false);
+  assert.equal(shouldShowPwaInstallPrompt({ platform: 'desktop', hasNativePrompt: true }), true);
+});
+
+test('валидация и разрешение назначения кнопки «Записаться» (#45)', () => {
+  assert.equal(validateBookingTarget({ mode: 'url', url: 'https://dikidi.net/123' }).ok, true);
+  assert.equal(validateBookingTarget({ mode: 'url', url: 'tel:+79991112233' }).ok, true);
+  assert.equal(validateBookingTarget({ mode: 'url', url: 'tg://resolve?domain=istinaspa' }).ok, true);
+  assert.equal(validateBookingTarget({ mode: 'url', url: 'javascript:alert(1)' }).ok, false);
+  assert.equal(validateBookingTarget({ mode: 'url', url: 'not-a-valid-url' }).ok, false);
+  assert.equal(validateBookingTarget({ mode: 'internal', internalRoute: 'programs' }).ok, true);
+  assert.equal(validateBookingTarget({ mode: 'internal', internalRoute: 'unknown' }).ok, false);
+
+  assert.deepEqual(resolveBookingAction({}), { mode: 'url', url: 'https://dikidi.net/' });
+  assert.deepEqual(resolveBookingAction({ bookingMode: 'internal', bookingInternalRoute: 'rider' }), {
+    mode: 'internal',
+    internalRoute: 'rider',
+  });
+  assert.deepEqual(resolveBookingAction({ bookingMode: 'url', bookingUrl: 'https://istina.makark.ru/book' }), {
+    mode: 'url',
+    url: 'https://istina.makark.ru/book',
+  });
 });
