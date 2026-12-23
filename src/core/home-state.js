@@ -203,6 +203,27 @@ export function getHintDeckOffset(index, activeIndex, total) {
 }
 
 /**
+ * Решает, показывать ли гостю одноразовое предложение оставить отзыв на Яндекс Картах за бонусы.
+ * Показывается только после хотя бы одного завершённого визита, не повторяется если заявка уже
+ * отправлена/подтверждена, и при нажатии «не сейчас» откладывается ровно до следующего визита.
+ */
+export function shouldShowReviewBonusPrompt({
+  studioConfig = {},
+  dashboardData = null,
+  dismissedAfterVisits = 0,
+} = {}) {
+  if (!studioConfig?.reviewBonusEnabled || !studioConfig?.reviewBonusUrl) return false;
+  const historyVisits = Array.isArray(dashboardData?.history) ? dashboardData.history.length : 0;
+  const loyaltyVisits = Number(dashboardData?.loyalty?.visitsCount || 0);
+  const completedVisits = Math.max(historyVisits, loyaltyVisits);
+  if (completedVisits <= 0) return false;
+  const status = dashboardData?.reviewBonus?.status;
+  if (status === 'pending' || status === 'approved') return false;
+  if (Number(dismissedAfterVisits) >= completedVisits) return false;
+  return true;
+}
+
+/**
  * Баннер про заполнение райдера показывается на Главной только
  * когда у гостя есть предстоящая запись и райдер ещё не заполнен.
  */

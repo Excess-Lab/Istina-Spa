@@ -86,6 +86,7 @@ export class IstinaAdmin extends LitElement {
     clients: { type: Array },
     hints: { type: Array },
     loyaltyAccounts: { type: Array },
+    reviewBonusClaims: { type: Array },
     subscriptions: { type: Array },
     certificates: { type: Array },
     masters: { type: Array },
@@ -164,6 +165,7 @@ export class IstinaAdmin extends LitElement {
     this.clients = [];
     this.hints = [];
     this.loyaltyAccounts = [];
+    this.reviewBonusClaims = [];
     this.subscriptions = [];
     this.certificates = [];
     this.masters = [];
@@ -178,6 +180,13 @@ export class IstinaAdmin extends LitElement {
       detailsNote: '',
       loyaltyMaxSpendPercent: 10,
       loyaltyPointsTtlDays: 0,
+      reviewBonusEnabled: true,
+      reviewBonusUrl: 'https://yandex.ru/maps/',
+      reviewBonusPoints: 1000,
+      reviewBonusTitle: 'оцените визит в истине',
+      reviewBonusSubtitle: 'оставьте отзыв на Яндекс Картах и получите бонусы на следующий ритуал',
+      reviewBonusModerationHours: 24,
+      reviewBonusModerationText: 'в течение 24 часов',
       loyaltyTiers: [
         { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
         { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -330,6 +339,7 @@ export class IstinaAdmin extends LitElement {
         auditRes,
         servicesRes,
         passkeysRes,
+        reviewBonusRes,
       ] = await Promise.all([
         this._api('/api/istina/calendar'),
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
@@ -345,6 +355,7 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/audit?limit=40'),
         this._api('/api/istina/services'),
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
+        this._api('/api/istina/review-bonus').catch(() => ({ claims: [] })),
       ]);
       this.appointments = calendarRes?.appointments || [];
       this.clients = clientsRes.clients || [];
@@ -362,6 +373,7 @@ export class IstinaAdmin extends LitElement {
       this.auditLogs = auditRes?.logs || [];
       this.services = servicesRes?.services || [];
       this.passkeys = passkeysRes?.passkeys || [];
+      this.reviewBonusClaims = reviewBonusRes?.claims || [];
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
       }
@@ -871,6 +883,19 @@ export class IstinaAdmin extends LitElement {
       this._notify('push-уведомления админу о новых намёках включены');
     } catch (err) {
       this._notify(err.message || 'push будут активны на https');
+    }
+  }
+
+  async _handleResolveReviewBonus(clientId, decision) {
+    try {
+      await this._api(`/api/istina/review-bonus/${clientId}/resolve`, {
+        method: 'POST',
+        body: { decision },
+      });
+      await this._loadAll();
+      this._notify(decision === 'approve' ? 'отзыв подтверждён, бонусы начислены' : 'заявка отклонена');
+    } catch (err) {
+      this._notify(err.message);
     }
   }
 
@@ -2144,6 +2169,143 @@ export class IstinaAdmin extends LitElement {
                     </div>
                     <button type="submit" class="btn-primary home-cta-btn">сохранить правила лояльности</button>
                   </form>
+                </div>
+
+                <div class="admin-grid-2" style="margin-top: 16px">
+                  <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                    <h2 class="admin-h2">бонус за отзыв на Яндекс Картах</h2>
+                    <p class="admin-sub">показывается гостю один раз после первого завершённого визита</p>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="admin-chip ${this.settings.reviewBonusEnabled ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.settings = { ...this.settings, reviewBonusEnabled: !this.settings.reviewBonusEnabled };
+                        }}
+                      >
+                        ${this.settings.reviewBonusEnabled ? 'включено' : 'выключено'}
+                      </button>
+                    </div>
+                    <label class="admin-field">
+                      <span>ссылка на карточку в Яндекс Картах</span>
+                      <input
+                        type="text"
+                        placeholder="https://yandex.ru/maps/org/..."
+                        .value=${this.settings.reviewBonusUrl || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusUrl: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <div class="admin-inline-form">
+                      <label class="admin-field" style="flex: 1">
+                        <span>бонусов за отзыв</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="50000"
+                          .value=${String(this.settings.reviewBonusPoints ?? 1000)}
+                          @input=${(e) => {
+                            this.settings = { ...this.settings, reviewBonusPoints: Number(e.target.value) || 0 };
+                          }}
+                        />
+                      </label>
+                      <label class="admin-field" style="flex: 1">
+                        <span>модерация (часов)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="720"
+                          .value=${String(this.settings.reviewBonusModerationHours ?? 24)}
+                          @input=${(e) => {
+                            this.settings = { ...this.settings, reviewBonusModerationHours: Number(e.target.value) || 24 };
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <label class="admin-field">
+                      <span>заголовок предложения</span>
+                      <input
+                        type="text"
+                        .value=${this.settings.reviewBonusTitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusTitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>подзаголовок</span>
+                      <input
+                        type="text"
+                        .value=${this.settings.reviewBonusSubtitle || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusSubtitle: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>текст срока модерации (после возврата гостя)</span>
+                      <input
+                        type="text"
+                        placeholder="в течение 24 часов"
+                        .value=${this.settings.reviewBonusModerationText || ''}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, reviewBonusModerationText: e.target.value };
+                        }}
+                      />
+                    </label>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить настройки отзыва</button>
+                  </form>
+
+                  <div class="admin-card admin-stack">
+                    <h2 class="admin-h2">проверка отзывов на Яндекс Картах</h2>
+                    <p class="admin-sub">
+                      ожидают проверки: ${(this.reviewBonusClaims || []).filter((c) => c.status === 'pending').length}
+                    </p>
+                    <div class="admin-list">
+                      ${(this.reviewBonusClaims || []).length
+                        ? this.reviewBonusClaims.map(
+                            (c) => html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${c.clientName}</div>
+                                  <div class="admin-row-meta">
+                                    +${c.points} б, статус:
+                                    ${c.status === 'pending'
+                                      ? c.overdue
+                                        ? 'нужно проверить (срок истёк)'
+                                        : 'на проверке'
+                                      : c.status === 'approved'
+                                        ? 'подтверждён'
+                                        : 'отклонён'}
+                                  </div>
+                                </div>
+                                ${c.status === 'pending'
+                                  ? html`
+                                      <div class="admin-row-actions">
+                                        <button
+                                          type="button"
+                                          class="admin-chip is-on"
+                                          @click=${() => this._handleResolveReviewBonus(c.clientId, 'approve')}
+                                        >
+                                          подтвердить +${c.points} б
+                                        </button>
+                                        <button
+                                          type="button"
+                                          class="admin-chip"
+                                          @click=${() => this._handleResolveReviewBonus(c.clientId, 'reject')}
+                                        >
+                                          отклонить
+                                        </button>
+                                      </div>
+                                    `
+                                  : nothing}
+                              </div>
+                            `,
+                          )
+                        : html`<div class="admin-empty">заявок на проверку отзывов пока нет</div>`}
+                    </div>
+                  </div>
                 </div>
 
                 <div class="admin-card admin-stack" style="margin-top: 16px">

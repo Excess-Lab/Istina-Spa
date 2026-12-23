@@ -19,6 +19,7 @@ import {
   isValidRuPhone,
   resolveBookingAction,
   shouldShowPwaInstallPrompt,
+  shouldShowReviewBonusPrompt,
   shouldShowRiderBanner,
   validateBookingTarget,
 } from '../src/core/home-state.js';
@@ -212,4 +213,30 @@ test('валидация и разрешение назначения кнопк
     mode: 'url',
     url: 'https://istina.makark.ru/book',
   });
+});
+
+test('предложение отзыва на Яндекс Картах: 1 раз после визита, откладывается до следующего при «не сейчас»', () => {
+  const cfg = { reviewBonusEnabled: true, reviewBonusUrl: 'https://yandex.ru/maps/org/123' };
+  assert.equal(shouldShowReviewBonusPrompt({ studioConfig: cfg, dashboardData: { history: [] } }), false);
+  assert.equal(shouldShowReviewBonusPrompt({ studioConfig: cfg, dashboardData: { history: [{ id: 1 }] } }), true);
+  assert.equal(
+    shouldShowReviewBonusPrompt({ studioConfig: cfg, dashboardData: { history: [{ id: 1 }] }, dismissedAfterVisits: 1 }),
+    false,
+  );
+  assert.equal(
+    shouldShowReviewBonusPrompt({
+      studioConfig: cfg,
+      dashboardData: { history: [{ id: 1 }, { id: 2 }] },
+      dismissedAfterVisits: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldShowReviewBonusPrompt({
+      studioConfig: cfg,
+      dashboardData: { history: [{ id: 1 }, { id: 2 }], reviewBonus: { status: 'pending' } },
+      dismissedAfterVisits: 0,
+    }),
+    false,
+  );
 });

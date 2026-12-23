@@ -451,6 +451,7 @@ export function createApp({
             cardNumber: loyaltyAcc?.cardNumber ?? '',
             tiers: settings.loyaltyTiers || [],
           },
+          reviewBonus: clientSession ? mvp.getClientReviewBonusState(clientSession.clientId) : null,
           masters,
           services,
           rider,
@@ -625,6 +626,20 @@ export function createApp({
           { ok: true, ...result },
           { 'set-cookie': yandexOAuth.clearClientSessionCookie() },
         );
+      }
+
+      if (method === 'POST' && path === '/api/client/review-bonus/claim') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const client = await dataStore.getClientById(clientSession.clientId);
+        const claim = mvp.submitReviewBonusClaim({
+          clientId: clientSession.clientId,
+          clientName: client?.fullName || '',
+        });
+        return sendJson(res, 200, { ok: true, claim });
       }
 
       if (method === 'POST' && path === '/api/client/claim') {
@@ -1259,6 +1274,21 @@ export function createApp({
           const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
           await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
+        }
+
+        if (method === 'GET' && path === '/api/istina/review-bonus') {
+          return sendJson(res, 200, { claims: mvp.listReviewBonusClaims() });
+        }
+        const reviewResolveMatch = /^\/api\/istina\/review-bonus\/(\d+)\/resolve$/.exec(path);
+        if (method === 'POST' && reviewResolveMatch) {
+          const body = await readJsonBody(req);
+          const result = mvp.resolveReviewBonusClaim(
+            Number(reviewResolveMatch[1]),
+            body.decision,
+            adminSession.email,
+          );
+          await audit('review_bonus.resolve', 'review_bonus', reviewResolveMatch[1], [body.decision]);
+          return sendJson(res, 200, { ok: true, ...result });
         }
 
         // Loyalty (карта, баллы, списание по 6-значному коду)
