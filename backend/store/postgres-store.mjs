@@ -317,6 +317,14 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
   }
 
   async function createAppointment({ clientId, masterId = null, serviceId = null, startAt, endAt, notes = null }) {
+    const startMs = Date.parse(String(startAt || ''));
+    const endMs = Date.parse(String(endAt || ''));
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      throw Object.assign(
+        new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+        { statusCode: 400 },
+      );
+    }
     const exists = await db.query('SELECT id FROM clients WHERE id = $1', [Number(clientId)]);
     if (!exists.rows.length) {
       throw Object.assign(new Error('Client not found.'), { statusCode: 404 });
@@ -376,6 +384,18 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
   }
 
   async function updateAppointment(id, patch = {}) {
+    if (patch.startAt !== undefined || patch.endAt !== undefined) {
+      const existing = await db.query('SELECT start_at, end_at FROM appointments WHERE id = $1', [Number(id)]);
+      if (!existing.rows.length) return null;
+      const nextStartMs = Date.parse(String(patch.startAt ?? existing.rows[0].start_at));
+      const nextEndMs = Date.parse(String(patch.endAt ?? existing.rows[0].end_at));
+      if (!Number.isFinite(nextStartMs) || !Number.isFinite(nextEndMs) || nextEndMs <= nextStartMs) {
+        throw Object.assign(
+          new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+          { statusCode: 400 },
+        );
+      }
+    }
     const sets = ['updated_at = NOW()'];
     const params = [Number(id)];
     if (patch.status) {
@@ -474,6 +494,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     await db.query('UPDATE submissions SET consent_revoked_at = NOW() WHERE client_id = $1 AND consent_revoked_at IS NULL', [client.id]);
     await db.query('DELETE FROM client_riders WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM client_notifications WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM push_subscriptions WHERE client_id = $1', [client.id]).catch(() => {});
     return { found: true, clientId: client.id, anonymizedAt: new Date(res.rows[0].anonymized_at).toISOString() };
   }
 

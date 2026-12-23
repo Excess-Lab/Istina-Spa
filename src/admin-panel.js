@@ -720,7 +720,7 @@ export class IstinaAdmin extends LitElement {
         method: 'POST',
         body: { title: this.newSubTitle, totalVisits: Number(this.newSubTotal) || 5 },
       });
-      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
       await this._loadAll();
       this._notify('абонемент создан');
     } catch (err) {
@@ -749,7 +749,7 @@ export class IstinaAdmin extends LitElement {
           serviceTitle: this.newCertService,
         },
       });
-      this.lastClaimUrl = `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
       await this._loadAll();
       this._notify('сертификат выпущен');
     } catch (err) {
@@ -1053,7 +1053,7 @@ export class IstinaAdmin extends LitElement {
       const d = new Date(base);
       d.setDate(base.getDate() + i);
       const key = toLocalDateKey(d);
-      const count = this.appointments.filter((a) => String(a.startAt || '').startsWith(key)).length;
+      const count = this.appointments.filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === key).length;
       days.push({
         key,
         weekday: fmtWd.format(d),
@@ -1080,11 +1080,10 @@ export class IstinaAdmin extends LitElement {
         clientId = created.client?.id;
       }
 
-      const startIso = `${this.qbDate}T${this.qbTime}:00`;
-      const startDate = new Date(startIso);
+      const startDate = new Date(`${this.qbDate}T${this.qbTime}:00`);
       const endDate = new Date(startDate.getTime() + (Number(this.qbDuration) || 60) * 60000);
-      const pad = (n) => String(n).padStart(2, '0');
-      const endIso = `${toLocalDateKey(endDate)}T${pad(endDate.getHours())}:${pad(endDate.getMinutes())}:00`;
+      const startIso = startDate.toISOString();
+      const endIso = endDate.toISOString();
 
       const notesParts = [];
       if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
@@ -1124,8 +1123,11 @@ export class IstinaAdmin extends LitElement {
 
   _startEditAppt(a) {
     this.editingApptId = a.id;
-    this.editApptDate = String(a.startAt || '').slice(0, 10) || this.calendarDate;
-    this.editApptTime = String(a.startAt || '').slice(11, 16) || '12:00';
+    const d = a.startAt ? new Date(a.startAt) : null;
+    const valid = d && Number.isFinite(d.getTime());
+    const pad = (n) => String(n).padStart(2, '0');
+    this.editApptDate = valid ? toLocalDateKey(d) : this.calendarDate;
+    this.editApptTime = valid ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '12:00';
     const durMin = Math.max(
       15,
       Math.round((Date.parse(a.endAt) - Date.parse(a.startAt)) / 60000) || 60,
@@ -1139,10 +1141,10 @@ export class IstinaAdmin extends LitElement {
     e.preventDefault();
     if (!this.editingApptId) return;
     try {
-      const startIso = `${this.editApptDate}T${this.editApptTime}:00`;
-      const endMs = Date.parse(startIso) + (Number(this.editApptDuration) || 60) * 60000;
-      const endDate = new Date(endMs);
-      const endIso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}T${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}:00`;
+      const startDate = new Date(`${this.editApptDate}T${this.editApptTime}:00`);
+      const endDate = new Date(startDate.getTime() + (Number(this.editApptDuration) || 60) * 60000);
+      const startIso = startDate.toISOString();
+      const endIso = endDate.toISOString();
       await this._api(`/api/istina/appointments/${this.editingApptId}`, {
         method: 'PATCH',
         body: {
@@ -1210,7 +1212,7 @@ export class IstinaAdmin extends LitElement {
     if (!this.authenticated) return this._renderLogin();
 
     const todayKey = toLocalDateKey(new Date());
-    const todayApptsCount = this.appointments.filter((a) => String(a.startAt || '').startsWith(todayKey)).length;
+    const todayApptsCount = this.appointments.filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === todayKey).length;
 
     const tabCounts = {
       calendar: todayApptsCount || this.appointments.length,
@@ -1349,7 +1351,7 @@ export class IstinaAdmin extends LitElement {
             ? (() => {
                 const weekDays = this._getCalendarWeekDays();
                 const dayAppts = this.appointments
-                  .filter((a) => String(a.startAt || '').startsWith(this.calendarDate))
+                  .filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === this.calendarDate)
                   .sort((a, b) => String(a.startAt).localeCompare(String(b.startAt)));
                 const clientMap = new Map(this.clients.map((c) => [c.id, c]));
                 const masterMap = new Map(this.masters.map((m) => [m.id, m]));

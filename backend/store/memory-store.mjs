@@ -267,6 +267,14 @@ export function createMemoryStore({ keyRing }) {
   }
 
   async function createAppointment({ clientId, masterId = null, serviceId = null, startAt, endAt, notes = null }) {
+    const startMs = Date.parse(String(startAt || ''));
+    const endMs = Date.parse(String(endAt || ''));
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      throw Object.assign(
+        new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+        { statusCode: 400 },
+      );
+    }
     if (!rawClients.has(Number(clientId))) {
       throw Object.assign(new Error('Client not found.'), { statusCode: 404 });
     }
@@ -315,6 +323,16 @@ export function createMemoryStore({ keyRing }) {
   async function updateAppointment(id, patch = {}) {
     const row = rawAppointments.get(Number(id));
     if (!row) return null;
+    if (patch.startAt !== undefined || patch.endAt !== undefined) {
+      const nextStartMs = Date.parse(String(patch.startAt ?? row.start_at));
+      const nextEndMs = Date.parse(String(patch.endAt ?? row.end_at));
+      if (!Number.isFinite(nextStartMs) || !Number.isFinite(nextEndMs) || nextEndMs <= nextStartMs) {
+        throw Object.assign(
+          new Error('Некорректное время записи: время окончания должно быть позже начала.'),
+          { statusCode: 400 },
+        );
+      }
+    }
     if (patch.status) row.status = String(patch.status);
     if (patch.startAt) row.start_at = String(patch.startAt);
     if (patch.endAt) row.end_at = String(patch.endAt);

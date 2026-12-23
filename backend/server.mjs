@@ -9,7 +9,7 @@
 */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeBlindIndex, createKeyRingFromEnv } from './crypto/index.mjs';
@@ -196,6 +196,7 @@ export function createApp({
     keyRing: ring,
     env,
     fetchFn: vkFetchFn,
+    pool: pgPool,
     collectSnapshot: async () => ({
       clients: await dataStore.searchClients({ query: '' }),
       services: await dataStore.listServices(),
@@ -210,6 +211,11 @@ export function createApp({
       pushCampaigns: pushService.listCampaigns(),
     }),
   });
+  if (pgPool) {
+    vkBackupService.hydrateFromPostgres().catch((err) => {
+      console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
+    });
+  }
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -250,15 +256,7 @@ export function createApp({
           return sendJson(res, 400, { error: 'Invalid filename.' });
         }
         const filePath = join(SITE_UPLOADS_DIR, fileName);
-        async function safeWriteAuditLog(entry) {
-      try {
-        await dataStore.writeAuditLog(entry);
-      } catch (err) {
-        console.error('[istina-spa] audit log failed:', requestId, err);
-      }
-    }
-
-    try {
+        try {
           const buf = readFileSync(filePath);
           const mime = fileName.endsWith('.svg')
             ? 'image/svg+xml'
@@ -287,34 +285,46 @@ export function createApp({
           return sendJson(res, 400, { error: 'Invalid filename.' });
         }
         const fullPath = join(MASTER_UPLOADS_DIR, fileName);
-        async function safeWriteAuditLog(entry) {
-      try {
-        await dataStore.writeAuditLog(entry);
-      } catch (err) {
-        console.error('[istina-spa] audit log failed:', requestId, err);
-      }
-    }
-
-    try {
+        try {
           const st = statSync(fullPath);
           const ext = fileName.split('.').pop()?.toLowerCase();
           const mime =
             ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4';
-          const buf = readFileSync(fullPath);
           const range = req.headers.range;
           if (range) {
-            const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-            const start = match && match[1] ? Number(match[1]) : 0;
-            const end = match && match[2] ? Math.min(Number(match[2]), st.size - 1) : st.size - 1;
-            const slice = buf.subarray(start, end + 1);
+            const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+            if (!match || (match[1] === '' && match[2] === '')) {
+              res.writeHead(416, { 'content-range': `bytes */${st.size}` });
+              return res.end();
+            }
+            let start;
+            let end;
+            if (match[1] === '') {
+              const suffixLen = Number(match[2]);
+              start = Math.max(0, st.size - suffixLen);
+              end = st.size - 1;
+            } else {
+              start = Number(match[1]);
+              end = match[2] ? Math.min(Number(match[2]), st.size - 1) : st.size - 1;
+            }
+            if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= st.size || start > end) {
+              res.writeHead(416, { 'content-range': `bytes */${st.size}` });
+              return res.end();
+            }
             res.writeHead(206, {
               'content-type': mime,
               'content-range': `bytes ${start}-${end}/${st.size}`,
               'accept-ranges': 'bytes',
-              'content-length': slice.length,
+              'content-length': end - start + 1,
               'cache-control': 'public, max-age=86400',
             });
-            return res.end(slice);
+            const stream = createReadStream(fullPath, { start, end });
+            stream.on('error', () => {
+              if (!res.headersSent) res.writeHead(500);
+              res.end();
+            });
+            stream.pipe(res);
+            return;
           }
           res.writeHead(200, {
             'content-type': mime,
@@ -322,7 +332,13 @@ export function createApp({
             'content-length': st.size,
             'cache-control': 'public, max-age=86400',
           });
-          return res.end(buf);
+          const stream = createReadStream(fullPath);
+          stream.on('error', () => {
+            if (!res.headersSent) res.writeHead(500);
+            res.end();
+          });
+          stream.pipe(res);
+          return;
         } catch {
           return sendJson(res, 404, { error: 'Video not found.' });
         }
@@ -591,6 +607,8 @@ export function createApp({
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const result = await dataStore.anonymizeClientById(clientSession.clientId);
+        mvp.purgeClientCache(clientSession.clientId);
+        pushService.removeByClientId(clientSession.clientId);
         await dataStore.writeAuditLog({
           actorEmail: `client:${clientSession.clientId}`,
           ip,
@@ -607,6 +625,21 @@ export function createApp({
           { ok: true, ...result },
           { 'set-cookie': yandexOAuth.clearClientSessionCookie() },
         );
+      }
+
+      if (method === 'POST' && path === '/api/client/claim') {
+        if (!isSameOriginRequest(req)) {
+          return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        const body = await readJsonBody(req);
+        const claimed = mvp.claimByToken({
+          type: body.type,
+          token: body.token,
+          clientId: clientSession.clientId,
+        });
+        return sendJson(res, 200, { ok: true, ...claimed });
       }
 
       if (method === 'POST' && path === '/api/client/onboarding') {
@@ -1202,8 +1235,10 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/subscriptions') {
           const body = await readJsonBody(req);
           const created = mvp.createSubscription(body);
+          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
           await audit('subscriptions.create', 'subscription', created.subscription.id, Object.keys(body));
-          return sendJson(res, 201, created);
+          return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
         }
         const subConsumeMatch = /^\/api\/istina\/subscriptions\/(\d+)\/consume$/.exec(path);
         if (method === 'POST' && subConsumeMatch) {
@@ -1220,8 +1255,10 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/certificates') {
           const body = await readJsonBody(req);
           const created = mvp.createCertificate(body);
+          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
           await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
-          return sendJson(res, 201, created);
+          return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
         }
 
         // Loyalty (карта, баллы, списание по 6-значному коду)

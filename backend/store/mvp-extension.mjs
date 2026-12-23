@@ -105,6 +105,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
   const ratings = new Map();
   const clientRiders = new Map();
   const notifications = new Map();
+  const broadcastReadBy = new Map();
 
   function getSettings() {
     return structuredClone(settings);
@@ -389,6 +390,46 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
   }
 
+  function claimByToken({ type, token, clientId }) {
+    const cleanToken = String(token || '').trim();
+    const cid = Number(clientId);
+    if (!cleanToken || !Number.isFinite(cid) || cid <= 0) {
+      throw Object.assign(new Error('Некорректный токен активации.'), { statusCode: 400 });
+    }
+    const tokenHash = hashToken(cleanToken);
+    const nowIso = new Date().toISOString();
+
+    if (type === 'subscription') {
+      const sub = [...subscriptions.values()].find((s) => s.claimTokenHash === tokenHash);
+      if (!sub) {
+        throw Object.assign(new Error('Абонемент по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (sub.claimedAt || (sub.clientId && sub.clientId !== cid)) {
+        throw Object.assign(new Error('Этот абонемент уже активирован.'), { statusCode: 409 });
+      }
+      sub.clientId = cid;
+      sub.claimedAt = nowIso;
+      pgExec('UPDATE subscriptions SET client_id = $2, claimed_at = $3 WHERE id = $1', [sub.id, cid, nowIso]);
+      return { type: 'subscription', subscription: { ...sub } };
+    }
+
+    if (type === 'certificate') {
+      const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
+      if (!cert) {
+        throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (cert.claimedAt || (cert.clientId && cert.clientId !== cid)) {
+        throw Object.assign(new Error('Этот сертификат уже активирован.'), { statusCode: 409 });
+      }
+      cert.clientId = cid;
+      cert.claimedAt = nowIso;
+      pgExec('UPDATE certificates SET client_id = $2, claimed_at = $3 WHERE id = $1', [cert.id, cid, nowIso]);
+      return { type: 'certificate', certificate: { ...cert } };
+    }
+
+    throw Object.assign(new Error('Неизвестный тип активации.'), { statusCode: 400 });
+  }
+
   // --- Loyalty Accounts & 6-digit Redemption Codes ---
   function getOrCreateLoyaltyAccount(clientId) {
     const cid = Number(clientId);
@@ -574,7 +615,14 @@ export function createMvpExtension({ keyRing, pool = null }) {
       .filter((n) => n.clientId === cid || n.clientId === 0)
       .sort((a, b) => b.id - a.id)
       .slice(0, 40)
-      .map((n) => ({ ...n }));
+      .map((n) => {
+        if (n.clientId === 0) {
+          const readers = broadcastReadBy.get(n.id);
+          const isRead = cid > 0 ? Boolean(readers?.has(cid)) : Boolean(n.isRead);
+          return { ...n, isRead };
+        }
+        return { ...n };
+      });
     const unreadCount = list.filter((n) => !n.isRead).length;
     return { notifications: list, unreadCount };
   }
@@ -587,6 +635,18 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const item of notifications.values()) {
       if (item.clientId !== cid && item.clientId !== 0) continue;
       if (idSet && !idSet.has(item.id)) continue;
+      if (item.clientId === 0 && cid > 0) {
+        let readers = broadcastReadBy.get(item.id);
+        if (!readers) {
+          readers = new Set();
+          broadcastReadBy.set(item.id, readers);
+        }
+        if (!readers.has(cid)) {
+          readers.add(cid);
+          updated += 1;
+        }
+        continue;
+      }
       if (!item.isRead) {
         item.isRead = true;
         item.readAt = nowIso;
@@ -595,6 +655,18 @@ export function createMvpExtension({ keyRing, pool = null }) {
       }
     }
     return { updated, ...listClientNotifications(cid) };
+  }
+
+  function purgeClientCache(clientId) {
+    const cid = Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) return;
+    clientRiders.delete(cid);
+    for (const [id, n] of notifications.entries()) {
+      if (n.clientId === cid) notifications.delete(id);
+    }
+    for (const readers of broadcastReadBy.values()) {
+      readers.delete(cid);
+    }
   }
 
   async function hydrateFromPostgres() {
@@ -732,6 +804,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     consumeSubscriptionVisit,
     listCertificates,
     createCertificate,
+    claimByToken,
     getOrCreateLoyaltyAccount,
     listLoyaltyAccounts,
     adjustLoyaltyPoints,
@@ -744,5 +817,6 @@ export function createMvpExtension({ keyRing, pool = null }) {
     createClientNotification,
     listClientNotifications,
     markClientNotificationsRead,
+    purgeClientCache,
   };
 }

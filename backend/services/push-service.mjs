@@ -278,11 +278,26 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
     return campaign;
   }
 
+  function removeByClientId(clientId) {
+    const cid = Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) return 0;
+    let removed = 0;
+    for (const [hash, rec] of subscriptions.entries()) {
+      if (rec.clientId === cid) {
+        subscriptions.delete(hash);
+        removed += 1;
+      }
+    }
+    pgExec('DELETE FROM push_subscriptions WHERE client_id = $1', [cid]);
+    return removed;
+  }
+
   return Object.freeze({
     hydrateFromPostgres,
     getStatus,
     subscribe,
     unsubscribe,
+    removeByClientId,
     listSubscribersMeta,
     listCampaigns,
     sendCampaign,

@@ -265,6 +265,7 @@ export class IstinaHome extends LitElement {
     this._loadStudioConfig();
     this._loadClientDashboard();
     this._syncPushState();
+    this._handleIncomingClaim();
     if (typeof window !== 'undefined') {
       window.addEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.addEventListener('appinstalled', this._onAppInstalled);
@@ -274,6 +275,37 @@ export class IstinaHome extends LitElement {
       } else {
         setTimeout(() => preloadStudioMap3d(), 700);
       }
+    }
+  }
+
+  async _handleIncomingClaim() {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== '/claim') return;
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get('type');
+    const token = params.get('token');
+    if (!type || !token) return;
+    try {
+      const res = await fetch('/api/client/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ type, token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // ignore
+      }
+      if (!res.ok) {
+        this._showToast(data.error || 'не удалось активировать ссылку');
+        return;
+      }
+      await this._loadClientDashboard();
+      this._showToast(type === 'subscription' ? 'абонемент добавлен в ваш кабинет' : 'сертификат добавлен в ваш кабинет');
+    } catch {
+      this._showToast('нет связи с сервером для активации');
     }
   }
 

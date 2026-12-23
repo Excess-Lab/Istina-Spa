@@ -375,6 +375,28 @@ export class IstinaApp extends LitElement {
     return this;
   }
 
+  _applyAuthenticatedClient(client) {
+    if (!client) return;
+    this._authenticatedClient = client;
+    if (client.fullName) this.guestName = client.fullName;
+    const h = client.heightCm ?? client.metadata?.heightCm;
+    const w = client.weightKg ?? client.metadata?.weightKg;
+    if (h) this.heightCm = clampHeight(h);
+    if (w) this.weightKg = clampWeight(w);
+    const rawBirth = String(client.birthDate || '').trim();
+    if (rawBirth) {
+      const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(rawBirth);
+      const dmMatch = /^(\d{2})\.(\d{2})/.exec(rawBirth);
+      if (isoMatch) {
+        this.birthMonth = isoMatch[2];
+        this.birthDay = isoMatch[3];
+      } else if (dmMatch) {
+        this.birthDay = dmMatch[1];
+        this.birthMonth = dmMatch[2];
+      }
+    }
+  }
+
   connectedCallback() {
     super.connectedCallback();
     const params = new URLSearchParams(window.location.search);
@@ -385,12 +407,7 @@ export class IstinaApp extends LitElement {
         fetch('/api/client/me', { credentials: 'include' })
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
-            if (data?.client) {
-              this._authenticatedClient = data.client;
-              if (data.client.fullName) this.guestName = data.client.fullName;
-              if (data.client.heightCm) this.heightCm = clampHeight(data.client.heightCm);
-              if (data.client.weightKg) this.weightKg = clampWeight(data.client.weightKg);
-            }
+            if (data?.client) this._applyAuthenticatedClient(data.client);
           })
           .catch(() => {});
         try {
@@ -415,25 +432,28 @@ export class IstinaApp extends LitElement {
       return;
     }
 
-    // Параллельно с анимацией логотипа проверяем, авторизован ли гость
-    fetch('/api/client/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.client) {
-          this._authenticatedClient = data.client;
-          if (data.client.fullName) this.guestName = data.client.fullName;
-          const h = data.client.heightCm ?? data.client.metadata?.heightCm;
-          const w = data.client.weightKg ?? data.client.metadata?.weightKg;
-          if (h) this.heightCm = clampHeight(h);
-          if (w) this.weightKg = clampWeight(w);
-        }
-      })
-      .catch(() => {});
+    // Параллельно с анимацией логотипа проверяем, авторизован ли гость,
+    // и дожидаемся ответа /api/client/me вместе с минимальной задержкой сплеша (без гонки на медленной сети).
+    const mePromise = new Promise((resolve) => {
+      const netTimeout = setTimeout(() => resolve(null), 6000);
+      fetch('/api/client/me', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          clearTimeout(netTimeout);
+          if (data?.client) this._applyAuthenticatedClient(data.client);
+          resolve(data?.client || null);
+        })
+        .catch(() => {
+          clearTimeout(netTimeout);
+          resolve(null);
+        });
+    });
 
-    // Спокойный ритм: прорисовка контура (~1.6 с) -> волна заполнения слева направо (~1.45 с) ->
-    // если уже авторизован и прошёл онбординг — персональное приветствие и плавное растворение в Главную;
-    // если авторизован, но онбординг не завершён — сразу к знакомству.
-    this._stageTimer = setTimeout(() => {
+    const minSplashDelay = new Promise((resolve) => {
+      this._stageTimer = setTimeout(resolve, 3350);
+    });
+
+    Promise.all([minSplashDelay, mePromise]).then(() => {
       if (this.stage === 'loading') {
         if (this._authenticatedClient) {
           const done = Boolean(
@@ -445,7 +465,7 @@ export class IstinaApp extends LitElement {
           this.stage = 'login';
         }
       }
-    }, 3350);
+    });
   }
 
   disconnectedCallback() {
@@ -661,17 +681,28 @@ export class IstinaApp extends LitElement {
 
     const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
     // Сохраняем параметры онбординга в зашифрованную БД, если клиент вошёл через Яндекс ID.
-    fetch('/api/client/onboarding', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: this.guestName.trim(),
-        birthDate: birth.valid ? birth.value : null,
-        heightCm: this.heightCm,
-        weightKg: this.weightKg,
-      }),
-    }).catch(() => {});
+    if (this._authenticatedClient) {
+      try {
+        const res = await fetch('/api/client/onboarding', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            name: this.guestName.trim(),
+            birthDate: birth.valid ? birth.value : null,
+            heightCm: this.heightCm,
+            weightKg: this.weightKg,
+          }),
+        });
+        if (!res.ok) {
+          this.nameError = 'не удалось сохранить профиль, попробуйте ещё раз';
+          return;
+        }
+      } catch {
+        this.nameError = 'нет связи с сервером, попробуйте ещё раз';
+        return;
+      }
+    }
 
     this._goToStage('farewell');
   }
