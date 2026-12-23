@@ -232,6 +232,7 @@ export class IstinaHome extends LitElement {
     this._reviewIdleRaf = 0;
     this._reviewGyroActive = false;
     this._reviewKeyTilt = { rx: 0, ry: 0 };
+    this._reviewSpring = { rx: 0, ry: 0, vrx: 0, vry: 0, tx: 0, ty: 0 };
     this._onReviewGyro = (ev) => this._handleReviewGyro(ev);
     this._onReviewKeyGlobal = (ev) => {
       if (this.activeSheet === 'review-bonus' && ev.key === 'Escape') {
@@ -872,25 +873,24 @@ export class IstinaHome extends LitElement {
       card.style.setProperty('--ry', '0deg');
       return;
     }
-    const clampRx = Math.max(-12, Math.min(12, rx));
-    const clampRy = Math.max(-12, Math.min(12, ry));
-    const gx = 50 + clampRy * 2.8;
-    const gy = 40 - clampRx * 2.5;
-    const shimmer = 50 + clampRy * 3.4 - clampRx * 1.4;
-    card.style.setProperty('--rx', `${clampRx.toFixed(2)}deg`);
-    card.style.setProperty('--ry', `${clampRy.toFixed(2)}deg`);
-    card.style.setProperty('--gx', `${gx.toFixed(1)}%`);
-    card.style.setProperty('--gy', `${gy.toFixed(1)}%`);
-    card.style.setProperty('--shimmer-pos', `${shimmer.toFixed(1)}%`);
+    const clampRx = Math.max(-13, Math.min(13, rx));
+    const clampRy = Math.max(-13, Math.min(13, ry));
+    const gx = 50 + clampRy * 3.1;
+    const gy = 40 - clampRx * 2.8;
+    const shimmer = 50 + clampRy * 3.8 - clampRx * 1.5;
+    card.style.setProperty('--rx', `${clampRx.toFixed(3)}deg`);
+    card.style.setProperty('--ry', `${clampRy.toFixed(3)}deg`);
+    card.style.setProperty('--gx', `${gx.toFixed(2)}%`);
+    card.style.setProperty('--gy', `${gy.toFixed(2)}%`);
+    card.style.setProperty('--shimmer-pos', `${shimmer.toFixed(2)}%`);
   }
 
   _handleReviewGyro(ev) {
     if (this.activeSheet !== 'review-bonus' || this.reviewCardTilting || this._isReducedMotion()) return;
     if (typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
     this._reviewGyroActive = true;
-    const ry = Math.max(-11, Math.min(11, ev.gamma * 0.35));
-    const rx = Math.max(-11, Math.min(11, (ev.beta - 42) * -0.25));
-    this._applyReviewCardTilt(rx, ry);
+    this._reviewSpring.ty = Math.max(-12, Math.min(12, ev.gamma * 0.35));
+    this._reviewSpring.tx = Math.max(-12, Math.min(12, (ev.beta - 42) * -0.25));
   }
 
   _startReviewShimmerEffects() {
@@ -899,18 +899,35 @@ export class IstinaHome extends LitElement {
     window.addEventListener('keydown', this._onReviewKeyGlobal);
     if (this._isReducedMotion()) return;
     window.addEventListener('deviceorientation', this._onReviewGyro);
+    this._reviewSpring = { rx: -8, ry: 8, vrx: 0, vry: 0, tx: 0, ty: 0 };
     const startTs = performance.now();
+    let prevTs = startTs;
     const tick = (now) => {
       if (this.activeSheet !== 'review-bonus') {
         this._stopReviewShimmerEffects();
         return;
       }
+      const dt = Math.min(0.032, Math.max(0.004, (now - prevTs) / 1000));
+      prevTs = now;
+      const t = (now - startTs) / 1000;
+      const s = this._reviewSpring;
+
       if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        const t = (now - startTs) / 1000;
-        const rx = Math.sin(t * 1.15) * 4.2;
-        const ry = Math.cos(t * 0.9) * 5.8;
-        this._applyReviewCardTilt(rx, ry);
+        s.tx = Math.sin(t * 1.05) * 5.2;
+        s.ty = Math.cos(t * 0.82) * 7.2;
       }
+
+      // Critically damped spring integration (silky 60/120fps, zero jumps between idle/touch/release)
+      const stiffness = 95;
+      const damping = 15;
+      const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
+      const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
+      s.vrx += ax * dt;
+      s.vry += ay * dt;
+      s.rx += s.vrx * dt;
+      s.ry += s.vry * dt;
+
+      this._applyReviewCardTilt(s.rx, s.ry);
       this._reviewIdleRaf = requestAnimationFrame(tick);
     };
     this._reviewIdleRaf = requestAnimationFrame(tick);
@@ -935,17 +952,17 @@ export class IstinaHome extends LitElement {
     const card = e.currentTarget;
     const r = card.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
     this.reviewCardTilting = true;
-    this._applyReviewCardTilt(-ny * 11, nx * 12);
+    this._reviewSpring.tx = -ny * 12;
+    this._reviewSpring.ty = nx * 13;
   }
 
   _onReviewCardPointerReset(e) {
     e?.stopPropagation?.();
     this.reviewCardTilting = false;
     this._reviewKeyTilt = { rx: 0, ry: 0 };
-    this._applyReviewCardTilt(0, 0);
   }
 
   _onReviewCardKeyDown(e) {
@@ -963,7 +980,8 @@ export class IstinaHome extends LitElement {
     else return;
     e.preventDefault();
     this.reviewCardTilting = true;
-    this._applyReviewCardTilt(this._reviewKeyTilt.rx, this._reviewKeyTilt.ry);
+    this._reviewSpring.tx = this._reviewKeyTilt.rx;
+    this._reviewSpring.ty = this._reviewKeyTilt.ry;
   }
 
   async _handleReviewBonusContinue() {

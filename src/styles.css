@@ -1171,17 +1171,13 @@ istina-home {
   display: flex;
   justify-content: center;
   padding: 10px 0 6px;
-  animation: reviewStickerSlap 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: reviewStickerSlap 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes reviewStickerSlap {
   0% {
     opacity: 0;
-    transform: translate3d(0, -34px, 0) scale(1.26) rotateZ(-9deg);
-  }
-  58% {
-    opacity: 1;
-    transform: translate3d(0, 4px, 0) scale(0.95) rotateZ(2.5deg);
+    transform: translate3d(0, -24px, 0) scale(1.18) rotateZ(-6deg);
   }
   100% {
     opacity: 1;
@@ -1206,8 +1202,8 @@ istina-home {
   align-items: center;
   justify-content: center;
   transform-style: preserve-3d;
-  transform: rotateX(var(--rx)) rotateY(var(--ry));
-  transition: transform 220ms var(--ease-spring);
+  transform: rotateX(var(--rx)) rotateY(var(--ry)) translateZ(0);
+  will-change: transform;
   box-shadow:
     0 20px 40px rgba(81, 51, 46, 0.16),
     0 6px 14px rgba(81, 51, 46, 0.08),
@@ -1220,7 +1216,6 @@ istina-home {
 }
 
 .review-shimmer-card.is-tilting {
-  transition: none;
   cursor: grabbing;
 }
 
