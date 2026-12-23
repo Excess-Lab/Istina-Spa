@@ -3428,7 +3428,9 @@ export class IstinaHome extends LitElement {
                   ${shouldShowRiderBanner(data)
                     ? html`
                         <div class="home-hint-card home-rider-banner">
-                          <div class="home-card-title">заполните райдер к визиту</div>
+                          <div class="home-card-title">
+                            ${data?.appointment ? 'заполните райдер к визиту' : 'заполните райдер'}
+                          </div>
                           <div class="home-card-desc">
                             расскажите о желаемой силе массажа и акцентах, чтобы мастер подготовился заранее
                           </div>

@@ -224,11 +224,11 @@ export function shouldShowReviewBonusPrompt({
 }
 
 /**
- * Баннер про заполнение райдера показывается на Главной только
- * когда у гостя есть предстоящая запись и райдер ещё не заполнен.
+ * Баннер про заполнение райдера показывается на Главной всегда,
+ * пока райдер гостя ещё не заполнен (вне зависимости от наличия записи).
  */
 export function shouldShowRiderBanner(data) {
-  return Boolean(data?.appointment) && !Boolean(data?.riderFilled);
+  return !Boolean(data?.riderFilled);
 }
 
 /**
