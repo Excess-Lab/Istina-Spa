@@ -185,6 +185,8 @@ export class IstinaHome extends LitElement {
       addressHint: '',
       coords: STUDIO_COORDS,
       detailsNote: '',
+      loyaltyMaxSpendPercent: 10,
+      loyaltyPointsTtlDays: 0,
       loyaltyTiers: [
         { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
         { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -1511,7 +1513,18 @@ export class IstinaHome extends LitElement {
             </div>
           </div>
 
-          <div class="sheet-section-title">какие уровни бывают?</div>
+          <div class="sheet-section-title">правила и уровни</div>
+          <div class="loyalty-tier-item" style="margin-bottom: 10px">
+            <div class="loyalty-tier-head">
+              <span class="loyalty-tier-name">списание баллами</span>
+              <span class="loyalty-tier-pct">до ${this.studioConfig?.loyaltyMaxSpendPercent ?? 10}%</span>
+            </div>
+            <div class="loyalty-tier-desc">
+              ${(this.studioConfig?.loyaltyPointsTtlDays ?? 0) > 0
+                ? `баллы действуют ${this.studioConfig.loyaltyPointsTtlDays} дней с последнего визита`
+                : 'баллы бессрочные и не сгорают'}
+            </div>
+          </div>
           <div class="loyalty-tiers-list">
             ${(this.studioConfig?.loyaltyTiers || []).map((tier, idx, arr) => {
               const next = arr[idx + 1];

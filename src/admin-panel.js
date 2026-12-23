@@ -176,6 +176,8 @@ export class IstinaAdmin extends LitElement {
       address: 'ул. 40 лет Победы, 1, Волжский',
       addressHint: '',
       detailsNote: '',
+      loyaltyMaxSpendPercent: 10,
+      loyaltyPointsTtlDays: 0,
       loyaltyTiers: [
         { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
         { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -2074,7 +2076,7 @@ export class IstinaAdmin extends LitElement {
                       />
                     </label>
                     <label class="admin-field">
-                      <span>списать баллов (до 10% от услуги)</span>
+                      <span>списать баллов (до ${this.settings.loyaltyMaxSpendPercent ?? 10}% от услуги)</span>
                       <input
                         type="number"
                         min="0"
@@ -2108,7 +2110,39 @@ export class IstinaAdmin extends LitElement {
                         </div>
                       `,
                     )}
-                    <button type="submit" class="btn-primary home-cta-btn">сохранить уровни</button>
+                    <div class="admin-inline-form" style="margin-top: 12px">
+                      <label class="admin-field" style="flex: 1">
+                        <span>макс. списание баллами (%)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          .value=${String(this.settings.loyaltyMaxSpendPercent ?? 10)}
+                          @input=${(e) => {
+                            this.settings = {
+                              ...this.settings,
+                              loyaltyMaxSpendPercent: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
+                            };
+                          }}
+                        />
+                      </label>
+                      <label class="admin-field" style="flex: 1">
+                        <span>срок жизни баллов (дней, 0 = бессрочно)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="1825"
+                          .value=${String(this.settings.loyaltyPointsTtlDays ?? 0)}
+                          @input=${(e) => {
+                            this.settings = {
+                              ...this.settings,
+                              loyaltyPointsTtlDays: Math.max(0, Math.min(1825, Number(e.target.value) || 0)),
+                            };
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <button type="submit" class="btn-primary home-cta-btn">сохранить правила лояльности</button>
                   </form>
                 </div>
 

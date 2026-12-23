@@ -65,6 +65,8 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   addressHint: 'вход со стороны проспекта, домофон 1',
   coords: { lat: 48.7501298, lon: 44.7961445 },
   detailsNote: 'приходите за 10 минут, чтобы спокойно переодеться и выпить чай',
+  loyaltyMaxSpendPercent: 10,
+  loyaltyPointsTtlDays: 0,
   loyaltyTiers: [
     { key: 'base', name: 'базовый уровень', percent: 3, minVisits: 0 },
     { key: 'mid', name: 'средний уровень', percent: 5, minVisits: 8 },
@@ -181,6 +183,20 @@ export function createMvpExtension({ keyRing, pool = null }) {
     }
     if (patch.coords && Number.isFinite(Number(patch.coords.lat)) && Number.isFinite(Number(patch.coords.lon))) {
       settings.coords = { lat: Number(patch.coords.lat), lon: Number(patch.coords.lon) };
+    }
+    if (patch.loyaltyMaxSpendPercent !== undefined) {
+      const pct = Math.round(Number(patch.loyaltyMaxSpendPercent));
+      if (!Number.isFinite(pct) || pct < 1 || pct > 100) {
+        throw Object.assign(new Error('Процент списания баллов должен быть от 1 до 100.'), { statusCode: 400 });
+      }
+      settings.loyaltyMaxSpendPercent = pct;
+    }
+    if (patch.loyaltyPointsTtlDays !== undefined) {
+      const days = Math.round(Number(patch.loyaltyPointsTtlDays));
+      if (!Number.isFinite(days) || days < 0 || days > 1825) {
+        throw Object.assign(new Error('Срок жизни баллов должен быть от 0 (бессрочно) до 1825 дней.'), { statusCode: 400 });
+      }
+      settings.loyaltyPointsTtlDays = days;
     }
     if (Array.isArray(patch.loyaltyTiers) && patch.loyaltyTiers.length > 0) {
       // Нормализуем и сортируем уровни, чтобы пороги визитов никогда не пересекались и не конфликтовали
@@ -449,10 +465,32 @@ export function createMvpExtension({ keyRing, pool = null }) {
       );
     }
     const acc = loyaltyAccounts.get(cid);
+    const ttlDays = Number(settings.loyaltyPointsTtlDays) || 0;
+    let pointsExpiresAt = null;
+    if (ttlDays > 0 && acc.points > 0 && acc.updatedAt) {
+      const updatedMs = Date.parse(acc.updatedAt);
+      if (Number.isFinite(updatedMs)) {
+        const expiresMs = updatedMs + ttlDays * 86400 * 1000;
+        if (Date.now() > expiresMs) {
+          acc.points = 0;
+          acc.updatedAt = new Date().toISOString();
+          pgExec('UPDATE loyalty_accounts SET points = 0, updated_at = NOW() WHERE client_id = $1', [acc.clientId]);
+        } else {
+          pointsExpiresAt = new Date(expiresMs).toISOString();
+        }
+      }
+    }
     const tier = [...settings.loyaltyTiers]
       .sort((a, b) => b.minVisits - a.minVisits)
       .find((t) => acc.visitsCount >= t.minVisits) || settings.loyaltyTiers[0];
-    return { ...acc, tierName: tier.name, tierPercent: tier.percent };
+    return {
+      ...acc,
+      tierName: tier.name,
+      tierPercent: tier.percent,
+      maxSpendPercent: Number(settings.loyaltyMaxSpendPercent) || 10,
+      pointsTtlDays: ttlDays,
+      pointsExpiresAt,
+    };
   }
 
   function listLoyaltyAccounts() {
@@ -487,7 +525,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { code: `${rawCode.slice(0, 3)} ${rawCode.slice(3)}`, rawCode, expiresAt };
   }
 
-  function redeemLoyaltyCode(codeInput, pointsToSpend = 0) {
+  function redeemLoyaltyCode(codeInput, pointsToSpend = 0, servicePriceRub = 0) {
     const clean = String(codeInput || '').replace(/\D/g, '');
     const rec = loyaltyCodes.get(clean);
     if (!rec) {
@@ -499,7 +537,22 @@ export function createMvpExtension({ keyRing, pool = null }) {
     if (Date.now() > Date.parse(rec.expiresAt)) {
       throw Object.assign(new Error('Loyalty code expired.'), { statusCode: 410 });
     }
-    const spend = Math.max(0, Number(pointsToSpend) || 0);
+    const spend = Math.max(0, Math.round(Number(pointsToSpend) || 0));
+    const currentAcc = getOrCreateLoyaltyAccount(rec.clientId);
+    if (spend > currentAcc.points) {
+      throw Object.assign(new Error(`Недостаточно баллов на карте (доступно ${currentAcc.points}).`), { statusCode: 400 });
+    }
+    const maxPct = Number(settings.loyaltyMaxSpendPercent) || 10;
+    const price = Math.max(0, Number(servicePriceRub) || 0);
+    if (price > 0) {
+      const maxAllowed = Math.floor((price * maxPct) / 100);
+      if (spend > maxAllowed) {
+        throw Object.assign(
+          new Error(`Максимум к списанию: ${maxAllowed} баллов (${maxPct}% от услуги).`),
+          { statusCode: 400 },
+        );
+      }
+    }
     const acc = adjustLoyaltyPoints(rec.clientId, -spend, 0);
     rec.usedAt = new Date().toISOString();
     return {
