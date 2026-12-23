@@ -913,13 +913,14 @@ export class IstinaHome extends LitElement {
       const s = this._reviewSpring;
 
       if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        s.tx = Math.sin(t * 1.05) * 5.2;
-        s.ty = Math.cos(t * 0.82) * 7.2;
+        // Стикер остаётся приклеенным ровно в покое (0deg, 0deg); мягко бежит только световой блик
+        s.tx = 0;
+        s.ty = 0;
       }
 
       // Critically damped spring integration (silky 60/120fps, zero jumps between idle/touch/release)
       const stiffness = 95;
-      const damping = 15;
+      const damping = 16;
       const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
       const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
       s.vrx += ax * dt;
@@ -928,6 +929,14 @@ export class IstinaHome extends LitElement {
       s.ry += s.vry * dt;
 
       this._applyReviewCardTilt(s.rx, s.ry);
+      if (!this.reviewCardTilting && !this._reviewGyroActive) {
+        const card = this.querySelector('.review-shimmer-card');
+        if (card) {
+          const cycle = (t % 4.2) / 4.2;
+          const shimmerPos = -30 + cycle * 160;
+          card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
+        }
+      }
       this._reviewIdleRaf = requestAnimationFrame(tick);
     };
     this._reviewIdleRaf = requestAnimationFrame(tick);
