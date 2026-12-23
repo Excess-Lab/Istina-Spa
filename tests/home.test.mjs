@@ -129,9 +129,9 @@ test('колода услуг в «Намекнуть» строится тол�
   assert.equal(formatPointsRu(21), '21 балл');
 });
 
-test('баннер райдера показывается всегда при незаполненном райдере, а PWA-инструкция чиста от запрещённых символов', () => {
+test('баннер райдера всегда отображается на Главной, а PWA-инструкция чиста от запрещённых символов', () => {
   assert.equal(shouldShowRiderBanner({ appointment: null, riderFilled: false }), true);
-  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: true }), false);
+  assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: true }), true);
   assert.equal(shouldShowRiderBanner({ appointment: { title: 'массаж' }, riderFilled: false }), true);
 
   assert.equal(detectPwaPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'), 'ios');

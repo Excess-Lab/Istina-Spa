@@ -3429,10 +3429,16 @@ export class IstinaHome extends LitElement {
                     ? html`
                         <div class="home-hint-card home-rider-banner">
                           <div class="home-card-title">
-                            ${data?.appointment ? 'заполните райдер к визиту' : 'заполните райдер'}
+                            ${data?.riderFilled
+                              ? 'райдер гостя'
+                              : data?.appointment
+                                ? 'заполните райдер к визиту'
+                                : 'заполните райдер'}
                           </div>
                           <div class="home-card-desc">
-                            расскажите о желаемой силе массажа и акцентах, чтобы мастер подготовился заранее
+                            ${data?.riderFilled
+                              ? 'ваши предпочтения по силе массажа и акцентам сохранены, можно обновить в любой момент'
+                              : 'расскажите о желаемой силе массажа и акцентах, чтобы мастер подготовился заранее'}
                           </div>
                           <button
                             type="button"
@@ -3442,7 +3448,7 @@ export class IstinaHome extends LitElement {
                               this._openSheet('rider');
                             }}
                           >
-                            заполнить
+                            ${data?.riderFilled ? 'изменить' : 'заполнить'}
                           </button>
                         </div>
                       `
