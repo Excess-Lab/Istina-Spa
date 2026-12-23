@@ -788,7 +788,14 @@ export function createMvpExtension({ keyRing, pool = null }) {
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }
 
-  function submitReviewBonusClaim({ clientId, clientName = '' }) {
+  function submitReviewBonusClaim({
+    clientId,
+    clientName = '',
+    yandexLogin = '',
+    yandexFirstName = '',
+    yandexLastName = '',
+    yandexEmail = '',
+  }) {
     const cid = Number(clientId);
     if (!Number.isFinite(cid) || cid <= 0) {
       throw Object.assign(new Error('Invalid clientId.'), { statusCode: 400 });
@@ -803,6 +810,10 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const claim = {
       clientId: cid,
       clientName: String(clientName || '').trim().slice(0, 120) || `клиент #${cid}`,
+      yandexLogin: String(yandexLogin || '').trim().slice(0, 120),
+      yandexFirstName: String(yandexFirstName || '').trim().slice(0, 80),
+      yandexLastName: String(yandexLastName || '').trim().slice(0, 80),
+      yandexEmail: String(yandexEmail || '').trim().slice(0, 160),
       status: 'pending',
       points,
       createdAt: new Date(now).toISOString(),

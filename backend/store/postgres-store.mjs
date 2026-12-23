@@ -91,15 +91,48 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     }
   }
 
-  async function upsertClientByYandexId({ yandexId, fullName = '', email = null, phone = null }) {
+  async function upsertClientByYandexId({
+    yandexId,
+    fullName = '',
+    email = null,
+    phone = null,
+    yandexLogin = null,
+    yandexFirstName = null,
+    yandexLastName = null,
+    yandexDisplayName = null,
+  }) {
     const cleanYandexId = String(yandexId || '').trim();
     if (!cleanYandexId) {
       throw Object.assign(new Error('Yandex ID is required.'), { statusCode: 400 });
     }
+    const yandexProfile = {
+      login: yandexLogin ? String(yandexLogin).trim() : null,
+      firstName: yandexFirstName ? String(yandexFirstName).trim() : null,
+      lastName: yandexLastName ? String(yandexLastName).trim() : null,
+      displayName: yandexDisplayName ? String(yandexDisplayName).trim() : null,
+    };
+    const hasYandexMeta = Boolean(
+      yandexProfile.login || yandexProfile.firstName || yandexProfile.lastName || yandexProfile.displayName,
+    );
     const candidates = computeBlindIndexCandidates(keyRing, cleanYandexId, { context: 'clients:yandex_id' });
     const found = await db.query('SELECT * FROM clients WHERE yandex_id_bidx = ANY($1) LIMIT 1', [candidates]);
     if (found.rows.length) {
-      return { client: decryptClientRow(found.rows[0]), isNew: false };
+      const existingRow = found.rows[0];
+      if (hasYandexMeta) {
+        const prevMeta = existingRow.metadata_enc
+          ? decryptJson(keyRing, existingRow.metadata_enc, { aad: `clients:metadata:${existingRow.id}` })
+          : {};
+        const nextMeta = {
+          ...(prevMeta || {}),
+          yandexProfile: { ...(prevMeta?.yandexProfile || {}), ...yandexProfile },
+        };
+        const updated = await db.query(
+          'UPDATE clients SET metadata_enc = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
+          [existingRow.id, encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${existingRow.id}` })],
+        );
+        return { client: decryptClientRow(updated.rows[0]), isNew: false };
+      }
+      return { client: decryptClientRow(existingRow), isNew: false };
     }
 
     const dbClient = await db.connect();
@@ -109,11 +142,12 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       const id = Number(seq.rows[0].id);
       const normalizedEmail = normalizeEmail(email);
       const normalizedPhone = normalizePhone(phone);
+      const initMeta = hasYandexMeta ? { yandexProfile } : null;
 
       const inserted = await dbClient.query(
         `INSERT INTO clients (
-          id, yandex_id_bidx, yandex_id_enc, phone_bidx, phone_enc, full_name_enc, email_bidx, email_enc
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          id, yandex_id_bidx, yandex_id_enc, phone_bidx, phone_enc, full_name_enc, email_bidx, email_enc, metadata_enc
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *`,
         [
           id,
@@ -124,6 +158,7 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
           encryptField(keyRing, String(fullName || '').trim(), { aad: `clients:full_name:${id}` }),
           normalizedEmail ? computeBlindIndex(keyRing, normalizedEmail, { context: 'clients:email' }) : null,
           normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
+          initMeta ? encryptJson(keyRing, initMeta, { aad: `clients:metadata:${id}` }) : null,
         ],
       );
       await dbClient.query('COMMIT');

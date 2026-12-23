@@ -2264,11 +2264,19 @@ export class IstinaAdmin extends LitElement {
                     </p>
                     <div class="admin-list">
                       ${(this.reviewBonusClaims || []).length
-                        ? this.reviewBonusClaims.map(
-                            (c) => html`
+                        ? this.reviewBonusClaims.map((c) => {
+                            const yaFullName = [c.yandexFirstName, c.yandexLastName].filter(Boolean).join(' ').trim();
+                            const yaHandle = c.yandexLogin ? `@${c.yandexLogin}` : c.yandexEmail || '';
+                            return html`
                               <div class="admin-list-row">
                                 <div>
-                                  <div class="admin-row-title">${c.clientName}</div>
+                                  <div class="admin-row-title">${yaFullName || c.clientName}</div>
+                                  <div class="admin-row-meta">
+                                    ${yaHandle ? `Яндекс: ${yaHandle}` : 'Яндекс ID без логина'}
+                                    ${yaFullName && c.clientName && yaFullName !== c.clientName
+                                      ? `, в приложении: ${c.clientName}`
+                                      : ''}
+                                  </div>
                                   <div class="admin-row-meta">
                                     +${c.points} б, статус:
                                     ${c.status === 'pending'
@@ -2301,8 +2309,8 @@ export class IstinaAdmin extends LitElement {
                                     `
                                   : nothing}
                               </div>
-                            `,
-                          )
+                            `;
+                          })
                         : html`<div class="admin-empty">заявок на проверку отзывов пока нет</div>`}
                     </div>
                   </div>

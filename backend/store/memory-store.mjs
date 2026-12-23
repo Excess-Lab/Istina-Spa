@@ -56,14 +56,43 @@ export function createMemoryStore({ keyRing }) {
     };
   }
 
-  async function upsertClientByYandexId({ yandexId, fullName = '', email = null, phone = null }) {
+  async function upsertClientByYandexId({
+    yandexId,
+    fullName = '',
+    email = null,
+    phone = null,
+    yandexLogin = null,
+    yandexFirstName = null,
+    yandexLastName = null,
+    yandexDisplayName = null,
+  }) {
     const cleanYandexId = String(yandexId || '').trim();
     if (!cleanYandexId) {
       throw Object.assign(new Error('Yandex ID is required.'), { statusCode: 400 });
     }
+    const yandexProfile = {
+      login: yandexLogin ? String(yandexLogin).trim() : null,
+      firstName: yandexFirstName ? String(yandexFirstName).trim() : null,
+      lastName: yandexLastName ? String(yandexLastName).trim() : null,
+      displayName: yandexDisplayName ? String(yandexDisplayName).trim() : null,
+    };
+    const hasYandexMeta = Boolean(
+      yandexProfile.login || yandexProfile.firstName || yandexProfile.lastName || yandexProfile.displayName,
+    );
     const candidates = computeBlindIndexCandidates(keyRing, cleanYandexId, { context: 'clients:yandex_id' });
     for (const row of rawClients.values()) {
       if (row.yandex_id_bidx && candidates.includes(row.yandex_id_bidx)) {
+        if (hasYandexMeta) {
+          const prevMeta = row.metadata_enc
+            ? decryptJson(keyRing, row.metadata_enc, { aad: `clients:metadata:${row.id}` })
+            : {};
+          const nextMeta = {
+            ...(prevMeta || {}),
+            yandexProfile: { ...(prevMeta?.yandexProfile || {}), ...yandexProfile },
+          };
+          row.metadata_enc = encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${row.id}` });
+          row.updated_at = new Date().toISOString();
+        }
         return { client: decryptClientRow(row), isNew: false };
       }
     }
@@ -72,6 +101,7 @@ export function createMemoryStore({ keyRing }) {
     const now = new Date().toISOString();
     const normalizedEmail = normalizeEmail(email);
     const normalizedPhone = normalizePhone(phone);
+    const initMeta = hasYandexMeta ? { yandexProfile } : null;
     const row = {
       id,
       yandex_id_bidx: computeBlindIndex(keyRing, cleanYandexId, { context: 'clients:yandex_id' }),
@@ -83,7 +113,7 @@ export function createMemoryStore({ keyRing }) {
       email_enc: normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${id}` }) : null,
       birth_date_enc: null,
       visits_count: 0,
-      metadata_enc: null,
+      metadata_enc: initMeta ? encryptJson(keyRing, initMeta, { aad: `clients:metadata:${id}` }) : null,
       anonymized_at: null,
       created_at: now,
       updated_at: now,

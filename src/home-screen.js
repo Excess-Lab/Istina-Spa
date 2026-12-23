@@ -240,6 +240,10 @@ export class IstinaHome extends LitElement {
         this._handleReviewBonusLater();
       }
     };
+    this._onReviewReturnVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this._checkReviewBonusReturn();
+    };
     this._practiceTimer = null;
 
     this._carouselTimer = null;
@@ -295,6 +299,9 @@ export class IstinaHome extends LitElement {
     if (typeof window !== 'undefined') {
       window.addEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.addEventListener('appinstalled', this._onAppInstalled);
+      window.addEventListener('focus', this._onReviewReturnVisible);
+      window.addEventListener('pageshow', this._onReviewReturnVisible);
+      document.addEventListener('visibilitychange', this._onReviewReturnVisible);
       this._scheduleFirstVisitPwaGuide();
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(() => preloadStudioMap3d(), { timeout: 1500 });
@@ -393,6 +400,9 @@ export class IstinaHome extends LitElement {
     if (typeof window !== 'undefined') {
       window.removeEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', this._onAppInstalled);
+      window.removeEventListener('focus', this._onReviewReturnVisible);
+      window.removeEventListener('pageshow', this._onReviewReturnVisible);
+      document.removeEventListener('visibilitychange', this._onReviewReturnVisible);
     }
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
@@ -840,8 +850,34 @@ export class IstinaHome extends LitElement {
     }
   }
 
+  _checkReviewBonusReturn() {
+    if (typeof window === 'undefined') return false;
+    let awaiting = false;
+    try {
+      awaiting = window.localStorage.getItem('istina_review_awaiting_return') === '1';
+    } catch {
+      awaiting = false;
+    }
+    if (!awaiting) return false;
+    try {
+      window.localStorage.removeItem('istina_review_awaiting_return');
+    } catch {
+      // ignore
+    }
+    this.reviewBonusPendingView = true;
+    this.closingSheet = false;
+    clearTimeout(this._closeTimer);
+    if (this.activeSheet !== 'review-bonus') {
+      this._openSheet('review-bonus');
+    } else {
+      this.requestUpdate();
+    }
+    return true;
+  }
+
   _maybeOpenReviewBonusPrompt() {
     if (typeof window === 'undefined') return;
+    if (this._checkReviewBonusReturn()) return;
     let dismissedAfterVisits = 0;
     try {
       dismissedAfterVisits = Number(window.localStorage.getItem('istina_review_dismissed_visits') || 0) || 0;
@@ -900,8 +936,8 @@ export class IstinaHome extends LitElement {
     window.addEventListener('keydown', this._onReviewKeyGlobal);
     if (this._isReducedMotion()) return;
     window.addEventListener('deviceorientation', this._onReviewGyro);
-    // Start slightly turned in 3D and swivel smoothly to face-on rest (0deg, 0deg)
-    this._reviewSpring = { rx: 10, ry: -24, vrx: 0, vry: 0, tx: 0, ty: 0 };
+    // Match Spielwerk 1198365467: emerge from angled 3D pose (-26deg Y, 6deg X) and settle smoothly to 0deg
+    this._reviewSpring = { rx: 6, ry: -26, vrx: 0, vry: 0, tx: 0, ty: 0 };
     const startTs = performance.now();
     let prevTs = startTs;
     const tick = (now) => {
@@ -919,9 +955,9 @@ export class IstinaHome extends LitElement {
         s.ty = 0;
       }
 
-      // Critically damped spring integration (silky 60/120fps, zero jumps between entrance/idle/touch/release)
-      const stiffness = this.reviewCardTilting ? 130 : 68;
-      const damping = this.reviewCardTilting ? 20 : 15.5;
+      // Critically damped spring (zero bounce/wobble, silky 120fps)
+      const stiffness = this.reviewCardTilting ? 135 : 54;
+      const damping = this.reviewCardTilting ? 21 : 15;
       const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
       const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
       s.vrx += ax * dt;
@@ -933,17 +969,12 @@ export class IstinaHome extends LitElement {
       if (!this.reviewCardTilting && !this._reviewGyroActive) {
         const card = this.querySelector('.review-shimmer-card');
         if (card) {
-          // Entrance shimmer sweeps across during 0.15s..1.05s, then gentle periodic sheen every 4.4s
-          let shimmerPos;
-          if (t < 1.15) {
-            const p = Math.max(0, Math.min(1, (t - 0.14) / 0.92));
-            const eased = 1 - Math.pow(1 - p, 3);
-            shimmerPos = -42 + eased * 188;
-          } else {
-            const cycle = ((t - 1.15) % 4.4) / 4.4;
-            shimmerPos = cycle < 0.28 ? -42 + (cycle / 0.28) * 188 : 150;
+          // Periodic subtle sheen after initial Spielwerk bloom reveal finishes (~1.2s)
+          if (t > 1.3) {
+            const cycle = ((t - 1.3) % 4.6) / 4.6;
+            const shimmerPos = cycle < 0.24 ? -45 + (cycle / 0.24) * 195 : 155;
+            card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
           }
-          card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
         }
       }
       this._reviewIdleRaf = requestAnimationFrame(tick);
@@ -1006,6 +1037,11 @@ export class IstinaHome extends LitElement {
     triggerStepHaptic();
     const url = this.studioConfig?.reviewBonusUrl || 'https://yandex.ru/maps/';
     try {
+      window.localStorage.setItem('istina_review_awaiting_return', '1');
+    } catch {
+      // ignore storage errors
+    }
+    try {
       const res = await fetch('/api/client/review-bonus/claim', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1020,10 +1056,14 @@ export class IstinaHome extends LitElement {
         };
       }
     } catch {
-      // ignore network error, still open Yandex Maps
+      // ignore network error, still redirect to Yandex Maps
     }
-    this.reviewBonusPendingView = true;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    // Закрываем шторку до ухода, а при возврате на вкладку/в приложение покажем «спасибо за отзыв»
+    this._closeSheet();
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!opened && typeof window !== 'undefined' && !this._isLocalhost) {
+      window.location.href = url;
+    }
   }
 
   _handleReviewBonusLater() {
@@ -2254,6 +2294,7 @@ export class IstinaHome extends LitElement {
             >
               <div class="review-shimmer-glare" aria-hidden="true"></div>
               <div class="review-shimmer-sweep" aria-hidden="true"></div>
+              <div class="review-shimmer-bloom" aria-hidden="true"></div>
               <div class="review-ymaps-pin" aria-hidden="true">
                 <svg width="74" height="74" viewBox="0 0 28 28" fill="none">
                   <path

@@ -635,9 +635,14 @@ export function createApp({
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const client = await dataStore.getClientById(clientSession.clientId);
+        const yp = client?.metadata?.yandexProfile || {};
         const claim = mvp.submitReviewBonusClaim({
           clientId: clientSession.clientId,
           clientName: client?.fullName || '',
+          yandexLogin: yp.login || '',
+          yandexFirstName: yp.firstName || '',
+          yandexLastName: yp.lastName || '',
+          yandexEmail: client?.email || '',
         });
         return sendJson(res, 200, { ok: true, claim });
       }
@@ -1277,7 +1282,21 @@ export function createApp({
         }
 
         if (method === 'GET' && path === '/api/istina/review-bonus') {
-          return sendJson(res, 200, { claims: mvp.listReviewBonusClaims() });
+          const rawClaims = mvp.listReviewBonusClaims();
+          const enriched = await Promise.all(
+            rawClaims.map(async (c) => {
+              const client = await dataStore.getClientById(c.clientId).catch(() => null);
+              const yp = client?.metadata?.yandexProfile || {};
+              return {
+                ...c,
+                yandexLogin: c.yandexLogin || yp.login || '',
+                yandexFirstName: c.yandexFirstName || yp.firstName || '',
+                yandexLastName: c.yandexLastName || yp.lastName || '',
+                yandexEmail: c.yandexEmail || client?.email || '',
+              };
+            }),
+          );
+          return sendJson(res, 200, { claims: enriched });
         }
         const reviewResolveMatch = /^\/api\/istina\/review-bonus\/(\d+)\/resolve$/.exec(path);
         if (method === 'POST' && reviewResolveMatch) {
