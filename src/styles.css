@@ -4551,12 +4551,12 @@ input[type='range']:active::-moz-range-thumb {
 
 /* Экран онбординга подарочного сертификата (/claim) */
 .claim-stage-panel {
-  padding-top: 28px;
-  gap: 16px;
+  padding-top: 24px;
+  gap: 14px;
 }
 
 .claim-stage-panel .stage-title {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 .claim-stage-panel .sheet-actions {
@@ -4583,17 +4583,194 @@ input[type='range']:active::-moz-range-thumb {
   background: var(--accent-brown);
 }
 
-.claim-gift-pill {
-  display: inline-flex;
+/* Интерактивная 3D металлическая карточка сертификата */
+.cert-card-3d-stage {
+  width: 100%;
+  max-width: 300px;
+  height: 184px;
+  margin: 8px auto 4px;
+  perspective: 1100px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  outline: none;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: rgba(81, 51, 46, 0.08);
-  color: var(--accent-brown);
+}
+
+.cert-card-3d-stage:active {
+  cursor: grabbing;
+}
+
+.cert-card-3d {
+  --cert-rx: 0deg;
+  --cert-ry: 0deg;
+  --cert-gx: 50%;
+  --cert-gy: 36%;
+  --cert-sheen: 50%;
+  position: relative;
+  width: 288px;
+  height: 176px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--cert-rx)) rotateY(var(--cert-ry));
+  will-change: transform;
+}
+
+.cert-card-3d-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+  corner-shape: squircle;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(
+    132deg,
+    #d6c3b4 0%,
+    #f3e9e0 20%,
+    #bfa38e 44%,
+    #876554 68%,
+    #ccb39f 86%,
+    #efe3d8 100%
+  );
+  box-shadow:
+    0 20px 38px -16px rgba(58, 34, 26, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.72),
+    inset 0 -1px 2px rgba(66, 39, 30, 0.42);
+  color: #3b231d;
+}
+
+.cert-card-3d-face--back {
+  transform: rotateY(180deg);
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: linear-gradient(
+    225deg,
+    #7f5e4e 0%,
+    #b89b87 34%,
+    #e7d8cb 62%,
+    #a88874 100%
+  );
+}
+
+.cert-card-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.24;
+  background-image: repeating-linear-gradient(
+    112deg,
+    rgba(255, 255, 255, 0.24) 0px,
+    rgba(255, 255, 255, 0.24) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  mix-blend-mode: overlay;
+}
+
+.cert-card-glare {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--cert-gx) var(--cert-gy),
+    rgba(255, 252, 248, 0.62) 0%,
+    rgba(255, 246, 236, 0.2) 32%,
+    transparent 64%
+  );
+  mix-blend-mode: soft-light;
+}
+
+.cert-card-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent calc(var(--cert-sheen) - 24%),
+    rgba(255, 255, 255, 0.56) var(--cert-sheen),
+    transparent calc(var(--cert-sheen) + 24%)
+  );
+  mix-blend-mode: overlay;
+}
+
+.cert-card-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cert-card-logo {
+  width: 78px;
+  height: auto;
+  color: rgba(56, 33, 27, 0.86);
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.45));
+}
+
+.cert-card-kind {
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.01em;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(56, 33, 27, 0.68);
+}
+
+.cert-card-bottom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+}
+
+.cert-card-value {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #2f1b16;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.cert-card-value.is-service {
+  font-size: 19px;
+  line-height: 1.15;
+}
+
+.cert-card-meta {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: rgba(56, 33, 27, 0.64);
+}
+
+.cert-card-back-logo {
+  position: relative;
+  z-index: 1;
+  width: 112px;
+  height: auto;
+  color: rgba(56, 33, 27, 0.8);
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.4));
+}
+
+.cert-card-back-addr {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: rgba(56, 33, 27, 0.66);
 }
 
 .claim-slide-body {

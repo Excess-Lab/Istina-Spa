@@ -120,6 +120,11 @@ export class IstinaApp extends LitElement {
     this.claimBusy = false;
     this.claimError = '';
     this.claimSuccess = false;
+    this._certCardRaf = 0;
+    this._certCardDragging = false;
+    this._certCardUserInteracted = false;
+    this._certCardState = { rx: 8, ry: -28, vrx: 0, vry: 0, targetRx: 0, targetRy: 0 };
+    this._certCardDrag = { lastX: 0, lastY: 0, lastT: 0 };
     this._homeMorphTimer = null;
     this._notificationsLoaded = false;
     this._bannerLeaveTimer = null;
@@ -439,6 +444,7 @@ export class IstinaApp extends LitElement {
     this.claimBusy = true;
     this._savePendingClaim(type, token);
     this.stage = 'claim';
+    this._startCertCardLoop();
 
     try {
       const [meRes, prevRes] = await Promise.all([
@@ -616,6 +622,143 @@ export class IstinaApp extends LitElement {
     }
   }
 
+  _startCertCardLoop() {
+    this._stopCertCardLoop();
+    if (typeof window === 'undefined') return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+    this._certCardUserInteracted = false;
+    this._certCardDragging = false;
+    this._certCardState = reduced
+      ? { rx: 0, ry: 0, vrx: 0, vry: 0, targetRx: 0, targetRy: 0 }
+      : { rx: 10, ry: -34, vrx: 0, vry: 0, targetRx: 0, targetRy: 0 };
+    if (reduced) {
+      requestAnimationFrame(() => this._applyCertCardDom(0, 0));
+      return;
+    }
+    const startTs = performance.now();
+    let prevTs = startTs;
+    const tick = (now) => {
+      if (this.stage !== 'claim') {
+        this._stopCertCardLoop();
+        return;
+      }
+      const dt = Math.min(0.032, Math.max(0.004, (now - prevTs) / 1000));
+      prevTs = now;
+      const t = (now - startTs) / 1000;
+      const s = this._certCardState;
+
+      if (!this._certCardDragging) {
+        if (!this._certCardUserInteracted) {
+          // Мягкое живое покачивание до первого касания пользователя
+          const idleRy = Math.sin(t * 0.95) * 14;
+          const idleRx = Math.cos(t * 0.72) * 5;
+          const stiffness = 42;
+          const damping = 12;
+          s.vrx += ((idleRx - s.rx) * stiffness - s.vrx * damping) * dt;
+          s.vry += ((idleRy - s.ry) * stiffness - s.vry * damping) * dt;
+          s.rx += s.vrx * dt;
+          s.ry += s.vry * dt;
+        } else {
+          // После вращения рукой — тяжёлая металлическая инерция и возврат наклона X к 0
+          const friction = Math.exp(-3.4 * dt);
+          s.vry *= friction;
+          s.ry += s.vry * dt;
+          s.vrx += ((0 - s.rx) * 58 - s.vrx * 14) * dt;
+          s.rx += s.vrx * dt;
+          s.rx = Math.max(-32, Math.min(32, s.rx));
+        }
+      }
+
+      this._applyCertCardDom(s.rx, s.ry, t);
+      this._certCardRaf = requestAnimationFrame(tick);
+    };
+    this._certCardRaf = requestAnimationFrame(tick);
+  }
+
+  _stopCertCardLoop() {
+    if (this._certCardRaf) {
+      cancelAnimationFrame(this._certCardRaf);
+      this._certCardRaf = 0;
+    }
+    this._certCardDragging = false;
+  }
+
+  _applyCertCardDom(rx, ry, t = 0) {
+    const card = this.querySelector('.cert-card-3d');
+    if (!card) return;
+    const normRy = ((((ry + 180) % 360) + 360) % 360) - 180;
+    const gx = 50 + Math.sin((normRy * Math.PI) / 180) * 44;
+    const gy = 38 - rx * 1.4;
+    const sheen = 50 + Math.sin((normRy * Math.PI) / 180) * 62 + Math.sin(t * 0.8) * 6;
+    card.style.setProperty('--cert-rx', `${rx.toFixed(3)}deg`);
+    card.style.setProperty('--cert-ry', `${ry.toFixed(3)}deg`);
+    card.style.setProperty('--cert-gx', `${gx.toFixed(2)}%`);
+    card.style.setProperty('--cert-gy', `${gy.toFixed(2)}%`);
+    card.style.setProperty('--cert-sheen', `${sheen.toFixed(2)}%`);
+  }
+
+  _onCertCardPointerDown(event) {
+    event.stopPropagation();
+    const el = event.currentTarget;
+    if (typeof el.setPointerCapture === 'function' && event.pointerId !== undefined) {
+      try {
+        el.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+    }
+    this._certCardDragging = true;
+    this._certCardUserInteracted = true;
+    this._certCardState.vrx = 0;
+    this._certCardState.vry = 0;
+    this._certCardDrag = { lastX: event.clientX, lastY: event.clientY, lastT: performance.now() };
+    triggerStepHaptic();
+  }
+
+  _onCertCardPointerMove(event) {
+    if (!this._certCardDragging) return;
+    event.stopPropagation();
+    const now = performance.now();
+    const dt = Math.max(0.004, (now - this._certCardDrag.lastT) / 1000);
+    const dx = event.clientX - this._certCardDrag.lastX;
+    const dy = event.clientY - this._certCardDrag.lastY;
+    this._certCardDrag = { lastX: event.clientX, lastY: event.clientY, lastT: now };
+
+    const dRy = dx * 0.72;
+    const dRx = -dy * 0.42;
+    this._certCardState.ry += dRy;
+    this._certCardState.rx = Math.max(-30, Math.min(30, this._certCardState.rx + dRx));
+    this._certCardState.vry = Math.max(-420, Math.min(420, dRy / dt));
+    this._certCardState.vrx = Math.max(-180, Math.min(180, dRx / dt));
+    this._applyCertCardDom(this._certCardState.rx, this._certCardState.ry);
+  }
+
+  _onCertCardPointerEnd(event) {
+    if (!this._certCardDragging) return;
+    event.stopPropagation();
+    const el = event.currentTarget;
+    if (typeof el.releasePointerCapture === 'function' && event.pointerId !== undefined) {
+      try {
+        el.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    this._certCardDragging = false;
+  }
+
+  _onCertCardKeyDown(event) {
+    const step = 28;
+    if (event.key === 'ArrowRight') this._certCardState.vry = 220;
+    else if (event.key === 'ArrowLeft') this._certCardState.vry = -220;
+    else if (event.key === 'ArrowUp') this._certCardState.rx = Math.min(24, this._certCardState.rx + 10);
+    else if (event.key === 'ArrowDown') this._certCardState.rx = Math.max(-24, this._certCardState.rx - 10);
+    else if (event.key === ' ' || event.key === 'Enter') this._certCardState.vry = step * 10;
+    else return;
+    event.preventDefault();
+    this._certCardUserInteracted = true;
+  }
+
   _clearAllTimers() {
     clearTimeout(this._idleTimer);
     clearTimeout(this._stageTimer);
@@ -626,6 +769,7 @@ export class IstinaApp extends LitElement {
     clearTimeout(this._notifCloseTimer);
     clearTimeout(this._homeMorphTimer);
     clearTimeout(this._metricsSaveTimer);
+    this._stopCertCardLoop();
     this._stopHold();
   }
 
@@ -921,11 +1065,12 @@ export class IstinaApp extends LitElement {
 
     const co = this.claimPreview.onboarding || {};
     const isSub = this.claimPreview.type === 'subscription';
-    const giftBadge = isSub
-      ? `${this.claimPreview.title || 'абонемент'}, ${this.claimPreview.totalVisits} визитов`
+    const cardValueLabel = isSub
+      ? `${this.claimPreview.totalVisits} визитов`
       : this.claimPreview.kind === 'service'
-        ? `на услугу: ${this.claimPreview.serviceTitle || 'ритуал истины'}`
-        : `депозит ${Number(this.claimPreview.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+        ? this.claimPreview.serviceTitle || 'ритуал истины'
+        : `${Number(this.claimPreview.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+    const cardKindLabel = isSub ? 'абонемент' : 'сертификат';
 
     const slides = isSub
       ? [
@@ -962,7 +1107,48 @@ export class IstinaApp extends LitElement {
               </div>
             `
           : nothing}
-        <div class="claim-gift-pill">${giftBadge}</div>
+
+        <div
+          class="cert-card-3d-stage"
+          role="img"
+          tabindex="0"
+          aria-label="3D карточка ${cardKindLabel}: ${cardValueLabel}. Потяните, чтобы покрутить"
+          @pointerdown=${(e) => this._onCertCardPointerDown(e)}
+          @pointermove=${(e) => this._onCertCardPointerMove(e)}
+          @pointerup=${(e) => this._onCertCardPointerEnd(e)}
+          @pointercancel=${(e) => this._onCertCardPointerEnd(e)}
+          @keydown=${(e) => this._onCertCardKeyDown(e)}
+        >
+          <div class="cert-card-3d">
+            <div class="cert-card-3d-face cert-card-3d-face--front">
+              <div class="cert-card-grain" aria-hidden="true"></div>
+              <div class="cert-card-glare" aria-hidden="true"></div>
+              <div class="cert-card-sheen" aria-hidden="true"></div>
+              <div class="cert-card-top">
+                <svg class="cert-card-logo" viewBox="0 0 200.703 39.5" fill="none" aria-hidden="true">
+                  ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="currentColor" />`)}
+                </svg>
+                <span class="cert-card-kind">${cardKindLabel}</span>
+              </div>
+              <div class="cert-card-bottom">
+                <div class="cert-card-value ${this.claimPreview.kind === 'service' ? 'is-service' : ''}">
+                  ${cardValueLabel}
+                </div>
+                <div class="cert-card-meta">студия спа и массажа</div>
+              </div>
+            </div>
+            <div class="cert-card-3d-face cert-card-3d-face--back">
+              <div class="cert-card-grain" aria-hidden="true"></div>
+              <div class="cert-card-glare" aria-hidden="true"></div>
+              <div class="cert-card-sheen" aria-hidden="true"></div>
+              <svg class="cert-card-back-logo" viewBox="0 0 200.703 39.5" fill="none" aria-hidden="true">
+                ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="currentColor" />`)}
+              </svg>
+              <div class="cert-card-back-addr">волжский, ул. 40 лет победы, 1</div>
+            </div>
+          </div>
+        </div>
+
         ${current.title
           ? html`
               <h1 class="stage-title ${current.isGreeting ? 'login-title' : 'question-title'}">
