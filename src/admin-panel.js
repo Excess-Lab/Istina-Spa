@@ -792,6 +792,56 @@ export class IstinaAdmin extends LitElement {
     }
   }
 
+  async _handleRedeemCert(cert) {
+    try {
+      const body = {};
+      if (cert.kind === 'deposit') {
+        const balance = Number(cert.balanceRub ?? cert.amountRub ?? 0);
+        const input = window.prompt(
+          `Сколько списать с сертификата (остаток ${balance.toLocaleString('ru-RU')} ₽)?`,
+          String(balance),
+        );
+        if (input === null) return;
+        const amount = Math.round(Number(input));
+        if (!Number.isFinite(amount) || amount <= 0) {
+          this._notify('укажите корректную сумму больше 0 ₽');
+          return;
+        }
+        body.amountRub = amount;
+      } else {
+        if (!window.confirm(`Погасить сертификат на услугу «${cert.serviceTitle || 'ритуал истины'}»?`)) return;
+      }
+      const res = await this._api(`/api/istina/certificates/${cert.id}/redeem`, {
+        method: 'POST',
+        body,
+      });
+      await this._loadAll();
+      if (cert.kind === 'deposit') {
+        const left = Number(res?.certificate?.balanceRub ?? 0);
+        this._notify(
+          left > 0
+            ? `списано ${Number(res.spentRub || 0).toLocaleString('ru-RU')} ₽, остаток ${left.toLocaleString('ru-RU')} ₽`
+            : 'сертификат полностью использован',
+        );
+      } else {
+        this._notify('сертификат погашен');
+      }
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeleteCert(cert) {
+    if (!window.confirm('Удалить этот сертификат?')) return;
+    try {
+      await this._api(`/api/istina/certificates/${cert.id}`, { method: 'DELETE' });
+      await this._loadAll();
+      this._notify('сертификат удалён');
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
   async _handleCreateCert(e) {
     e.preventDefault();
     try {
@@ -2721,19 +2771,41 @@ export class IstinaAdmin extends LitElement {
                         ${this.certificates.length
                           ? this.certificates.map((c) => {
                               const owner = c.clientId ? clientMap.get(c.clientId) : null;
+                              const balance = Number(c.balanceRub ?? c.amountRub ?? 0);
+                              const isUsed = c.status === 'used' || Boolean(c.usedAt) || (c.kind === 'deposit' && balance <= 0);
                               const label =
                                 c.kind === 'service'
                                   ? `на услугу: ${c.serviceTitle || 'ритуал истины'}`
-                                  : `депозит ${Number(c.balanceRub || c.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+                                  : `депозит ${balance.toLocaleString('ru-RU')} ₽ из ${Number(c.amountRub || 0).toLocaleString('ru-RU')} ₽`;
                               return html`
                                 <div class="admin-list-row">
                                   <div>
                                     <div class="admin-row-title">${label}</div>
                                     <div class="admin-row-meta">
-                                      ${c.clientId
+                                      ${isUsed ? 'использован, ' : ''}${c.clientId
                                         ? `гость: ${owner?.fullName || `#${c.clientId}`}`
                                         : 'ожидает активации по ссылке'}
                                     </div>
+                                  </div>
+                                  <div class="admin-row-actions">
+                                    ${!isUsed
+                                      ? html`
+                                          <button
+                                            type="button"
+                                            class="admin-mini-btn"
+                                            @click=${() => this._handleRedeemCert(c)}
+                                          >
+                                            ${c.kind === 'deposit' ? 'списать' : 'погасить'}
+                                          </button>
+                                        `
+                                      : nothing}
+                                    <button
+                                      type="button"
+                                      class="admin-mini-btn is-danger"
+                                      @click=${() => this._handleDeleteCert(c)}
+                                    >
+                                      удалить
+                                    </button>
                                   </div>
                                 </div>
                               `;

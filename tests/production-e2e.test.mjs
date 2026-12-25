@@ -671,6 +671,68 @@ test('E2E Certificate Issuance, Claim Preview & Certificate Onboarding Construct
       await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: giftCookie } })
     ).json();
     assert.equal(giftDash.certificate.serviceTitle, 'тайга и тёплые камни');
+    assert.equal(giftDash.certificates.length, 1);
+
+    // 6. Валидация: депозитный сертификат на 0 ₽ отклоняется
+    const zeroRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ kind: 'deposit', amountRub: 0 }),
+    });
+    assert.equal(zeroRes.status, 400);
+
+    // 7. Частичное и полное списание депозитного сертификата + скрытие погашенного из кабинета
+    const partialRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 2500 }),
+    });
+    assert.equal(partialRes.status, 200);
+    const partialBody = await partialRes.json();
+    assert.equal(partialBody.spentRub, 2500);
+    assert.equal(partialBody.certificate.balanceRub, 5000);
+    assert.equal(partialBody.certificate.status, 'active');
+
+    const fullRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 5000 }),
+    });
+    assert.equal(fullRes.status, 200);
+    const fullBody = await fullRes.json();
+    assert.equal(fullBody.certificate.balanceRub, 0);
+    assert.equal(fullBody.certificate.status, 'used');
+
+    const doubleRedeemRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 100 }),
+    });
+    assert.equal(doubleRedeemRes.status, 409);
+
+    const existingDashAfter = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: existingCookie } })
+    ).json();
+    assert.equal(existingDashAfter.certificate, null);
+    assert.equal(existingDashAfter.certificates.length, 0);
+
+    // 8. Погашение сертификата на услугу и удаление
+    const svcRedeemRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${giftCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({}),
+    });
+    assert.equal(svcRedeemRes.status, 200);
+    const giftDashAfter = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: giftCookie } })
+    ).json();
+    assert.equal(giftDashAfter.certificate, null);
+
+    const delRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${giftCert.certificate.id}`, {
+      method: 'DELETE',
+      headers: { cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+    });
+    assert.equal(delRes.status, 200);
   } finally {
     await srv.close();
   }

@@ -741,17 +741,27 @@ export class IstinaHome extends LitElement {
         }
       : null;
 
-    const cert = dash?.certificate || null;
-    const certificate = cert
-      ? {
-          title: 'сертификат',
-          kind: cert.kind || 'deposit',
-          subtitle:
-            cert.kind === 'service'
-              ? `на услугу, ${cert.serviceTitle || 'ритуал истины'}`
-              : `депозит ${Number(cert.balanceRub || cert.amountRub || 0).toLocaleString('ru-RU')} ₽`,
-        }
-      : null;
+    const rawCerts = Array.isArray(dash?.certificates)
+      ? dash.certificates
+      : dash?.certificate
+        ? [dash.certificate]
+        : [];
+    const certificates = rawCerts.map((c) => {
+      const balance = Number(c.balanceRub ?? c.amountRub ?? 0);
+      return {
+        id: c.id,
+        title: 'сертификат',
+        kind: c.kind || 'deposit',
+        amountRub: Number(c.amountRub || 0),
+        balanceRub: balance,
+        serviceTitle: c.serviceTitle || '',
+        subtitle:
+          c.kind === 'service'
+            ? `на услугу, ${c.serviceTitle || 'ритуал истины'}`
+            : `депозит ${balance.toLocaleString('ru-RU')} ₽`,
+      };
+    });
+    const certificate = certificates[0] || null;
 
     const tiers = dash?.loyalty?.tiers || this.studioConfig?.loyaltyTiers || [];
     const visitsCount = Number(dash?.loyalty?.visitsCount || 0);
@@ -776,6 +786,7 @@ export class IstinaHome extends LitElement {
       appointment,
       subscription,
       certificate,
+      certificates,
       loyalty: {
         points: Number(dash?.loyalty?.points || 0),
         tierLabel: activeTier.name,
@@ -1283,7 +1294,7 @@ export class IstinaHome extends LitElement {
   _handleDetailsClick(slide) {
     if (slide.type === 'visit') {
       this._openSheet('visit-details');
-    } else if (slide.type === 'subscription') {
+    } else if (slide.type === 'subscription' || slide.type === 'certificate') {
       this._openSheet('subscription-details');
     }
   }
@@ -1653,8 +1664,8 @@ export class IstinaHome extends LitElement {
 
   _renderSubscriptionDetailsSheet(data) {
     const sub = data.subscription;
-    const cert = data.certificate;
-    if (!sub) {
+    const certs = Array.isArray(data.certificates) ? data.certificates : data.certificate ? [data.certificate] : [];
+    if (!sub && certs.length === 0) {
       return html`
         <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
           <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
@@ -1669,11 +1680,9 @@ export class IstinaHome extends LitElement {
             @pointerup=${this._onSheetTouchEnd}
           >
             <div class="sheet-white-card">
-              <div class="carousel-title">${cert ? cert.title : 'абонементы и сертификаты'}</div>
+              <div class="carousel-title">абонементы и сертификаты</div>
               <div class="carousel-subtitle history-empty">
-                ${cert
-                  ? cert.subtitle
-                  : 'активных абонементов и сертификатов пока нет, они появятся здесь после оформления в студии'}
+                активных абонементов и сертификатов пока нет, они появятся здесь после оформления в студии
               </div>
               <button
                 type="button"
@@ -1689,11 +1698,13 @@ export class IstinaHome extends LitElement {
         </div>
       `;
     }
-    const circles = Array.from({ length: sub.totalVisits }, (_, idx) => ({
-      idx,
-      used: idx < sub.usedVisits,
-      scribble: getScribblePath(idx),
-    }));
+    const circles = sub
+      ? Array.from({ length: sub.totalVisits }, (_, idx) => ({
+          idx,
+          used: idx < sub.usedVisits,
+          scribble: getScribblePath(idx),
+        }))
+      : [];
 
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
@@ -1708,35 +1719,48 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="sheet-white-card sheet-sub-card">
-            <div class="carousel-title">${sub.title}</div>
-            <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
-              ${circles.map(
-                (item) => html`
-                  <div class="sub-stamp-circle ${item.used ? 'is-used' : ''}">
-                    ${item.used
-                      ? html`
-                          <svg
-                            class="sub-scribble-svg"
-                            viewBox="0 0 36 32"
-                            fill="none"
-                            aria-hidden="true"
-                            style="--scribble-delay: ${item.idx * 95}ms"
-                          >
-                            ${svg`<path class="sub-scribble-path" pathLength="1" d=${item.scribble} />`}
-                          </svg>
-                        `
-                      : nothing}
+          ${sub
+            ? html`
+                <div class="sheet-white-card sheet-sub-card">
+                  <div class="carousel-title">${sub.title}</div>
+                  <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
+                    ${circles.map(
+                      (item) => html`
+                        <div class="sub-stamp-circle ${item.used ? 'is-used' : ''}">
+                          ${item.used
+                            ? html`
+                                <svg
+                                  class="sub-scribble-svg"
+                                  viewBox="0 0 36 32"
+                                  fill="none"
+                                  aria-hidden="true"
+                                  style="--scribble-delay: ${item.idx * 95}ms"
+                                >
+                                  ${svg`<path class="sub-scribble-path" pathLength="1" d=${item.scribble} />`}
+                                </svg>
+                              `
+                            : nothing}
+                        </div>
+                      `,
+                    )}
                   </div>
-                `,
-              )}
-            </div>
-          </div>
+                </div>
+              `
+            : nothing}
+
+          ${certs.map(
+            (cert) => html`
+              <div class="sheet-white-card">
+                <div class="carousel-title">${cert.title}</div>
+                <div class="carousel-subtitle">${cert.subtitle}</div>
+              </div>
+            `,
+          )}
 
           <button
             type="button"
             class="btn-primary home-cta-btn sheet-full-cta"
-            @click=${() => this._handleBookClick({ type: 'subscription' })}
+            @click=${() => this._handleBookClick({ type: sub ? 'subscription' : 'certificate' })}
           >
             записаться
           </button>

@@ -446,7 +446,18 @@ export function createApp({
           .filter((a) => a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs)
           .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
         const subscription = cid ? mvp.listSubscriptions().find((s) => s.clientId === cid) || null : null;
-        const certificate = cid ? mvp.listCertificates().find((c) => c.clientId === cid) || null : null;
+        const activeCertificates = cid
+          ? mvp
+              .listCertificates()
+              .filter(
+                (c) =>
+                  c.clientId === cid &&
+                  c.status !== 'used' &&
+                  !c.usedAt &&
+                  (c.kind === 'service' || Number(c.balanceRub ?? c.amountRub) > 0),
+              )
+          : [];
+        const certificate = activeCertificates[0] || null;
         const loyaltyAcc = cid ? mvp.getOrCreateLoyaltyAccount(cid) : null;
         const rider = cid ? mvp.getClientRider(cid) : null;
 
@@ -466,6 +477,7 @@ export function createApp({
           history,
           subscription,
           certificate,
+          certificates: activeCertificates,
           loyalty: {
             points: loyaltyAcc?.points ?? 0,
             visitsCount: loyaltyAcc?.visitsCount ?? history.length,
@@ -1334,6 +1346,35 @@ export function createApp({
           }
           await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
+        }
+        const certRedeemMatch = /^\/api\/istina\/certificates\/(\d+)\/redeem$/.exec(path);
+        if (method === 'POST' && certRedeemMatch) {
+          const body = await readJsonBody(req);
+          const result = mvp.redeemCertificate(Number(certRedeemMatch[1]), body);
+          if (!result) return sendJson(res, 404, { error: 'Сертификат не найден.' });
+          const c = result.certificate;
+          if (c.clientId) {
+            const msg =
+              c.kind === 'service'
+                ? `сертификат на услугу «${c.serviceTitle || 'ритуал истины'}» погашен`
+                : c.balanceRub > 0
+                  ? `с сертификата списано ${result.spentRub.toLocaleString('ru-RU')} ₽, остаток ${c.balanceRub.toLocaleString('ru-RU')} ₽`
+                  : `сертификат полностью использован (списано ${result.spentRub.toLocaleString('ru-RU')} ₽)`;
+            mvp.createClientNotification({
+              clientId: c.clientId,
+              title: 'списание по сертификату',
+              body: msg,
+            });
+          }
+          await audit('certificates.redeem', 'certificate', c.id, ['balanceRub', 'usedAt']);
+          return sendJson(res, 200, { ok: true, ...result });
+        }
+        const certDeleteMatch = /^\/api\/istina\/certificates\/(\d+)$/.exec(path);
+        if (method === 'DELETE' && certDeleteMatch) {
+          const ok = mvp.deleteCertificate(Number(certDeleteMatch[1]));
+          if (!ok) return sendJson(res, 404, { error: 'Сертификат не найден.' });
+          await audit('certificates.delete', 'certificate', certDeleteMatch[1], []);
+          return sendJson(res, 200, { ok: true });
         }
 
         if (method === 'GET' && path === '/api/istina/review-bonus') {

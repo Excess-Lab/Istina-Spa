@@ -514,26 +514,79 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const safeKind = kind === 'service' ? 'service' : 'deposit';
     const id = genId();
     const claimToken = crypto.randomBytes(16).toString('base64url');
-    const amount = Math.max(0, Number(amountRub) || 0);
+    const amount = Math.max(0, Math.round(Number(amountRub) || 0));
+    if (safeKind === 'deposit' && amount <= 0) {
+      throw Object.assign(new Error('Номинал депозитного сертификата должен быть больше 0 ₽.'), { statusCode: 400 });
+    }
+    const cleanService = safeKind === 'service' ? String(serviceTitle || 'ритуал истины').trim().slice(0, 120) : '';
     const cert = {
       id,
       clientId: clientId ? Number(clientId) : null,
       kind: safeKind,
       amountRub: safeKind === 'deposit' ? amount : 0,
       balanceRub: safeKind === 'deposit' ? amount : 0,
-      serviceTitle: safeKind === 'service' ? String(serviceTitle || 'ритуал истины').trim().slice(0, 120) : '',
+      serviceTitle: cleanService,
       status: 'active',
       claimTokenHash: hashToken(claimToken),
       claimedAt: clientId ? new Date().toISOString() : null,
+      usedAt: null,
       createdAt: new Date().toISOString(),
     };
     certificates.set(id, cert);
     pgExec(
-      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.createdAt],
+      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, used_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.usedAt, cert.createdAt],
     );
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
+  }
+
+  function redeemCertificate(id, { amountRub } = {}) {
+    const cert = certificates.get(Number(id));
+    if (!cert) return null;
+    if (cert.status === 'used' || cert.usedAt) {
+      throw Object.assign(new Error('Сертификат уже полностью использован.'), { statusCode: 409 });
+    }
+    const nowIso = new Date().toISOString();
+    let spentRub = 0;
+    if (cert.kind === 'deposit') {
+      const currentBalance = Math.max(0, Number(cert.balanceRub ?? cert.amountRub) || 0);
+      if (currentBalance <= 0) {
+        cert.status = 'used';
+        cert.usedAt = nowIso;
+        throw Object.assign(new Error('Баланс сертификата уже равен 0 ₽.'), { statusCode: 409 });
+      }
+      const requested = amountRub === undefined || amountRub === null || amountRub === ''
+        ? currentBalance
+        : Math.round(Number(amountRub));
+      if (!Number.isFinite(requested) || requested <= 0) {
+        throw Object.assign(new Error('Сумма списания должна быть больше 0 ₽.'), { statusCode: 400 });
+      }
+      spentRub = Math.min(currentBalance, requested);
+      cert.balanceRub = currentBalance - spentRub;
+      if (cert.balanceRub <= 0) {
+        cert.balanceRub = 0;
+        cert.status = 'used';
+        cert.usedAt = nowIso;
+      }
+    } else {
+      cert.status = 'used';
+      cert.usedAt = nowIso;
+    }
+    pgExec('UPDATE certificates SET balance_rub = $2, used_at = $3 WHERE id = $1', [
+      cert.id,
+      cert.balanceRub,
+      cert.usedAt,
+    ]);
+    return { certificate: { ...cert }, spentRub };
+  }
+
+  function deleteCertificate(id) {
+    const numId = Number(id);
+    if (!certificates.has(numId)) return false;
+    certificates.delete(numId);
+    pgExec('DELETE FROM certificates WHERE id = $1', [numId]);
+    return true;
   }
 
   function getClaimPreview({ type, token }) {
@@ -1070,15 +1123,20 @@ export function createMvpExtension({ keyRing, pool = null }) {
       const certRes = await pool.query('SELECT * FROM certificates ORDER BY id ASC');
       for (const r of certRes.rows) {
         bumpId(r.id);
+        const balanceRub = Number(r.balance_rub);
+        const usedAt = r.used_at ? new Date(r.used_at).toISOString() : null;
+        const isUsed = Boolean(usedAt) || (r.kind === 'deposit' && balanceRub <= 0);
         certificates.set(Number(r.id), {
           id: Number(r.id),
           clientId: r.client_id ? Number(r.client_id) : null,
           kind: r.kind,
           amountRub: Number(r.amount_rub),
-          balanceRub: Number(r.balance_rub),
+          balanceRub,
           serviceTitle: r.service_title || '',
+          status: isUsed ? 'used' : 'active',
           claimTokenHash: r.claim_token_hash,
           claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          usedAt,
           createdAt: new Date(r.created_at).toISOString(),
         });
       }
@@ -1147,6 +1205,8 @@ export function createMvpExtension({ keyRing, pool = null }) {
     consumeSubscriptionVisit,
     listCertificates,
     createCertificate,
+    redeemCertificate,
+    deleteCertificate,
     getClaimPreview,
     claimByToken,
     getOrCreateLoyaltyAccount,

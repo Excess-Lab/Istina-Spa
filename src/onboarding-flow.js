@@ -457,6 +457,15 @@ export class IstinaApp extends LitElement {
     this.claimSuccess = false;
     this.claimPreview = null;
     this.claimBusy = true;
+    let shouldAutoClaim = false;
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('istina_pending_claim') || 'null');
+      if (saved?.token === token && saved?.type === type && saved?.autoClaim) {
+        shouldAutoClaim = true;
+      }
+    } catch {
+      // ignore
+    }
     this._savePendingClaim(type, token);
     this.stage = 'claim';
 
@@ -481,6 +490,10 @@ export class IstinaApp extends LitElement {
       this.claimError = 'нет связи с сервером, попробуйте обновить страницу';
     } finally {
       this.claimBusy = false;
+    }
+
+    if (shouldAutoClaim && this._authenticatedClient && this.claimPreview && !this.claimPreview.claimed) {
+      await this._handleConfirmClaim();
     }
   }
 
@@ -1033,7 +1046,34 @@ export class IstinaApp extends LitElement {
                     ${this.claimBusy ? 'активируем' : ctaLabel}
                   </button>
                 `
-              : this._renderYandexButton('Войти с Яндекс ID и забрать', returnTo)}
+              : html`
+                  <button
+                    type="button"
+                    class="yandex-id-btn"
+                    ?disabled=${this.authLoading}
+                    @click=${() => {
+                      try {
+                        window.sessionStorage.setItem(
+                          'istina_pending_claim',
+                          JSON.stringify({ type: this.claimType, token: this.claimToken, autoClaim: true }),
+                        );
+                      } catch {
+                        // ignore
+                      }
+                      this._handleYandexLogin(returnTo);
+                    }}
+                  >
+                    <span class="yandex-badge" aria-hidden="true">
+                      <svg width="11" height="15" viewBox="0 0 11 15" fill="none">
+                        <path
+                          d="M6.88 15H9.14V0.45H5.88C2.62 0.45 0.9 2.13 0.9 4.62C0.9 6.66 1.85 7.93 3.63 9.08L0.56 15H3.04L6.36 8.6L5.16 7.82C3.78 6.91 3.16 6.08 3.16 4.53C3.16 3.12 4.13 2.22 5.88 2.22H6.88V15Z"
+                          fill="#FFFFFF"
+                        />
+                      </svg>
+                    </span>
+                    <span>${this.authLoading ? 'Переходим в Яндекс ID...' : 'Войти с Яндекс ID и забрать'}</span>
+                  </button>
+                `}
           ${safeIdx > 0
             ? html`
                 <button
