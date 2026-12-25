@@ -1,0 +1,33 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Истина, студия спа и массажа",
+    "identifier": "did:web:istina.makark.ru",
+    "documentationUrl": "https://istina.makark.ru/llms.txt"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:istina.makark.ru:public:llms-txt",
+      "displayName": "Истина, описание студии спа и массажа",
+      "type": "text/markdown",
+      "url": "https://istina.makark.ru/llms.txt",
+      "description": "Справочная информация о студии спа и массажа «Истина» в Волжском: адрес, спа-программы, абонементы, подарочные сертификаты и личный кабинет гостя.",
+      "representativeQueries": [
+        "адрес и услуги студии спа Истина в Волжском",
+        "какие спа-программы и массаж есть в Истине",
+        "подарочные сертификаты и абонементы в студию спа Истина"
+      ]
+    },
+    {
+      "identifier": "urn:air:istina.makark.ru:api:public-config",
+      "displayName": "Публичный каталог услуг и настроек студии Истина",
+      "type": "application/json",
+      "url": "https://istina.makark.ru/api/public/config",
+      "description": "Актуальный публичный JSON-каталог услуг, длительности, цен и адреса студии спа и массажа «Истина».",
+      "representativeQueries": [
+        "актуальные цены на массаж и спа в Истине",
+        "список программ и длительность процедур в студии Истина"
+      ]
+    }
+  ]
+}
