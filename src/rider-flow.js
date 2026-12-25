@@ -75,6 +75,8 @@ export class IstinaRiderFlow extends LitElement {
     this._sliderFillEl = null;
     this._sliderReadoutEl = null;
     this._sliderLastIdx = null;
+    this._readoutSwapCount = 0;
+    this._stepSwapCount = 0;
     this._boundSliderMove = (ev) => this._onGlobalSliderMove(ev);
     this._boundSliderEnd = (ev) => this._onGlobalSliderEnd(ev);
   }
@@ -177,8 +179,12 @@ export class IstinaRiderFlow extends LitElement {
     const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
     if (nextIdx !== this._sliderLastIdx || this.answers[step.id] === undefined) {
       this._sliderLastIdx = nextIdx;
+      this._readoutSwapCount += 1;
       if (this._sliderReadoutEl) {
         this._sliderReadoutEl.textContent = options[nextIdx] ?? '';
+        const swapA = this._readoutSwapCount % 2 === 0;
+        this._sliderReadoutEl.classList.toggle('is-swap-a', swapA);
+        this._sliderReadoutEl.classList.toggle('is-swap-b', !swapA);
       }
       this._setAnswer(step.id, nextIdx);
     }
@@ -276,7 +282,10 @@ export class IstinaRiderFlow extends LitElement {
     else if (event.key === 'End') next = maxIdx;
     else return;
     event.preventDefault();
-    if (next !== clampedIdx) this._setAnswer(step.id, next);
+    if (next !== clampedIdx) {
+      this._readoutSwapCount += 1;
+      this._setAnswer(step.id, next);
+    }
   }
 
   _isStepAnswered(step) {
@@ -438,7 +447,7 @@ export class IstinaRiderFlow extends LitElement {
       >
         <div class="sheet-handle hint-handle" @click=${this._close}></div>
 
-        <div class="rider-step-body">
+        <div class="rider-step-body ${this.stepIndex % 2 === 0 ? 'is-step-a' : 'is-step-b'}">
           <h2 class="rider-question-title">
             ${formattedTitle.split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
           </h2>
@@ -447,9 +456,11 @@ export class IstinaRiderFlow extends LitElement {
             ${step.type === 'slider'
               ? (() => {
                   const s = this._getSliderState(step);
+                  const swapCls =
+                    this._readoutSwapCount > 0 ? (this._readoutSwapCount % 2 === 0 ? 'is-swap-a' : 'is-swap-b') : '';
                   return html`
                     <div class="rider-slider-wrap">
-                      <div class="rider-slider-readout">${s.label}</div>
+                      <div class="rider-slider-readout ${swapCls}">${s.label}</div>
                       <div
                         class="rider-slider-track-hit ${s.isDragging ? 'is-dragging' : ''}"
                         role="slider"
