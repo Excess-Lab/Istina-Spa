@@ -106,6 +106,8 @@ export class IstinaHome extends LitElement {
     slideCycleKey: { type: Number },
     activeSheet: { type: String },
     closingSheet: { type: Boolean },
+    winterFrostVisible: { type: Boolean },
+    winterFrostClosing: { type: Boolean },
     bodyMetricTab: { type: String },
     bodyMetricTick: { type: Boolean },
     masterCardOpen: { type: Boolean },
@@ -160,6 +162,9 @@ export class IstinaHome extends LitElement {
     this.slideCycleKey = 0;
     this.activeSheet = '';
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     this.bodyMetricTab = 'height';
     this.bodyMetricTick = false;
     this._metricHoldTimer = null;
@@ -409,6 +414,7 @@ export class IstinaHome extends LitElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._copyTimer);
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     clearTimeout(this._masterCloseTimer);
     clearTimeout(this._metricHoldTimer);
     clearInterval(this._metricHoldInterval);
@@ -852,12 +858,21 @@ export class IstinaHome extends LitElement {
 
   _openSheet(name) {
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     triggerStepHaptic();
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     this.masterCardOpen = false;
     this.masterCardClosing = false;
     this.loyaltyNotice = '';
     this.activeSheet = name;
+    if (this.studioConfig?.seasonalEffect === 'snow') {
+      clearTimeout(this._frostHideTimer);
+      this.winterFrostVisible = true;
+      this.winterFrostClosing = false;
+    }
     if (name === 'hint') {
       this.hintStep = 0;
       this.hintRecipientName = '';
@@ -893,7 +908,11 @@ export class IstinaHome extends LitElement {
     }
     this.reviewBonusPendingView = true;
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     if (this.activeSheet !== 'review-bonus') {
       this._openSheet('review-bonus');
     } else {
@@ -1083,6 +1102,14 @@ export class IstinaHome extends LitElement {
     this._stopBodyMetricHold();
     this.closingSheet = true;
     this._isDraggingSheet = false;
+    if (this.winterFrostVisible) {
+      this.winterFrostClosing = true;
+      clearTimeout(this._frostHideTimer);
+      this._frostHideTimer = setTimeout(() => {
+        this.winterFrostVisible = false;
+        this.winterFrostClosing = false;
+      }, 3050);
+    }
 
     if (fromDrag && this._dragSheetEl) {
       // Уводим шторку вниз ровно из текущей позиции свайпа без отскока к 0
@@ -1108,9 +1135,13 @@ export class IstinaHome extends LitElement {
     }
 
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     this._closeTimer = setTimeout(() => {
       this.activeSheet = '';
       this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();
@@ -2520,6 +2551,9 @@ export class IstinaHome extends LitElement {
                       this.pwaStep = 0;
                       this.activeSheet = 'pwa-install';
                       this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
                     }}
                   >
                     <span class="priv-row-title">добавить на главный экран</span>
@@ -3507,10 +3541,10 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
-      ${this.studioConfig?.seasonalEffect === 'snow' && this.activeSheet
+      ${this.studioConfig?.seasonalEffect === 'snow' && (this.activeSheet || this.winterFrostVisible)
         ? html`<istina-winter-frost
-            class="${this.closingSheet ? 'is-closing' : ''}"
-            data-closing=${this.closingSheet ? 'true' : 'false'}
+            class="${this.winterFrostClosing || this.closingSheet ? 'is-closing' : ''}"
+            data-closing=${this.winterFrostClosing || this.closingSheet ? 'true' : 'false'}
           ></istina-winter-frost>`
         : nothing}
       ${this.studioConfig?.seasonalEffect && this.studioConfig.seasonalEffect !== 'none'
