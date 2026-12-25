@@ -41,9 +41,10 @@ void main() {
   float patchDensity = smoothstep(0.22, 0.86, macro * 0.75 + edge * 0.45);
   float freezeField = edge * 0.64 + patchDensity * 0.42 + crystal * 0.24;
 
-  // Плавный фронт промерзания: наросты отдельно ползут от краёв окна поверх уже размытого фона
-  float front = mix(1.48, -0.22, clamp(u_progress, 0.0, 1.0));
-  float grow = smoothstep(front - 0.30, front + 0.26, freezeField);
+  // Плавный фронт промерзания: при u_progress=0 экран гарантированно чистый (alpha=0), затем наросты ползут от краёв
+  float p01 = clamp(u_progress, 0.0, 1.0);
+  float front = mix(2.05, -0.35, p01);
+  float grow = smoothstep(front - 0.36, front + 0.30, freezeField) * smoothstep(0.0, 0.14, p01);
 
   // Фирменная тёплая палитра Истины (#51332e эспрессо + мягкий кремовый иней на гранях кристаллов)
   float ridge = smoothstep(0.32, 0.90, crystal);
@@ -219,12 +220,12 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Сначала мягко проявляется размытый фон (CSS 480ms), затем отдельно нарастают кристаллы инея (1.8с)
+    // Сначала мягко проявляется размытый эспрессо-фон (CSS 900ms), затем отдельно нарастают кристаллы (1.9с)
     this._progress = 0;
     this._draw();
     this._delayTimer = setTimeout(() => {
-      if (this._alive) this._animateTo(1, 1800);
-    }, 180);
+      if (this._alive) this._animateTo(1, 1900);
+    }, 320);
   }
 
   _animateTo(target, durationMs) {
