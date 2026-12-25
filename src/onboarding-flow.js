@@ -633,19 +633,23 @@ export class IstinaApp extends LitElement {
   }
 
   firstUpdated() {
-    this._ensureHeroVideoPlaying();
-    // Страховка на случай, если iOS Safari не начал грузить src в первые 900ms
-    this._videoWatchdog = setTimeout(() => {
-      const video = this.querySelector('.hero-video');
-      if (video && video.readyState === 0) {
-        try {
-          video.load();
-        } catch {
-          // ignore
-        }
+    const video = this.querySelector('.hero-video');
+    if (video) {
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.autoplay = true;
+      video.loop = true;
+      video.setAttribute('muted', '');
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
+      try {
+        video.load();
+      } catch {
+        // ignore
       }
-      this._ensureHeroVideoPlaying();
-    }, 900);
+      video.play().catch(() => {});
+    }
     this._onVisibilityResume = () => {
       if (document.visibilityState === 'visible') {
         this._ensureHeroVideoPlaying();
@@ -677,10 +681,6 @@ export class IstinaApp extends LitElement {
     video.playsInline = true;
     video.autoplay = true;
     video.loop = true;
-    video.setAttribute('muted', '');
-    video.setAttribute('playsinline', '');
-    video.setAttribute('webkit-playsinline', '');
-    // На iOS Safari video.paused может быть false даже когда видео ещё не двигается (currentTime === 0)
     if (!video.paused && video.currentTime > 0.05 && video.readyState >= 3) return;
     const p = video.play();
     if (p && typeof p.catch === 'function') {
@@ -692,7 +692,6 @@ export class IstinaApp extends LitElement {
     super.disconnectedCallback();
     this._clearAllTimers();
     clearTimeout(this._videoResumeTimer);
-    clearTimeout(this._videoWatchdog);
     if (this._onVisibilityResume) {
       document.removeEventListener('visibilitychange', this._onVisibilityResume);
       window.removeEventListener('pageshow', this._onVisibilityResume);

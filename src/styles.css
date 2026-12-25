@@ -1617,7 +1617,7 @@ istina-home {
   animation: backdrop-fade-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Зимний эффект: сначала мягкий тёплый эспрессо-фон с размытием, затем отдельно нарастают кристаллы инея */
+/* Зимний эффект: сильное размытие + тонкий медленный эспрессо-иней */
 @keyframes winterBackdropBlurIn {
   0% {
     opacity: 0;
@@ -1626,16 +1626,16 @@ istina-home {
   }
   100% {
     opacity: 1;
-    backdrop-filter: blur(20px) brightness(0.76);
-    -webkit-backdrop-filter: blur(20px) brightness(0.76);
+    backdrop-filter: blur(28px) brightness(0.76);
+    -webkit-backdrop-filter: blur(28px) brightness(0.76);
   }
 }
 
 @keyframes winterBackdropBlurOut {
   0% {
     opacity: 1;
-    backdrop-filter: blur(20px) brightness(0.76);
-    -webkit-backdrop-filter: blur(20px) brightness(0.76);
+    backdrop-filter: blur(28px) brightness(0.76);
+    -webkit-backdrop-filter: blur(28px) brightness(0.76);
   }
   100% {
     opacity: 0;
@@ -1658,17 +1658,17 @@ istina-winter-frost {
   pointer-events: none;
   display: block;
   overflow: hidden;
-  background: rgba(46, 28, 24, 0.52);
-  backdrop-filter: blur(20px) brightness(0.76);
-  -webkit-backdrop-filter: blur(20px) brightness(0.76);
+  background: rgba(46, 28, 24, 0.44);
+  backdrop-filter: blur(28px) brightness(0.76);
+  -webkit-backdrop-filter: blur(28px) brightness(0.76);
   box-shadow:
-    inset 0 0 72px rgba(32, 18, 15, 0.58),
-    inset 0 0 110px rgba(226, 208, 198, 0.09);
-  animation: winterBackdropBlurIn 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    inset 0 0 72px rgba(32, 18, 15, 0.52),
+    inset 0 0 110px rgba(226, 208, 198, 0.06);
+  animation: winterBackdropBlurIn 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 istina-winter-frost.is-closing {
-  animation: winterBackdropBlurOut 1450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: winterBackdropBlurOut 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .winter-frost-canvas-el {
