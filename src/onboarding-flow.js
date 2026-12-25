@@ -84,6 +84,7 @@ export class IstinaApp extends LitElement {
     claimBusy: { type: Boolean },
     claimError: { type: String },
     claimSuccess: { type: Boolean },
+    heroVideoFallback: { type: Boolean },
   };
 
   constructor() {
@@ -103,6 +104,7 @@ export class IstinaApp extends LitElement {
     this.authLoading = false;
     this.authError = '';
     this.topNotice = '';
+    this.heroVideoFallback = this._isIosStandalonePwa();
     this.topNoticeKey = 0;
     this.notifications = [];
     this.notifBannerVisible = false;
@@ -632,24 +634,35 @@ export class IstinaApp extends LitElement {
     });
   }
 
+  _isIosStandalonePwa() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    const isStandalone =
+      navigator.standalone === true ||
+      window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
+      window.matchMedia?.('(display-mode: fullscreen)')?.matches === true;
+    if (!isStandalone) return false;
+    const ua = navigator.userAgent || '';
+    const isIos =
+      /iPhone|iPad|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+    return isIos;
+  }
+
   firstUpdated() {
+    if (this.heroVideoFallback) return;
     const video = this.querySelector('.hero-video');
     if (video) {
       this._prepareHeroVideoElement(video);
-      if (!video.getAttribute('src')) {
-        video.src = '/assets/hero-flower.mp4?v=loop';
-      }
       this._ensureHeroVideoPlaying();
-      // В iOS standalone PWA медиа-движок WebKit иногда инициализируется на 200-400мс позже первого рендера
-      this._videoWarmupTimer = setTimeout(() => this._ensureHeroVideoPlaying(), 320);
-      // Если в iOS Web App застрял HTTP Range / mediaserverd, подхватываем 813КБ mp4 через локальный blob: URL
-      this._videoBlobFallbackTimer = setTimeout(() => {
-        const el = this.querySelector('.hero-video');
-        if (!el) return;
+      // Если iOS/Safari (например, режим энергосбережения) держит FigFilePlayer на паузе,
+      // переключаемся на анимированный WebP без ограничений автоплея
+      this._videoFallbackTimer = setTimeout(() => {
+        const el = this.querySelector('video.hero-video');
+        if (!el || this.heroVideoFallback) return;
         if (el.readyState < 2 || (el.paused && el.currentTime < 0.05)) {
-          this._fallbackHeroVideoToBlob();
+          this.heroVideoFallback = true;
         }
-      }, 1400);
+      }, 1200);
     }
     this._onWindowLoadVideo = () => {
       this._ensureHeroVideoPlaying();
@@ -684,29 +697,6 @@ export class IstinaApp extends LitElement {
     video.setAttribute('webkit-playsinline', '');
   }
 
-  async _fallbackHeroVideoToBlob() {
-    if (this._heroVideoBlobTried || !this.isConnected) return;
-    this._heroVideoBlobTried = true;
-    try {
-      const res = await fetch('/assets/hero-flower.mp4?v=loop', { credentials: 'same-origin' });
-      if (!res.ok || !this.isConnected) return;
-      const blob = await res.blob();
-      if (!this.isConnected) return;
-      const video = this.querySelector('.hero-video');
-      if (!video) return;
-      if (!video.paused && video.currentTime > 0.05 && video.readyState >= 3) return;
-      if (this._heroVideoBlobUrl) {
-        URL.revokeObjectURL(this._heroVideoBlobUrl);
-      }
-      this._heroVideoBlobUrl = URL.createObjectURL(blob);
-      this._prepareHeroVideoElement(video);
-      video.src = this._heroVideoBlobUrl;
-      this._ensureHeroVideoPlaying();
-    } catch {
-      // ignore network fallback errors
-    }
-  }
-
   _removeVideoUnlockListeners() {
     if (!this._onUserUnlockVideo) return;
     window.removeEventListener('touchend', this._onUserUnlockVideo, true);
@@ -714,13 +704,18 @@ export class IstinaApp extends LitElement {
   }
 
   _ensureHeroVideoPlaying() {
-    const video = this.querySelector('.hero-video');
+    if (this.heroVideoFallback) return;
+    const video = this.querySelector('video.hero-video');
     if (!video) return;
     this._prepareHeroVideoElement(video);
     if (!video.paused && video.currentTime > 0.05 && video.readyState >= 3) return;
     const p = video.play();
     if (p && typeof p.catch === 'function') {
-      p.catch(() => {});
+      p.catch((err) => {
+        if (err && err.name === 'NotAllowedError') {
+          this.heroVideoFallback = true;
+        }
+      });
     }
   }
 
@@ -728,12 +723,7 @@ export class IstinaApp extends LitElement {
     super.disconnectedCallback();
     this._clearAllTimers();
     clearTimeout(this._videoResumeTimer);
-    clearTimeout(this._videoWarmupTimer);
-    clearTimeout(this._videoBlobFallbackTimer);
-    if (this._heroVideoBlobUrl) {
-      URL.revokeObjectURL(this._heroVideoBlobUrl);
-      this._heroVideoBlobUrl = '';
-    }
+    clearTimeout(this._videoFallbackTimer);
     if (this._onWindowLoadVideo) {
       window.removeEventListener('load', this._onWindowLoadVideo);
     }
@@ -1505,20 +1495,35 @@ export class IstinaApp extends LitElement {
     return html`
       <main class="istina-viewport" data-stage=${this.stage}>
         <div class="hero-media">
-          <video
-            class="hero-video"
-            preload="auto"
-            autoplay
-            muted
-            .muted=${true}
-            loop
-            playsinline
-            webkit-playsinline
-            disableRemotePlayback
-            @loadeddata=${() => this._ensureHeroVideoPlaying()}
-            @canplay=${() => this._ensureHeroVideoPlaying()}
-            @error=${() => this._fallbackHeroVideoToBlob()}
-          ></video>
+          ${this.heroVideoFallback
+            ? html`
+                <img
+                  class="hero-video"
+                  src="/assets/hero-flower.webp?v=loop"
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                />
+              `
+            : html`
+                <video
+                  class="hero-video"
+                  src="/assets/hero-flower.mp4?v=loop"
+                  preload="auto"
+                  autoplay
+                  muted
+                  .muted=${true}
+                  loop
+                  playsinline
+                  webkit-playsinline
+                  disableRemotePlayback
+                  @loadeddata=${() => this._ensureHeroVideoPlaying()}
+                  @canplay=${() => this._ensureHeroVideoPlaying()}
+                  @error=${() => {
+                    this.heroVideoFallback = true;
+                  }}
+                ></video>
+              `}
           <div class="hero-tint"></div>
         </div>
 
