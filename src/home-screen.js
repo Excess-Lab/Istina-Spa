@@ -1119,7 +1119,7 @@ export class IstinaHome extends LitElement {
       this._frostHideTimer = setTimeout(() => {
         this.winterFrostVisible = false;
         this.winterFrostClosing = false;
-      }, 2050);
+      }, 1500);
     }
 
     if (fromDrag === true && this._dragSheetEl) {

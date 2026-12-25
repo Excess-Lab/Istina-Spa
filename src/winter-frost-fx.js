@@ -41,22 +41,22 @@ void main() {
   float patchDensity = smoothstep(0.22, 0.86, macro * 0.75 + edge * 0.45);
   float freezeField = edge * 0.64 + patchDensity * 0.42 + crystal * 0.24;
 
-  // Плавный фронт промерзания от краёв к центру
-  float front = mix(1.55, -0.30, clamp(u_progress, 0.0, 1.0));
-  float grow = smoothstep(front - 0.45, front + 0.45, freezeField);
+  // Плавный фронт промерзания: наросты отдельно ползут от краёв окна поверх уже размытого фона
+  float front = mix(1.48, -0.22, clamp(u_progress, 0.0, 1.0));
+  float grow = smoothstep(front - 0.30, front + 0.26, freezeField);
 
-  // Мягкий глубокий тёмно-ледяной оттенок без резкого «гранитного» шума
-  float ridge = smoothstep(0.34, 0.92, crystal);
-  vec3 darkGlass = vec3(0.035, 0.042, 0.055);
-  vec3 frostMid = vec3(0.14, 0.16, 0.19);
-  vec3 frostBright = vec3(0.56, 0.61, 0.68);
+  // Фирменная тёплая палитра Истины (#51332e эспрессо + мягкий кремовый иней на гранях кристаллов)
+  float ridge = smoothstep(0.32, 0.90, crystal);
+  vec3 espressoDeep = vec3(0.14, 0.08, 0.07);
+  vec3 espressoMid = vec3(0.32, 0.20, 0.18);
+  vec3 frostIvory = vec3(0.84, 0.76, 0.72);
 
-  vec3 col = mix(darkGlass, frostMid, ridge * 0.85);
-  col = mix(col, frostBright, pow(ridge, 2.6) * (0.35 + edge * 0.50));
+  vec3 col = mix(espressoDeep, espressoMid, ridge * 0.90);
+  col = mix(col, frostIvory, pow(ridge, 2.5) * (0.32 + edge * 0.56));
 
-  // Деликатная прозрачность в центре и плотный тёмный иней к краям
-  float edgeWeight = mix(0.26, 0.95, edge);
-  float alpha = grow * clamp((0.12 + ridge * 0.34 * edgeWeight + edge * 0.24) * mix(0.65, 1.12, patchDensity), 0.0, 0.62);
+  // Деликатные наросты по краям и углам, центр остаётся чистым и читаемым
+  float edgeWeight = mix(0.24, 1.0, edge);
+  float alpha = grow * clamp((0.10 + ridge * 0.42 * edgeWeight + edge * 0.26) * mix(0.68, 1.15, patchDensity), 0.0, 0.72);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -119,9 +119,11 @@ export class IstinaWinterFrost extends HTMLElement {
   attributeChangedCallback(name, _oldVal, newVal) {
     if (name === 'data-closing' && this._alive) {
       if (newVal === 'true') {
-        this._animateTo(0, 2000);
+        clearTimeout(this._delayTimer);
+        this._animateTo(0, 1400);
       } else if (newVal === 'false' && this._gl) {
-        this._animateTo(1, 2000);
+        clearTimeout(this._delayTimer);
+        this._animateTo(1, 1800);
       }
     }
   }
@@ -158,6 +160,7 @@ export class IstinaWinterFrost extends HTMLElement {
   }
 
   _stop() {
+    clearTimeout(this._delayTimer);
     if (this._raf) {
       cancelAnimationFrame(this._raf);
       this._raf = 0;
@@ -216,8 +219,12 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Плавное 2-секундное промерзание стекла
-    this._animateTo(1, 2000);
+    // Сначала мягко проявляется размытый фон (CSS 480ms), затем отдельно нарастают кристаллы инея (1.8с)
+    this._progress = 0;
+    this._draw();
+    this._delayTimer = setTimeout(() => {
+      if (this._alive) this._animateTo(1, 1800);
+    }, 180);
   }
 
   _animateTo(target, durationMs) {
