@@ -1442,7 +1442,8 @@ export function createApp({
         }
         if (method === 'POST' && path === '/api/istina/loyalty/redeem') {
           const body = await readJsonBody(req);
-          const result = mvp.redeemLoyaltyCode(body.code, body.pointsToSpend, body.servicePriceRub);
+          const services = await dataStore.listServices();
+          const result = mvp.redeemLoyaltyCode(body.code, body.pointsToSpend, body.servicePriceRub, services);
           await audit('loyalty.redeem', 'loyalty', result.clientId, ['points']);
           return sendJson(res, 200, result);
         }

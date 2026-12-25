@@ -23,38 +23,40 @@ uniform vec2 u_offset;
 
 void main() {
   vec2 aspect = vec2(u_res.x / min(u_res.x, u_res.y), u_res.y / min(u_res.x, u_res.y));
-  vec2 uv1 = v_uv * aspect * 1.18 + u_offset;
-  vec2 uv2 = v_uv * aspect * 2.15 - u_offset * 1.37 + vec2(0.31, 0.67);
+  vec2 p = v_uv * aspect;
 
-  // Два смещённых слоя кристаллического рельефа — каждый запуск уникален и без повторов
+  // Вращаем второй слой на 37°, чтобы полностью убрать симметрию и эффект «ковра»
+  mat2 rot = mat2(0.7986, -0.6018, 0.6018, 0.7986);
+  vec2 uv1 = p * 0.52 + u_offset;
+  vec2 uv2 = (rot * p) * 0.88 - u_offset * 1.31 + vec2(0.37, 0.61);
+
   float c1 = texture2D(u_tex, uv1).r;
   float c2 = texture2D(u_tex, uv2).r;
-  float crystal = clamp(c1 * 0.72 + c2 * 0.36, 0.0, 1.0);
+  float crystal = clamp(c1 * 0.62 + c2 * 0.38, 0.0, 1.0);
 
-  // Неоднородная макро-маска: где-то иней гуще, где-то стекло прозрачнее (как на настоящем окне)
+  // Реальное окно: плотнее по краям и углам, мягче и спокойнее к центру (интерфейс и логотип дышат)
   vec2 centered = (v_uv - 0.5) * 2.0;
-  float edge = clamp(length(centered * vec2(1.06, 0.88)), 0.0, 1.45);
-  float macro1 = texture2D(u_tex, v_uv * aspect * 0.32 + u_offset * 0.5).r;
-  float macro2 = texture2D(u_tex, v_uv * aspect * 0.58 - u_offset * 0.8 + vec2(0.41, 0.19)).r;
-  float patchDensity = smoothstep(0.16, 0.88, macro1 * 0.65 + macro2 * 0.50);
-  float freezeField = edge * 0.56 + patchDensity * 0.54 + crystal * 0.36;
+  float edge = smoothstep(0.18, 1.32, length(centered * vec2(1.04, 0.82)));
+  float macro = texture2D(u_tex, (rot * p) * 0.24 + u_offset * 0.45).r;
+  float patchDensity = smoothstep(0.22, 0.86, macro * 0.75 + edge * 0.45);
+  float freezeField = edge * 0.64 + patchDensity * 0.42 + crystal * 0.24;
 
-  // Ультра-плавный мягкий фронт промерзания без резкой границы
-  float front = mix(1.75, -0.32, clamp(u_progress, 0.0, 1.0));
-  float grow = smoothstep(front - 0.42, front + 0.42, freezeField);
+  // Плавный фронт промерзания от краёв к центру
+  float front = mix(1.55, -0.30, clamp(u_progress, 0.0, 1.0));
+  float grow = smoothstep(front - 0.45, front + 0.45, freezeField);
 
-  // Глубокий тёмный рельефный иней на холодном стекле
-  float ridge = smoothstep(0.18, 0.88, crystal);
-  vec3 darkGlass = vec3(0.03, 0.035, 0.045);
-  vec3 frostMid = vec3(0.18, 0.20, 0.23);
-  vec3 frostBright = vec3(0.68, 0.72, 0.77);
+  // Мягкий глубокий тёмно-ледяной оттенок без резкого «гранитного» шума
+  float ridge = smoothstep(0.34, 0.92, crystal);
+  vec3 darkGlass = vec3(0.035, 0.042, 0.055);
+  vec3 frostMid = vec3(0.14, 0.16, 0.19);
+  vec3 frostBright = vec3(0.56, 0.61, 0.68);
 
-  vec3 col = mix(darkGlass, frostMid, ridge);
-  col = mix(col, frostBright, pow(ridge, 2.2) * 0.85);
+  vec3 col = mix(darkGlass, frostMid, ridge * 0.85);
+  col = mix(col, frostBright, pow(ridge, 2.6) * (0.35 + edge * 0.50));
 
-  // Неоднородная плотность: тёмное промерзание + размытый фон просвечивает сквозь стекло
-  float localStrength = mix(0.38, 1.25, patchDensity);
-  float alpha = grow * clamp((0.16 + ridge * 0.52 * localStrength + edge * 0.22), 0.0, 0.80);
+  // Деликатная прозрачность в центре и плотный тёмный иней к краям
+  float edgeWeight = mix(0.26, 0.95, edge);
+  float alpha = grow * clamp((0.12 + ridge * 0.34 * edgeWeight + edge * 0.24) * mix(0.65, 1.12, patchDensity), 0.0, 0.62);
   gl_FragColor = vec4(col, alpha);
 }
 `;
