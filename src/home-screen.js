@@ -2554,10 +2554,9 @@ export class IstinaHome extends LitElement {
 
             ${!this._isStandalonePwa()
               ? html`
-                  <div class="priv-row-divider"></div>
                   <button
                     type="button"
-                    class="profile-inner-row pwa-settings-row"
+                    class="profile-inner-row"
                     @click=${() => {
                       triggerStepHaptic();
                       this.pwaStep = 0;
@@ -2565,24 +2564,8 @@ export class IstinaHome extends LitElement {
                       this.closingSheet = false;
                     }}
                   >
-                    <span class="pwa-settings-main">
-                      <span class="pwa-settings-badge" aria-hidden="true">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                          <path
-                            d="M12 4v11m0-11L8 8m4-4l4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                          />
-                        </svg>
-                      </span>
-                      <span class="priv-row-col">
-                        <span class="priv-row-title">добавить на главный экран</span>
-                        <span class="priv-row-sub">в одно нажатие и без адресной строки</span>
-                      </span>
-                    </span>
-                    <span class="pwa-settings-chevron" aria-hidden="true">›</span>
+                    <span class="priv-row-title">добавить на главный экран</span>
+                    <span class="priv-row-sub">в одно нажатие и без адресной строки</span>
                   </button>
                 `
               : nothing}
