@@ -3,6 +3,7 @@
 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   DEFAULT_HEIGHT_CM,
   DEFAULT_WEIGHT_KG,
@@ -13,6 +14,7 @@ import {
   getTimeOfDayGreeting,
   parseBirthDayMonth,
 } from '../src/core/greeting.js';
+import { parseMp4VideoTrack } from '../src/core/mp4-demux.js';
 
 test('приветствие определяется по времени суток (утро, день, вечер, ночь)', () => {
   assert.deepEqual(getTimeOfDayGreeting(new Date(2026, 11, 9, 8, 0)), { phase: 'morning', text: 'доброе утро' });
@@ -58,4 +60,20 @@ test('валидация дня и месяца рождения', () => {
   assert.equal(parseBirthDayMonth('31', '02').valid, false);
   assert.equal(parseBirthDayMonth('15', '13').valid, false);
   assert.equal(parseBirthDayMonth('15', '').valid, false);
+});
+
+test('MP4-демультиплексор корректно разбирает hero-flower.mp4 для WebCodecs VideoDecoder', () => {
+  const bytes = fs.readFileSync(new URL('../public/assets/hero-flower.mp4', import.meta.url));
+  const track = parseMp4VideoTrack(bytes);
+  assert.equal(track.codec, 'avc1.64001e');
+  assert.equal(track.width, 360);
+  assert.equal(track.height, 640);
+  assert.equal(track.samples.length, 479);
+  assert.equal(track.samples[0].isKey, true);
+  assert.ok(track.description instanceof Uint8Array && track.description.length > 10);
+  assert.ok(track.durationUs > 19_000_000 && track.durationUs < 21_000_000);
+  for (const s of track.samples) {
+    assert.ok(s.offset >= 6617 && s.offset + s.size <= bytes.length);
+    assert.ok(s.size > 0);
+  }
 });

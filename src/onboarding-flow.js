@@ -19,6 +19,7 @@ import {
   parseBirthDayMonth,
 } from './core/greeting.js';
 import { triggerStepHaptic } from './core/haptics.js';
+import { HeroVideoCanvasPlayer } from './core/hero-video-decoder.js';
 import './home-screen.js';
 import './aura-wave-fx.js';
 
@@ -84,7 +85,7 @@ export class IstinaApp extends LitElement {
     claimBusy: { type: Boolean },
     claimError: { type: String },
     claimSuccess: { type: Boolean },
-    heroVideoFallback: { type: Boolean },
+    heroVideoMode: { type: String },
   };
 
   constructor() {
@@ -104,7 +105,11 @@ export class IstinaApp extends LitElement {
     this.authLoading = false;
     this.authError = '';
     this.topNotice = '';
-    this.heroVideoFallback = this._isIosStandalonePwa();
+    this.heroVideoMode = this._isIosStandalonePwa()
+      ? HeroVideoCanvasPlayer.isSupported()
+        ? 'canvas'
+        : 'webp'
+      : 'video';
     this.topNoticeKey = 0;
     this.notifications = [];
     this.notifBannerVisible = false;
@@ -648,19 +653,46 @@ export class IstinaApp extends LitElement {
     return isIos;
   }
 
+  _activateHeroFallback() {
+    if (this.heroVideoMode === 'video' && HeroVideoCanvasPlayer.isSupported()) {
+      this.heroVideoMode = 'canvas';
+      return;
+    }
+    this.heroVideoMode = 'webp';
+  }
+
+  _startHeroCanvasPlayer() {
+    if (this.heroVideoMode !== 'canvas' || this._heroCanvasPlayer) return;
+    const canvas = this.querySelector('canvas.hero-video');
+    if (!canvas) return;
+    this._heroCanvasPlayer = new HeroVideoCanvasPlayer(canvas, '/assets/hero-flower.mp4?v=loop', {
+      onFallback: () => {
+        this._heroCanvasPlayer = null;
+        if (this.isConnected) {
+          this.heroVideoMode = 'webp';
+        }
+      },
+    });
+    this._heroCanvasPlayer.start();
+  }
+
   firstUpdated() {
-    if (this.heroVideoFallback) return;
-    const video = this.querySelector('.hero-video');
+    if (this.heroVideoMode === 'canvas') {
+      this._startHeroCanvasPlayer();
+      return;
+    }
+    if (this.heroVideoMode === 'webp') return;
+    const video = this.querySelector('video.hero-video');
     if (video) {
       this._prepareHeroVideoElement(video);
       this._ensureHeroVideoPlaying();
       // Если iOS/Safari (например, режим энергосбережения) держит FigFilePlayer на паузе,
-      // переключаемся на анимированный WebP без ограничений автоплея
+      // переключаемся на аппаратный WebCodecs VideoDecoder (или WebP)
       this._videoFallbackTimer = setTimeout(() => {
         const el = this.querySelector('video.hero-video');
-        if (!el || this.heroVideoFallback) return;
+        if (!el || this.heroVideoMode !== 'video') return;
         if (el.readyState < 2 || (el.paused && el.currentTime < 0.05)) {
-          this.heroVideoFallback = true;
+          this._activateHeroFallback();
         }
       }, 1200);
     }
@@ -704,7 +736,7 @@ export class IstinaApp extends LitElement {
   }
 
   _ensureHeroVideoPlaying() {
-    if (this.heroVideoFallback) return;
+    if (this.heroVideoMode !== 'video') return;
     const video = this.querySelector('video.hero-video');
     if (!video) return;
     this._prepareHeroVideoElement(video);
@@ -713,7 +745,7 @@ export class IstinaApp extends LitElement {
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
         if (err && err.name === 'NotAllowedError') {
-          this.heroVideoFallback = true;
+          this._activateHeroFallback();
         }
       });
     }
@@ -724,6 +756,10 @@ export class IstinaApp extends LitElement {
     this._clearAllTimers();
     clearTimeout(this._videoResumeTimer);
     clearTimeout(this._videoFallbackTimer);
+    if (this._heroCanvasPlayer) {
+      this._heroCanvasPlayer.destroy();
+      this._heroCanvasPlayer = null;
+    }
     if (this._onWindowLoadVideo) {
       window.removeEventListener('load', this._onWindowLoadVideo);
     }
@@ -737,6 +773,9 @@ export class IstinaApp extends LitElement {
 
   updated(changed) {
     super.updated(changed);
+    if (changed.has('heroVideoMode') && this.heroVideoMode === 'canvas') {
+      this._startHeroCanvasPlayer();
+    }
     if (changed.has('stage')) {
       this._ensureHeroVideoPlaying();
       if (this.stage === 'home') {
@@ -1495,35 +1534,35 @@ export class IstinaApp extends LitElement {
     return html`
       <main class="istina-viewport" data-stage=${this.stage}>
         <div class="hero-media">
-          ${this.heroVideoFallback
-            ? html`
-                <img
-                  class="hero-video"
-                  src="/assets/hero-flower.webp?v=loop"
-                  alt=""
-                  aria-hidden="true"
-                  decoding="async"
-                />
-              `
-            : html`
-                <video
-                  class="hero-video"
-                  src="/assets/hero-flower.mp4?v=loop"
-                  preload="auto"
-                  autoplay
-                  muted
-                  .muted=${true}
-                  loop
-                  playsinline
-                  webkit-playsinline
-                  disableRemotePlayback
-                  @loadeddata=${() => this._ensureHeroVideoPlaying()}
-                  @canplay=${() => this._ensureHeroVideoPlaying()}
-                  @error=${() => {
-                    this.heroVideoFallback = true;
-                  }}
-                ></video>
-              `}
+          ${this.heroVideoMode === 'canvas'
+            ? html`<canvas class="hero-video" aria-hidden="true"></canvas>`
+            : this.heroVideoMode === 'webp'
+              ? html`
+                  <img
+                    class="hero-video"
+                    src="/assets/hero-flower.webp?v=loop"
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                  />
+                `
+              : html`
+                  <video
+                    class="hero-video"
+                    src="/assets/hero-flower.mp4?v=loop"
+                    preload="auto"
+                    autoplay
+                    muted
+                    .muted=${true}
+                    loop
+                    playsinline
+                    webkit-playsinline
+                    disableRemotePlayback
+                    @loadeddata=${() => this._ensureHeroVideoPlaying()}
+                    @canplay=${() => this._ensureHeroVideoPlaying()}
+                    @error=${() => this._activateHeroFallback()}
+                  ></video>
+                `}
           <div class="hero-tint"></div>
         </div>
 
