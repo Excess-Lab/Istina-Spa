@@ -3683,6 +3683,15 @@ export class IstinaAdmin extends LitElement {
                         ? `подключён (чат ${this.backupStatus.peerIdMasked})`
                         : 'не задан ISTINA_VK_BACKUP_TOKEN / ISTINA_VK_BACKUP_PEER_ID в .env'}
                     </div>
+                    ${this.backupStatus?.autoEnabled
+                      ? html`
+                          <div class="admin-row-meta">
+                            автобэкап: каждые ${this.backupStatus.intervalHours || 24} ч${this.backupStatus.nextRunAt
+                              ? `, следующий ${new Date(this.backupStatus.nextRunAt).toLocaleString('ru-RU')}`
+                              : ''}
+                          </div>
+                        `
+                      : nothing}
                     <div class="admin-row-actions">
                       <button
                         type="button"

@@ -225,11 +225,11 @@ export function createApp({
       pushCampaigns: pushService.listCampaigns(),
     }),
   });
-  if (pgPool) {
-    vkBackupService.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
-    });
-  }
+  const vkHydratePromise = pgPool
+    ? vkBackupService.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -1572,10 +1572,15 @@ export function createApp({
     keyRing: ring,
     store: dataStore,
     auth,
+    vkBackupService,
+    vkHydratePromise,
     createHttpServer() {
       const server = createServer(handleRequest);
       server.headersTimeout = 15_000;
       server.requestTimeout = 30_000;
+      server.on('close', () => {
+        vkBackupService.stopScheduler();
+      });
       return server;
     },
   });
@@ -1588,5 +1593,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const server = app.createHttpServer();
   server.listen(port, host, () => {
     console.log(`Istina-Spa backend listening on http://${host}:${port}`);
+    app.vkHydratePromise.finally(() => {
+      app.vkBackupService.startScheduler();
+    });
   });
 }
