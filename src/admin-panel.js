@@ -103,7 +103,6 @@ export class IstinaAdmin extends LitElement {
     settings: { type: Object },
     redeemCode: { type: String },
     redeemPoints: { type: Number },
-    redeemServicePrice: { type: Number },
     newSubTitle: { type: String },
     newSubTotal: { type: Number },
     newSubClientId: { type: String },
@@ -223,7 +222,6 @@ export class IstinaAdmin extends LitElement {
     };
     this.redeemCode = '';
     this.redeemPoints = 0;
-    this.redeemServicePrice = 0;
     this.newSubTitle = 'абонемент на 5 визитов';
     this.newSubTotal = 5;
     this.newSubClientId = '';
@@ -854,12 +852,10 @@ export class IstinaAdmin extends LitElement {
         body: {
           code: this.redeemCode,
           pointsToSpend: Number(this.redeemPoints) || 0,
-          servicePriceRub: Number(this.redeemServicePrice) || 0,
         },
       });
       this.redeemCode = '';
       this.redeemPoints = 0;
-      this.redeemServicePrice = 0;
       await this._loadAll();
       this._notify(`код принят, процедура: ${res.serviceTitle}`);
     } catch (err) {
@@ -2443,19 +2439,6 @@ export class IstinaAdmin extends LitElement {
                         .value=${this.redeemCode}
                         @input=${(e) => {
                           this.redeemCode = e.target.value;
-                        }}
-                      />
-                    </label>
-                    <label class="admin-field">
-                      <span>сумма услуги (₽, для проверки лимита ${this.settings.loyaltyMaxSpendPercent ?? 10}%)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="100"
-                        placeholder="например 5000"
-                        .value=${this.redeemServicePrice ? String(this.redeemServicePrice) : ''}
-                        @input=${(e) => {
-                          this.redeemServicePrice = Number(e.target.value) || 0;
                         }}
                       />
                     </label>

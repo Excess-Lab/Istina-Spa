@@ -769,7 +769,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { code: `${rawCode.slice(0, 3)} ${rawCode.slice(3)}`, rawCode, expiresAt };
   }
 
-  function redeemLoyaltyCode(codeInput, pointsToSpend = 0, servicePriceRub = 0) {
+  function redeemLoyaltyCode(codeInput, pointsToSpend = 0, servicePriceRub = 0, servicesList = null) {
     const clean = String(codeInput || '').replace(/\D/g, '');
     const rec = loyaltyCodes.get(clean);
     if (!rec) {
@@ -787,7 +787,16 @@ export function createMvpExtension({ keyRing, pool = null }) {
       throw Object.assign(new Error(`Недостаточно баллов на карте (доступно ${currentAcc.points}).`), { statusCode: 400 });
     }
     const maxPct = Number(settings.loyaltyMaxSpendPercent) || 10;
-    const price = Math.max(0, Number(servicePriceRub) || 0);
+    let price = Math.max(0, Number(servicePriceRub) || 0);
+    if (!price && Array.isArray(servicesList) && rec.serviceTitle) {
+      const targetTitle = String(rec.serviceTitle).trim().toLowerCase();
+      const matched = servicesList.find(
+        (s) => String(s?.name || s?.title || '').trim().toLowerCase() === targetTitle,
+      );
+      if (matched && Number(matched.priceRub) > 0) {
+        price = Number(matched.priceRub);
+      }
+    }
     if (price > 0) {
       const maxAllowed = Math.floor((price * maxPct) / 100);
       if (spend > maxAllowed) {
