@@ -660,12 +660,22 @@ export class IstinaApp extends LitElement {
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
+    video.autoplay = true;
+    video.loop = true;
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('webkit-playsinline', '');
     if (!video.paused && video.currentTime > 0) {
       this._removeVideoUnlockListeners();
       return;
+    }
+    if (video.readyState === 0 && !this._heroVideoLoadCalled) {
+      this._heroVideoLoadCalled = true;
+      try {
+        video.load();
+      } catch {
+        // ignore load errors
+      }
     }
     const p = video.play();
     if (p && typeof p.then === 'function') {
@@ -1447,6 +1457,7 @@ export class IstinaApp extends LitElement {
         <div class="hero-media">
           <video
             class="hero-video"
+            src="/assets/hero-flower.mp4?v=loop"
             preload="auto"
             autoplay
             muted
@@ -1454,12 +1465,9 @@ export class IstinaApp extends LitElement {
             loop
             playsinline
             webkit-playsinline
-            disableRemotePlayback
             @loadeddata=${() => this._ensureHeroVideoPlaying()}
             @canplay=${() => this._ensureHeroVideoPlaying()}
-          >
-            <source src="/assets/hero-flower.mp4?v=loop" type="video/mp4" />
-          </video>
+          ></video>
           <div class="hero-tint"></div>
         </div>
 

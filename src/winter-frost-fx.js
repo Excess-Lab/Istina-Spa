@@ -43,18 +43,18 @@ void main() {
   float front = mix(1.75, -0.32, clamp(u_progress, 0.0, 1.0));
   float grow = smoothstep(front - 0.42, front + 0.42, freezeField);
 
-  // Реалистичный тёмно-серебристый иней как на зимнем окне
-  float ridge = smoothstep(0.20, 0.90, crystal);
-  vec3 darkGlass = vec3(0.06, 0.07, 0.085);
-  vec3 frostMid = vec3(0.32, 0.35, 0.39);
-  vec3 frostBright = vec3(0.86, 0.90, 0.94);
+  // Глубокий тёмный рельефный иней на холодном стекле
+  float ridge = smoothstep(0.18, 0.88, crystal);
+  vec3 darkGlass = vec3(0.03, 0.035, 0.045);
+  vec3 frostMid = vec3(0.18, 0.20, 0.23);
+  vec3 frostBright = vec3(0.68, 0.72, 0.77);
 
   vec3 col = mix(darkGlass, frostMid, ridge);
-  col = mix(col, frostBright, pow(ridge, 2.2) * 0.90);
+  col = mix(col, frostBright, pow(ridge, 2.2) * 0.85);
 
-  // Неоднородная прозрачность: плотные очаги инея и более чистые «окошки» размытого фона
-  float localStrength = mix(0.28, 1.18, patchDensity);
-  float alpha = grow * clamp((0.04 + ridge * 0.46 * localStrength + edge * 0.18), 0.0, 0.68);
+  // Неоднородная плотность: тёмное промерзание + размытый фон просвечивает сквозь стекло
+  float localStrength = mix(0.38, 1.25, patchDensity);
+  float alpha = grow * clamp((0.16 + ridge * 0.52 * localStrength + edge * 0.22), 0.0, 0.80);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -117,9 +117,9 @@ export class IstinaWinterFrost extends HTMLElement {
   attributeChangedCallback(name, _oldVal, newVal) {
     if (name === 'data-closing' && this._alive) {
       if (newVal === 'true') {
-        this._animateTo(0, 3000);
+        this._animateTo(0, 2000);
       } else if (newVal === 'false' && this._gl) {
-        this._animateTo(1, 3000);
+        this._animateTo(1, 2000);
       }
     }
   }
@@ -214,8 +214,8 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Плавное 3-секундное промерзание стекла
-    this._animateTo(1, 3000);
+    // Плавное 2-секундное промерзание стекла
+    this._animateTo(1, 2000);
   }
 
   _animateTo(target, durationMs) {
