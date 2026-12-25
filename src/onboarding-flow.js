@@ -635,15 +635,19 @@ export class IstinaApp extends LitElement {
   firstUpdated() {
     this._ensureHeroVideoPlaying();
     this._onVisibilityResume = () => {
-      if (document.visibilityState === 'visible') this._ensureHeroVideoPlaying();
+      if (document.visibilityState === 'visible') {
+        this._ensureHeroVideoPlaying();
+        clearTimeout(this._videoResumeTimer);
+        this._videoResumeTimer = setTimeout(() => this._ensureHeroVideoPlaying(), 260);
+      }
     };
     this._onUserUnlockVideo = () => {
       this._ensureHeroVideoPlaying();
     };
     document.addEventListener('visibilitychange', this._onVisibilityResume);
     window.addEventListener('pageshow', this._onVisibilityResume);
-    // iOS Safari / PWA (в том числе Low Power Mode) принимает именно touchend/click как активацию медиа;
-    // снимаем слушатели только после того, как video.play() реально запустится
+    window.addEventListener('focus', this._onVisibilityResume);
+    // Оставляем лёгкую проверку на touchend/click на случай, если iOS PWA поставил видео на паузу после сворачивания
     window.addEventListener('touchend', this._onUserUnlockVideo, { passive: true, capture: true });
     window.addEventListener('click', this._onUserUnlockVideo, { passive: true, capture: true });
   }
@@ -665,32 +669,21 @@ export class IstinaApp extends LitElement {
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('webkit-playsinline', '');
-    if (!video.paused && video.currentTime > 0) {
-      this._removeVideoUnlockListeners();
-      return;
-    }
-    if (video.readyState === 0 && !this._heroVideoLoadCalled) {
-      this._heroVideoLoadCalled = true;
-      try {
-        video.load();
-      } catch {
-        // ignore load errors
-      }
-    }
+    if (!video.paused) return;
     const p = video.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        this._removeVideoUnlockListeners();
-      }).catch(() => {});
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
     }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this._clearAllTimers();
+    clearTimeout(this._videoResumeTimer);
     if (this._onVisibilityResume) {
       document.removeEventListener('visibilitychange', this._onVisibilityResume);
       window.removeEventListener('pageshow', this._onVisibilityResume);
+      window.removeEventListener('focus', this._onVisibilityResume);
     }
     this._removeVideoUnlockListeners();
   }
