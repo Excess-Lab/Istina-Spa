@@ -1065,30 +1065,36 @@ export class IstinaApp extends LitElement {
 
     const co = this.claimPreview.onboarding || {};
     const isSub = this.claimPreview.type === 'subscription';
-    const cardValueLabel = isSub
+    const valueText = isSub
       ? `${this.claimPreview.totalVisits} визитов`
       : this.claimPreview.kind === 'service'
-        ? this.claimPreview.serviceTitle || 'ритуал истины'
+        ? `«${this.claimPreview.serviceTitle || 'ритуал истины'}»`
         : `${Number(this.claimPreview.amountRub || 0).toLocaleString('ru-RU')} ₽`;
     const cardKindLabel = isSub ? 'абонемент' : 'сертификат';
+
+    const rawGreetingSub =
+      co.greetingSubtitle || 'пространство восстановления, тишины и бережной заботы о себе';
+    const greetingBody = rawGreetingSub.includes('{value}')
+      ? rawGreetingSub.replaceAll('{value}', valueText)
+      : `на ${valueText}, ${rawGreetingSub}`;
 
     const slides = isSub
       ? [
           {
             title: 'вам выдан\nабонемент',
-            body: 'после активации он появится на главном экране и в разделе абонементов',
+            body: `на ${valueText}, после активации он появится на главном экране и в разделе абонементов`,
             isGreeting: true,
           },
         ]
       : [
           {
             title: co.greetingTitle || 'вам подарили\nсертификат в истину',
-            body: co.greetingSubtitle || 'пространство восстановления, тишины и бережной заботы о себе',
+            body: greetingBody,
             isGreeting: true,
           },
           ...(Array.isArray(co.slides) ? co.slides : []).map((s) => ({
             title: s.title || '',
-            body: s.body || '',
+            body: String(s.body || '').replaceAll('{value}', valueText),
             isGreeting: false,
           })),
         ];
@@ -1112,7 +1118,7 @@ export class IstinaApp extends LitElement {
           class="cert-card-3d-stage"
           role="img"
           tabindex="0"
-          aria-label="3D карточка ${cardKindLabel}: ${cardValueLabel}. Потяните, чтобы покрутить"
+          aria-label="3D карточка ${cardKindLabel}. Потяните, чтобы покрутить"
           @pointerdown=${(e) => this._onCertCardPointerDown(e)}
           @pointermove=${(e) => this._onCertCardPointerMove(e)}
           @pointerup=${(e) => this._onCertCardPointerEnd(e)}
@@ -1120,22 +1126,15 @@ export class IstinaApp extends LitElement {
           @keydown=${(e) => this._onCertCardKeyDown(e)}
         >
           <div class="cert-card-3d">
-            <div class="cert-card-3d-face cert-card-3d-face--front">
+            <div class="cert-card-3d-face cert-card-3d-face--front cert-card-3d-face--pure">
               <div class="cert-card-grain" aria-hidden="true"></div>
               <div class="cert-card-glare" aria-hidden="true"></div>
               <div class="cert-card-sheen" aria-hidden="true"></div>
-              <div class="cert-card-top">
-                <svg class="cert-card-logo" viewBox="0 0 200.703 39.5" fill="none" aria-hidden="true">
-                  ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="currentColor" />`)}
-                </svg>
-                <span class="cert-card-kind">${cardKindLabel}</span>
-              </div>
-              <div class="cert-card-bottom">
-                <div class="cert-card-value ${this.claimPreview.kind === 'service' ? 'is-service' : ''}">
-                  ${cardValueLabel}
-                </div>
-                <div class="cert-card-meta">студия спа и массажа</div>
-              </div>
+              <span class="cert-card-kind cert-card-kind--top">${cardKindLabel}</span>
+              <svg class="cert-card-center-logo" viewBox="0 0 200.703 39.5" fill="none" aria-hidden="true">
+                ${LOGO_GLYPHS.map((g) => svg`<path d=${g.d} fill="currentColor" />`)}
+              </svg>
+              <span class="cert-card-meta">студия спа и массажа</span>
             </div>
             <div class="cert-card-3d-face cert-card-3d-face--back">
               <div class="cert-card-grain" aria-hidden="true"></div>
