@@ -742,8 +742,14 @@ export function createMvpExtension({ keyRing, pool = null }) {
   }
 
   function issueLoyaltyCode(clientId, serviceTitle = 'визит истины') {
+    const nowMs = Date.now();
+    for (const [k, rec] of loyaltyCodes.entries()) {
+      if (rec.usedAt || nowMs > Date.parse(rec.expiresAt)) {
+        loyaltyCodes.delete(k);
+      }
+    }
     const rawCode = String(crypto.randomInt(100000, 999999));
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString();
     loyaltyCodes.set(rawCode, {
       clientId: Number(clientId),
       serviceTitle: String(serviceTitle || 'визит истины'),

@@ -72,7 +72,10 @@ function loadFrostTextureImage() {
       sharedFrostImg = img;
       resolve(img);
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      sharedFrostPromise = null;
+      resolve(null);
+    };
     img.src = '/winter-frost-map.webp';
   });
   return sharedFrostPromise;
@@ -138,6 +141,18 @@ export class IstinaWinterFrost extends HTMLElement {
     this._alive = false;
     this._stop();
     window.removeEventListener('resize', this._onResize);
+    if (this._gl) {
+      try {
+        if (this._tex) this._gl.deleteTexture(this._tex);
+        if (this._prog) this._gl.deleteProgram(this._prog);
+        this._gl.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // ignore WebGL cleanup errors
+      }
+      this._gl = null;
+      this._prog = null;
+      this._tex = null;
+    }
   }
 
   _stop() {

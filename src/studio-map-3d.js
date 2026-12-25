@@ -114,8 +114,9 @@ export class IstinaStudioMap3d extends LitElement {
       this._resizeObserver.observe(wrap);
     }
 
-    // Интерактивное перетаскивание пальцем / мышью
+    // Интерактивное перетаскивание пальцем / мышью (не даём всплывать в swipe-to-close шторки)
     const onPointerDown = (e) => {
+      e.stopPropagation();
       this._dragging = true;
       this._userInteracted = true;
       this._velX = 0;
@@ -126,6 +127,7 @@ export class IstinaStudioMap3d extends LitElement {
     };
     const onPointerMove = (e) => {
       if (!this._dragging) return;
+      e.stopPropagation();
       const dx = e.clientX - this._lastPtrX;
       const dy = e.clientY - this._lastPtrY;
       this._lastPtrX = e.clientX;
@@ -135,19 +137,27 @@ export class IstinaStudioMap3d extends LitElement {
       this._velX = dx;
       this._velY = dy;
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e) => {
+      if (this._dragging) e?.stopPropagation?.();
       this._dragging = false;
+    };
+    const stopTouchBubble = (e) => {
+      e.stopPropagation();
     };
 
     wrap.addEventListener('pointerdown', onPointerDown);
     wrap.addEventListener('pointermove', onPointerMove);
     wrap.addEventListener('pointerup', onPointerUp);
     wrap.addEventListener('pointercancel', onPointerUp);
+    wrap.addEventListener('touchstart', stopTouchBubble, { passive: true });
+    wrap.addEventListener('touchmove', stopTouchBubble, { passive: true });
     this._unbindPointer = () => {
       wrap.removeEventListener('pointerdown', onPointerDown);
       wrap.removeEventListener('pointermove', onPointerMove);
       wrap.removeEventListener('pointerup', onPointerUp);
       wrap.removeEventListener('pointercancel', onPointerUp);
+      wrap.removeEventListener('touchstart', stopTouchBubble);
+      wrap.removeEventListener('touchmove', stopTouchBubble);
     };
 
     const data = await preloadStudioMap3d();
