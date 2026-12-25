@@ -3508,7 +3508,10 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
       ${this.studioConfig?.seasonalEffect === 'snow' && this.activeSheet
-        ? html`<istina-winter-frost class="${this.closingSheet ? 'is-closing' : ''}"></istina-winter-frost>`
+        ? html`<istina-winter-frost
+            class="${this.closingSheet ? 'is-closing' : ''}"
+            data-closing=${this.closingSheet ? 'true' : 'false'}
+          ></istina-winter-frost>`
         : nothing}
       ${this.studioConfig?.seasonalEffect && this.studioConfig.seasonalEffect !== 'none'
         ? html`<istina-seasonal-fx .effect=${this.studioConfig.seasonalEffect}></istina-seasonal-fx>`

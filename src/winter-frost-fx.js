@@ -50,8 +50,8 @@ void main() {
   vec3 col = mix(darkGlass, frostMid, ridge);
   col = mix(col, frostBright, pow(ridge, 2.3) * 0.88);
 
-  // Прозрачное морозное стекло: сквозь него виден размытый интерфейс, а гребни кристаллов плотные
-  float alpha = grow * clamp(0.14 + ridge * 0.54 + edge * 0.16, 0.0, 0.72);
+  // Прозрачное морозное стекло: сквозь него чётко виден размытый интерфейс
+  float alpha = grow * clamp(0.05 + ridge * 0.40 + edge * 0.14, 0.0, 0.56);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -88,6 +88,10 @@ function compileShader(gl, type, source) {
 }
 
 export class IstinaWinterFrost extends HTMLElement {
+  static get observedAttributes() {
+    return ['data-closing'];
+  }
+
   constructor() {
     super();
     this._canvas = null;
@@ -102,6 +106,12 @@ export class IstinaWinterFrost extends HTMLElement {
     this._progress = 0;
     this._offset = [Math.random(), Math.random()];
     this._onResize = () => this._resize();
+  }
+
+  attributeChangedCallback(name, _oldVal, newVal) {
+    if (name === 'data-closing' && newVal === 'true' && this._alive) {
+      this._animateTo(0, 520);
+    }
   }
 
   connectedCallback() {
@@ -183,12 +193,18 @@ export class IstinaWinterFrost extends HTMLElement {
     }
 
     // Плавное 2.5-секундное промерзание стекла как на настоящем окне
+    this._animateTo(1, 2500);
+  }
+
+  _animateTo(target, durationMs) {
+    this._stop();
+    const startVal = this._progress;
     const startTs = performance.now();
-    const durationMs = 2500;
     const tick = (now) => {
       if (!this._alive) return;
       const t = Math.min(1, Math.max(0, (now - startTs) / durationMs));
-      this._progress = 1 - Math.pow(1 - t, 2.4);
+      const eased = target > startVal ? 1 - Math.pow(1 - t, 2.4) : t * t * (3 - 2 * t);
+      this._progress = startVal + (target - startVal) * eased;
       this._draw();
       if (t < 1) {
         this._raf = requestAnimationFrame(tick);
