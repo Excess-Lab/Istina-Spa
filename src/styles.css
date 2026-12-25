@@ -1580,18 +1580,21 @@ istina-home {
   animation: backdrop-fade-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Зимний эффект инея на шторках при включённом снеге (плавное промерзание от краёв) */
+/* Зимний эффект инея на шторках при включённом снеге (плавная кристаллизация от краёв) */
 @keyframes winterFrostCreepIn {
   0% {
     opacity: 0;
-    transform: scale(1.1);
+    transform: scale(1.12);
+    filter: blur(10px);
   }
-  45% {
-    opacity: 0.65;
+  40% {
+    opacity: 0.72;
+    filter: blur(3px);
   }
   100% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0px);
   }
 }
 
@@ -1599,18 +1602,20 @@ istina-home {
   0% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0px);
   }
   100% {
     opacity: 0;
     transform: scale(1.06);
+    filter: blur(6px);
   }
 }
 
 istina-home.is-winter-frost .home-sheet-backdrop {
-  background: rgba(214, 232, 248, 0.24);
-  backdrop-filter: blur(22px) saturate(140%) brightness(1.06);
-  -webkit-backdrop-filter: blur(22px) saturate(140%) brightness(1.06);
-  animation: backdrop-fade-in 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  background: rgba(188, 214, 236, 0.28);
+  backdrop-filter: blur(20px) saturate(135%) brightness(1.04);
+  -webkit-backdrop-filter: blur(20px) saturate(135%) brightness(1.04);
+  animation: backdrop-fade-in 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 istina-home.is-winter-frost .home-sheet-backdrop::before {
@@ -1619,17 +1624,15 @@ istina-home.is-winter-frost .home-sheet-backdrop::before {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 95% 44% at 50% 0%, rgba(255, 255, 255, 0.72) 0%, rgba(220, 238, 255, 0.24) 52%, transparent 82%),
-    radial-gradient(ellipse 48% 64% at 0% 18%, rgba(242, 249, 255, 0.66) 0%, transparent 72%),
-    radial-gradient(ellipse 48% 64% at 100% 22%, rgba(242, 249, 255, 0.66) 0%, transparent 72%),
-    radial-gradient(ellipse 62% 38% at 10% 88%, rgba(232, 245, 255, 0.52) 0%, transparent 74%),
-    radial-gradient(ellipse 62% 38% at 90% 88%, rgba(232, 245, 255, 0.52) 0%, transparent 74%);
+  background-image: url('/winter-frost.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
   box-shadow:
-    inset 0 0 52px rgba(255, 255, 255, 0.68),
-    inset 0 0 116px rgba(196, 224, 248, 0.38);
-  will-change: opacity, transform;
-  animation: winterFrostCreepIn 820ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    inset 0 0 56px rgba(255, 255, 255, 0.72),
+    inset 0 0 120px rgba(178, 214, 244, 0.44);
+  will-change: opacity, transform, filter;
+  animation: winterFrostCreepIn 920ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 istina-home.is-winter-frost .home-sheet-backdrop.is-closing::before {
