@@ -316,10 +316,24 @@ export class IstinaHome extends LitElement {
 
   async _handleIncomingClaim() {
     if (typeof window === 'undefined') return;
-    if (window.location.pathname !== '/claim') return;
-    const params = new URLSearchParams(window.location.search);
-    const type = params.get('type');
-    const token = params.get('token');
+    let type = '';
+    let token = '';
+    if (window.location.pathname === '/claim') {
+      const params = new URLSearchParams(window.location.search);
+      type = params.get('type') || '';
+      token = params.get('token') || '';
+    } else {
+      try {
+        const saved = JSON.parse(window.sessionStorage.getItem('istina_pending_claim') || 'null');
+        if (saved?.type && saved?.token) {
+          type = saved.type;
+          token = saved.token;
+          window.sessionStorage.removeItem('istina_pending_claim');
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (!type || !token) return;
     try {
       const res = await fetch('/api/client/claim', {
@@ -330,7 +344,9 @@ export class IstinaHome extends LitElement {
       });
       const data = await res.json().catch(() => ({}));
       try {
-        window.history.replaceState({}, '', '/');
+        if (window.location.pathname === '/claim') {
+          window.history.replaceState({}, '', '/');
+        }
       } catch {
         // ignore
       }

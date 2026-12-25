@@ -4512,6 +4512,50 @@ input[type='range']:active::-moz-range-thumb {
   transform: scale(1.22, 1.12);
 }
 
+/* Экран онбординга подарочного сертификата (/claim) */
+.claim-stage-panel {
+  gap: 14px;
+}
+
+.claim-step-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.claim-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.22);
+  transition: width 260ms var(--ease-organic), background-color 260ms ease;
+}
+
+.claim-step-dot.is-active {
+  width: 20px;
+  background: var(--accent-brown);
+}
+
+.claim-gift-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.08);
+  color: var(--accent-brown);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.claim-slide-body {
+  max-width: 310px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-section-card,
   .home-hero-card,

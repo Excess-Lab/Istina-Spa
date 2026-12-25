@@ -52,6 +52,19 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
   },
 ]);
 
+export const DEFAULT_CERTIFICATE_ONBOARDING = Object.freeze({
+  greetingTitle: 'вам подарили\nсертификат в истину',
+  greetingSubtitle: 'пространство восстановления, тишины и бережной заботы о себе',
+  slides: [
+    {
+      id: 'welcome_text',
+      title: 'тёплый повод\nзамедлиться',
+      body: 'выберите удобное время для визита, а мы подготовим всё для вашего полного расслабления',
+    },
+  ],
+  ctaLabel: 'забрать сертификат',
+});
+
 export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   siteTitle: 'Истина, студия спа и массажа',
   siteDescription:
@@ -81,6 +94,7 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
     { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
   ],
   riderTemplate: DEFAULT_RIDER_TEMPLATE,
+  certificateOnboarding: DEFAULT_CERTIFICATE_ONBOARDING,
 });
 
 function hashToken(token) {
@@ -304,6 +318,38 @@ export function createMvpExtension({ keyRing, pool = null }) {
     if (Array.isArray(patch.riderTemplate) && patch.riderTemplate.length > 0) {
       settings.riderTemplate = patch.riderTemplate.slice(0, 12);
     }
+    if (patch.certificateOnboarding && typeof patch.certificateOnboarding === 'object') {
+      const co = patch.certificateOnboarding;
+      const cur = settings.certificateOnboarding || DEFAULT_CERTIFICATE_ONBOARDING;
+      const nextGreetingTitle =
+        typeof co.greetingTitle === 'string' && co.greetingTitle.trim()
+          ? co.greetingTitle.trim().slice(0, 160)
+          : cur.greetingTitle;
+      const nextGreetingSubtitle =
+        typeof co.greetingSubtitle === 'string'
+          ? co.greetingSubtitle.trim().slice(0, 300)
+          : cur.greetingSubtitle;
+      const nextCtaLabel =
+        typeof co.ctaLabel === 'string' && co.ctaLabel.trim()
+          ? co.ctaLabel.trim().slice(0, 60)
+          : cur.ctaLabel;
+      const nextSlides = Array.isArray(co.slides)
+        ? co.slides
+            .slice(0, 8)
+            .map((s, idx) => ({
+              id: String(s?.id || `slide_${idx + 1}`).trim().slice(0, 40) || `slide_${idx + 1}`,
+              title: String(s?.title || '').trim().slice(0, 160),
+              body: String(s?.body || '').trim().slice(0, 500),
+            }))
+            .filter((s) => s.title || s.body)
+        : cur.slides;
+      settings.certificateOnboarding = {
+        greetingTitle: nextGreetingTitle,
+        greetingSubtitle: nextGreetingSubtitle,
+        slides: nextSlides,
+        ctaLabel: nextCtaLabel,
+      };
+    }
     pgExec(
       `INSERT INTO studio_settings (key, value_json, updated_at)
        VALUES ('studio', $1::jsonb, NOW())
@@ -488,6 +534,48 @@ export function createMvpExtension({ keyRing, pool = null }) {
       [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.createdAt],
     );
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
+  }
+
+  function getClaimPreview({ type, token }) {
+    const cleanToken = String(token || '').trim();
+    if (!cleanToken) {
+      throw Object.assign(new Error('Некорректная ссылка активации.'), { statusCode: 400 });
+    }
+    const tokenHash = hashToken(cleanToken);
+    const onboarding = structuredClone(settings.certificateOnboarding || DEFAULT_CERTIFICATE_ONBOARDING);
+
+    if (type === 'certificate') {
+      const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
+      if (!cert) {
+        throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      return {
+        type: 'certificate',
+        claimed: Boolean(cert.claimedAt || cert.clientId),
+        kind: cert.kind,
+        amountRub: cert.amountRub,
+        balanceRub: cert.balanceRub,
+        serviceTitle: cert.serviceTitle,
+        onboarding,
+      };
+    }
+
+    if (type === 'subscription') {
+      const sub = [...subscriptions.values()].find((s) => s.claimTokenHash === tokenHash);
+      if (!sub) {
+        throw Object.assign(new Error('Абонемент по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      return {
+        type: 'subscription',
+        claimed: Boolean(sub.claimedAt || sub.clientId),
+        title: sub.title,
+        totalVisits: sub.totalVisits,
+        usedVisits: sub.usedVisits,
+        onboarding,
+      };
+    }
+
+    throw Object.assign(new Error('Неизвестный тип ссылки.'), { statusCode: 400 });
   }
 
   function claimByToken({ type, token, clientId }) {
@@ -1059,6 +1147,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     consumeSubscriptionVisit,
     listCertificates,
     createCertificate,
+    getClaimPreview,
     claimByToken,
     getOrCreateLoyaltyAccount,
     listLoyaltyAccounts,

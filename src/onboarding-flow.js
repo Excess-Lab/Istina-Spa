@@ -22,7 +22,7 @@ import { triggerStepHaptic } from './core/haptics.js';
 import './home-screen.js';
 import './aura-wave-fx.js';
 
-const STAGES = ['loading', 'login', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'returning', 'home'];
+const STAGES = ['loading', 'login', 'claim', 'intro', 'birth', 'height', 'weight', 'name', 'farewell', 'returning', 'home'];
 
 const LOGO_GLYPHS = Object.freeze([
   {
@@ -75,6 +75,13 @@ export class IstinaApp extends LitElement {
     waveActive: { type: Boolean },
     waveDirection: { type: String },
     homeMorphActive: { type: Boolean },
+    claimType: { type: String },
+    claimToken: { type: String },
+    claimPreview: { type: Object },
+    claimStep: { type: Number },
+    claimBusy: { type: Boolean },
+    claimError: { type: String },
+    claimSuccess: { type: Boolean },
   };
 
   constructor() {
@@ -106,6 +113,13 @@ export class IstinaApp extends LitElement {
     this.waveActive = false;
     this.waveDirection = 'down';
     this.homeMorphActive = false;
+    this.claimType = '';
+    this.claimToken = '';
+    this.claimPreview = null;
+    this.claimStep = 0;
+    this.claimBusy = false;
+    this.claimError = '';
+    this.claimSuccess = false;
     this._homeMorphTimer = null;
     this._notificationsLoaded = false;
     this._bannerLeaveTimer = null;
@@ -399,9 +413,119 @@ export class IstinaApp extends LitElement {
     }
   }
 
+  _savePendingClaim(type, token) {
+    try {
+      window.sessionStorage.setItem('istina_pending_claim', JSON.stringify({ type, token }));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  _clearPendingClaim() {
+    try {
+      window.sessionStorage.removeItem('istina_pending_claim');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async _initClaimFlow(type, token) {
+    this.claimType = type;
+    this.claimToken = token;
+    this.claimStep = 0;
+    this.claimError = '';
+    this.claimSuccess = false;
+    this.claimPreview = null;
+    this.claimBusy = true;
+    this._savePendingClaim(type, token);
+    this.stage = 'claim';
+
+    try {
+      const [meRes, prevRes] = await Promise.all([
+        fetch('/api/client/me', { credentials: 'include' }).catch(() => null),
+        fetch(`/api/public/claim-preview?type=${encodeURIComponent(type)}&token=${encodeURIComponent(token)}`).catch(
+          () => null,
+        ),
+      ]);
+      if (meRes && meRes.ok) {
+        const meData = await meRes.json().catch(() => null);
+        if (meData?.client) this._applyAuthenticatedClient(meData.client);
+      }
+      if (prevRes && prevRes.ok) {
+        this.claimPreview = await prevRes.json().catch(() => null);
+      } else {
+        const errData = prevRes ? await prevRes.json().catch(() => ({})) : {};
+        this.claimError = errData.error || 'ссылка активации не найдена или устарела';
+      }
+    } catch {
+      this.claimError = 'нет связи с сервером, попробуйте обновить страницу';
+    } finally {
+      this.claimBusy = false;
+    }
+  }
+
+  async _handleConfirmClaim() {
+    if (this.claimBusy) return;
+    if (!this._authenticatedClient) {
+      const returnTo = `/claim?type=${encodeURIComponent(this.claimType)}&token=${encodeURIComponent(this.claimToken)}`;
+      await this._handleYandexLogin(returnTo);
+      return;
+    }
+    this.claimBusy = true;
+    this.claimError = '';
+    try {
+      const res = await fetch('/api/client/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ type: this.claimType, token: this.claimToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        this.claimError = data.error || 'не удалось активировать ссылку';
+        return;
+      }
+      this._clearPendingClaim();
+      this.claimSuccess = true;
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // ignore history errors
+      }
+      this._stageTimer = setTimeout(() => {
+        if (this.stage === 'claim') this._goToStage('home');
+      }, 1700);
+    } catch {
+      this.claimError = 'нет связи с сервером, попробуйте ещё раз';
+    } finally {
+      this.claimBusy = false;
+    }
+  }
+
   connectedCallback() {
     super.connectedCallback();
     const params = new URLSearchParams(window.location.search);
+    if (window.location.pathname === '/claim') {
+      const claimType = params.get('type') || 'certificate';
+      const claimToken = params.get('token') || '';
+      if (claimToken) {
+        this._initClaimFlow(claimType, claimToken);
+        return;
+      }
+    }
+
+    const nextParam = params.get('next');
+    if (nextParam && nextParam.startsWith('/claim?')) {
+      try {
+        const nextUrl = new URL(nextParam, window.location.origin);
+        const t = nextUrl.searchParams.get('type');
+        const tok = nextUrl.searchParams.get('token');
+        if (t && tok) this._savePendingClaim(t, tok);
+      } catch {
+        // ignore invalid next param
+      }
+    }
+
     const initial = params.get('stage');
     if (initial && STAGES.includes(initial)) {
       this.stage = initial;
@@ -598,13 +722,14 @@ export class IstinaApp extends LitElement {
     }, 430);
   }
 
-  async _handleYandexLogin() {
+  async _handleYandexLogin(returnTo = '/') {
     if (this.authLoading) return;
     this.authLoading = true;
     this.authError = '';
+    const safeReturnTo = typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/';
 
     try {
-      const response = await fetch('/api/auth/yandex/url?returnTo=/');
+      const response = await fetch(`/api/auth/yandex/url?returnTo=${encodeURIComponent(safeReturnTo)}`);
       const data = await response.json().catch(() => ({}));
       if (response.ok && data?.url) {
         window.location.href = data.url;
@@ -715,13 +840,13 @@ export class IstinaApp extends LitElement {
     this._goToStage('farewell');
   }
 
-  _renderYandexButton() {
+  _renderYandexButton(label = 'Войти с Яндекс ID', returnTo = '/') {
     return html`
       <button
         type="button"
         class="yandex-id-btn"
         ?disabled=${this.authLoading}
-        @click=${this._handleYandexLogin}
+        @click=${() => this._handleYandexLogin(returnTo)}
       >
         <span class="yandex-badge" aria-hidden="true">
           <svg width="11" height="15" viewBox="0 0 11 15" fill="none">
@@ -731,8 +856,166 @@ export class IstinaApp extends LitElement {
             />
           </svg>
         </span>
-        <span>${this.authLoading ? 'Переходим в Яндекс ID...' : 'Войти с Яндекс ID'}</span>
+        <span>${this.authLoading ? 'Переходим в Яндекс ID...' : label}</span>
       </button>
+    `;
+  }
+
+  _renderClaimStage(leaveClass) {
+    const returnTo = `/claim?type=${encodeURIComponent(this.claimType)}&token=${encodeURIComponent(this.claimToken)}`;
+    const finishToHome = () => {
+      this._clearPendingClaim();
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // ignore
+      }
+      this._goToStage(this._authenticatedClient ? 'home' : 'login');
+    };
+
+    if (this.claimBusy && !this.claimPreview && !this.claimError) {
+      return html`
+        <div class="stage-panel center-stage ${leaveClass}">
+          <h1 class="stage-title">открываем<br />подарок</h1>
+        </div>
+      `;
+    }
+
+    if (this.claimSuccess) {
+      const isSub = this.claimType === 'subscription';
+      return html`
+        <div class="stage-panel center-stage ${leaveClass}">
+          <h1 class="stage-title">${isSub ? 'абонемент\nдобавлен' : 'сертификат\nу вас'}</h1>
+          <p class="login-subtitle">уже ждёт вас на главном экране кабинета</p>
+        </div>
+      `;
+    }
+
+    if (!this.claimPreview) {
+      return html`
+        <div class="stage-panel ${leaveClass}">
+          <h1 class="stage-title question-title">ссылка не найдена</h1>
+          <p class="login-subtitle">${this.claimError || 'проверьте ссылку или свяжитесь со студией'}</p>
+          <div class="sheet-actions">
+            <button type="button" class="btn-primary" @click=${finishToHome}>на главную</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.claimPreview.claimed) {
+      return html`
+        <div class="stage-panel ${leaveClass}">
+          <h1 class="stage-title question-title">уже активирован</h1>
+          <p class="login-subtitle">
+            ${this.claimType === 'subscription'
+              ? 'этот абонемент уже привязан к аккаунту'
+              : 'этот сертификат уже привязан к аккаунту'}
+          </p>
+          <div class="sheet-actions">
+            <button type="button" class="btn-primary" @click=${finishToHome}>перейти в истину</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const co = this.claimPreview.onboarding || {};
+    const isSub = this.claimPreview.type === 'subscription';
+    const giftBadge = isSub
+      ? `${this.claimPreview.title || 'абонемент'}, ${this.claimPreview.totalVisits} визитов`
+      : this.claimPreview.kind === 'service'
+        ? `на услугу: ${this.claimPreview.serviceTitle || 'ритуал истины'}`
+        : `депозит ${Number(this.claimPreview.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+
+    const slides = isSub
+      ? [
+          {
+            title: 'вам выдан\nабонемент',
+            body: 'после активации он появится на главном экране и в разделе абонементов',
+            isGreeting: true,
+          },
+        ]
+      : [
+          {
+            title: co.greetingTitle || 'вам подарили\nсертификат в истину',
+            body: co.greetingSubtitle || 'пространство восстановления, тишины и бережной заботы о себе',
+            isGreeting: true,
+          },
+          ...(Array.isArray(co.slides) ? co.slides : []).map((s) => ({
+            title: s.title || '',
+            body: s.body || '',
+            isGreeting: false,
+          })),
+        ];
+
+    const safeIdx = Math.max(0, Math.min(this.claimStep, slides.length - 1));
+    const current = slides[safeIdx];
+    const isLast = safeIdx >= slides.length - 1;
+    const ctaLabel = isSub ? 'забрать абонемент' : co.ctaLabel || 'забрать сертификат';
+
+    return html`
+      <div class="stage-panel claim-stage-panel ${leaveClass}">
+        ${slides.length > 1
+          ? html`
+              <div class="claim-step-dots" aria-hidden="true">
+                ${slides.map((_, idx) => html`<span class="claim-step-dot ${idx === safeIdx ? 'is-active' : ''}"></span>`)}
+              </div>
+            `
+          : nothing}
+        <div class="claim-gift-pill">${giftBadge}</div>
+        ${current.title
+          ? html`
+              <h1 class="stage-title ${current.isGreeting ? 'login-title' : 'question-title'}">
+                ${String(current.title)
+                  .split('\n')
+                  .map((line, i) => (i > 0 ? html`<br />${line}` : line))}
+              </h1>
+            `
+          : nothing}
+        ${current.body ? html`<p class="login-subtitle claim-slide-body">${current.body}</p>` : nothing}
+        ${this.claimError ? html`<p class="login-error">${this.claimError}</p>` : nothing}
+        <div class="sheet-actions">
+          ${!isLast
+            ? html`
+                <button
+                  type="button"
+                  class="btn-primary"
+                  @click=${() => {
+                    triggerStepHaptic();
+                    this.claimStep = safeIdx + 1;
+                  }}
+                >
+                  далее
+                </button>
+              `
+            : this._authenticatedClient
+              ? html`
+                  <button
+                    type="button"
+                    class="btn-primary"
+                    ?disabled=${this.claimBusy}
+                    @click=${this._handleConfirmClaim}
+                  >
+                    ${this.claimBusy ? 'активируем' : ctaLabel}
+                  </button>
+                `
+              : this._renderYandexButton('Войти с Яндекс ID и забрать', returnTo)}
+          ${safeIdx > 0
+            ? html`
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  @click=${() => {
+                    triggerStepHaptic();
+                    this.claimStep = safeIdx - 1;
+                  }}
+                >
+                  назад
+                </button>
+              `
+            : nothing}
+        </div>
+      </div>
     `;
   }
 
@@ -741,6 +1024,10 @@ export class IstinaApp extends LitElement {
 
     if (this.stage === 'loading') {
       return nothing;
+    }
+
+    if (this.stage === 'claim') {
+      return this._renderClaimStage(leaveClass);
     }
 
     if (this.stage === 'login') {

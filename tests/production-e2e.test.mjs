@@ -579,3 +579,99 @@ test('E2E Audit Regression: модерация бонуса за отзыв, с�
     await srv.close();
   }
 });
+
+test('E2E Certificate Issuance, Claim Preview & Certificate Onboarding Constructor', async () => {
+  const { env, totpSecret } = makeAdminEnv({ APP_DOMAIN: 'istina.makark.ru' });
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    const admin = await loginAdmin(srv.baseUrl, totpSecret);
+    const { client: existingClient } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-cert-existing',
+      fullName: 'Мария Клиент',
+    });
+    const { client: giftClient } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-cert-gift',
+      fullName: 'Анна Подарок',
+    });
+    const existingCookie = yandexOAuth.createClientSessionCookie(existingClient.id).split(';')[0];
+    const giftCookie = yandexOAuth.createClientSessionCookie(giftClient.id).split(';')[0];
+
+    // 1. Сохраняем конструктор онбординга сертификата в настройках админки
+    const saveRes = await fetch(`${srv.baseUrl}/api/istina/settings`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({
+        certificateOnboarding: {
+          greetingTitle: 'с днём рождения!\nвам сертификат',
+          greetingSubtitle: 'тёплый подарок от близкого человека',
+          slides: [
+            { id: 's1', title: 'что вас ждёт', body: 'авторский ритуал и чайная церемония в тишине' },
+            { id: 's2', title: 'как записаться', body: 'нажмите кнопку ниже, и сертификат появится в кабинете' },
+          ],
+          ctaLabel: 'принять подарок',
+        },
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+    const savedCfg = await saveRes.json();
+    assert.equal(savedCfg.settings.certificateOnboarding.slides.length, 2);
+    assert.equal(savedCfg.settings.certificateOnboarding.ctaLabel, 'принять подарок');
+
+    // 2. Прямая выдача сертификата существующему клиенту
+    const directCertRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ clientId: existingClient.id, kind: 'deposit', amountRub: 7500 }),
+    });
+    assert.equal(directCertRes.status, 201);
+    const directCert = await directCertRes.json();
+    assert.equal(directCert.certificate.clientId, existingClient.id);
+    const existingDash = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: existingCookie } })
+    ).json();
+    assert.equal(existingDash.certificate.amountRub, 7500);
+
+    // 3. Выпуск подарочного сертификата по ссылке -> claimUrl ведёт на клиентский домен
+    const giftCertRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ kind: 'service', serviceTitle: 'тайга и тёплые камни' }),
+    });
+    assert.equal(giftCertRes.status, 201);
+    const giftCert = await giftCertRes.json();
+    assert.ok(giftCert.claimUrl.startsWith('https://istina.makark.ru/claim?type=certificate&token='));
+    const token = new URL(giftCert.claimUrl).searchParams.get('token');
+
+    // 4. Публичный claim-preview отдаёт данные подарка и экраны онбординга без ПДн
+    const prevRes = await fetch(`${srv.baseUrl}/api/public/claim-preview?type=certificate&token=${encodeURIComponent(token)}`);
+    assert.equal(prevRes.status, 200);
+    const prev = await prevRes.json();
+    assert.equal(prev.claimed, false);
+    assert.equal(prev.kind, 'service');
+    assert.equal(prev.serviceTitle, 'тайга и тёплые камни');
+    assert.equal(prev.onboarding.slides.length, 2);
+    assert.equal(prev.onboarding.ctaLabel, 'принять подарок');
+
+    // 5. Активация сертификата получателем
+    const claimRes = await fetch(`${srv.baseUrl}/api/client/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: giftCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ type: 'certificate', token }),
+    });
+    assert.equal(claimRes.status, 200);
+
+    const prevAfter = await (
+      await fetch(`${srv.baseUrl}/api/public/claim-preview?type=certificate&token=${encodeURIComponent(token)}`)
+    ).json();
+    assert.equal(prevAfter.claimed, true);
+
+    const giftDash = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: giftCookie } })
+    ).json();
+    assert.equal(giftDash.certificate.serviceTitle, 'тайга и тёплые камни');
+  } finally {
+    await srv.close();
+  }
+});

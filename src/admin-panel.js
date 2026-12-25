@@ -105,9 +105,11 @@ export class IstinaAdmin extends LitElement {
     redeemPoints: { type: Number },
     newSubTitle: { type: String },
     newSubTotal: { type: Number },
+    newSubClientId: { type: String },
     newCertKind: { type: String },
     newCertAmount: { type: Number },
     newCertService: { type: String },
+    newCertClientId: { type: String },
     lastClaimUrl: { type: String },
     editMasterId: { type: Number },
     editMasterName: { type: String },
@@ -205,14 +207,28 @@ export class IstinaAdmin extends LitElement {
         { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
       ],
       riderTemplate: [],
+      certificateOnboarding: {
+        greetingTitle: 'вам подарили\nсертификат в истину',
+        greetingSubtitle: 'пространство восстановления, тишины и бережной заботы о себе',
+        slides: [
+          {
+            id: 'welcome_text',
+            title: 'тёплый повод\nзамедлиться',
+            body: 'выберите удобное время для визита, а мы подготовим всё для вашего полного расслабления',
+          },
+        ],
+        ctaLabel: 'забрать сертификат',
+      },
     };
     this.redeemCode = '';
     this.redeemPoints = 0;
     this.newSubTitle = 'абонемент на 5 визитов';
     this.newSubTotal = 5;
+    this.newSubClientId = '';
     this.newCertKind = 'deposit';
     this.newCertAmount = 5000;
     this.newCertService = '';
+    this.newCertClientId = '';
     this.lastClaimUrl = '';
     this.editMasterId = 0;
     this.editMasterName = '';
@@ -744,13 +760,23 @@ export class IstinaAdmin extends LitElement {
   async _handleCreateSub(e) {
     e.preventDefault();
     try {
+      const clientId = this.newSubClientId ? Number(this.newSubClientId) : null;
       const res = await this._api('/api/istina/subscriptions', {
         method: 'POST',
-        body: { title: this.newSubTitle, totalVisits: Number(this.newSubTotal) || 5 },
+        body: {
+          title: this.newSubTitle,
+          totalVisits: Number(this.newSubTotal) || 5,
+          ...(clientId ? { clientId } : {}),
+        },
       });
-      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = clientId
+        ? ''
+        : /^https?:\/\//i.test(res.claimUrl)
+          ? res.claimUrl
+          : `${window.location.origin}${res.claimUrl}`;
+      this.newSubClientId = '';
       await this._loadAll();
-      this._notify('абонемент создан');
+      this._notify(clientId ? 'абонемент выдан гостю' : 'абонемент создан, ссылка готова');
     } catch (err) {
       this._notify(err.message);
     }
@@ -769,20 +795,76 @@ export class IstinaAdmin extends LitElement {
   async _handleCreateCert(e) {
     e.preventDefault();
     try {
+      const clientId = this.newCertClientId ? Number(this.newCertClientId) : null;
       const res = await this._api('/api/istina/certificates', {
         method: 'POST',
         body: {
           kind: this.newCertKind,
           amountRub: Number(this.newCertAmount) || 0,
           serviceTitle: this.newCertService,
+          ...(clientId ? { clientId } : {}),
         },
       });
-      this.lastClaimUrl = /^https?:\/\//i.test(res.claimUrl) ? res.claimUrl : `${window.location.origin}${res.claimUrl}`;
+      this.lastClaimUrl = clientId
+        ? ''
+        : /^https?:\/\//i.test(res.claimUrl)
+          ? res.claimUrl
+          : `${window.location.origin}${res.claimUrl}`;
+      this.newCertClientId = '';
       await this._loadAll();
-      this._notify('сертификат выпущен');
+      this._notify(clientId ? 'сертификат выдан гостю' : 'сертификат выпущен, ссылка готова');
     } catch (err) {
       this._notify(err.message);
     }
+  }
+
+  _getCertOnboarding() {
+    return (
+      this.settings?.certificateOnboarding || {
+        greetingTitle: 'вам подарили\nсертификат в истину',
+        greetingSubtitle: 'пространство восстановления, тишины и бережной заботы о себе',
+        slides: [],
+        ctaLabel: 'забрать сертификат',
+      }
+    );
+  }
+
+  _updateCertOnboarding(field, value) {
+    const cur = this._getCertOnboarding();
+    this.settings = {
+      ...this.settings,
+      certificateOnboarding: { ...cur, [field]: value },
+    };
+  }
+
+  _addCertSlide() {
+    const cur = this._getCertOnboarding();
+    const slides = Array.isArray(cur.slides) ? cur.slides : [];
+    this._updateCertOnboarding('slides', [
+      ...slides,
+      { id: `slide_${Date.now()}`, title: 'заголовок экрана', body: 'текст для получателя сертификата' },
+    ]);
+  }
+
+  _updateCertSlide(index, field, value) {
+    const cur = this._getCertOnboarding();
+    const slides = (cur.slides || []).map((s, idx) => (idx === index ? { ...s, [field]: value } : s));
+    this._updateCertOnboarding('slides', slides);
+  }
+
+  _moveCertSlide(index, delta) {
+    const cur = this._getCertOnboarding();
+    const slides = [...(cur.slides || [])];
+    const target = index + delta;
+    if (target < 0 || target >= slides.length) return;
+    [slides[index], slides[target]] = [slides[target], slides[index]];
+    this._updateCertOnboarding('slides', slides);
+  }
+
+  _removeCertSlide(index) {
+    const cur = this._getCertOnboarding();
+    const slides = (cur.slides || []).filter((_, idx) => idx !== index);
+    this._updateCertOnboarding('slides', slides);
   }
 
   _selectMaster(m) {
@@ -2450,121 +2532,346 @@ export class IstinaAdmin extends LitElement {
             : nothing}
 
           ${this.activeTab === 'passes'
-            ? html`
-                ${this.lastClaimUrl
-                  ? html`
-                      <div class="admin-card admin-claim-banner">
-                        <div class="admin-row-title">одноразовая ссылка выдачи</div>
-                        <div class="admin-row-meta">${this.lastClaimUrl}</div>
-                      </div>
-                    `
-                  : nothing}
+            ? (() => {
+                const clientMap = new Map(this.clients.map((c) => [c.id, c]));
+                const certOb = this._getCertOnboarding();
+                return html`
+                  ${this.lastClaimUrl
+                    ? html`
+                        <div class="admin-card admin-claim-banner">
+                          <div>
+                            <div class="admin-row-title">одноразовая ссылка выдачи</div>
+                            <div class="admin-row-meta" style="word-break: break-all">${this.lastClaimUrl}</div>
+                          </div>
+                          <div class="admin-row-actions">
+                            <button
+                              type="button"
+                              class="admin-chip is-on"
+                              @click=${() => {
+                                navigator.clipboard?.writeText(this.lastClaimUrl).catch(() => {});
+                                this._notify('ссылка скопирована');
+                              }}
+                            >
+                              скопировать
+                            </button>
+                            <a
+                              class="admin-chip"
+                              href=${this.lastClaimUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              открыть
+                            </a>
+                          </div>
+                        </div>
+                      `
+                    : nothing}
 
-                <div class="admin-grid-2">
-                  <div class="admin-card">
-                    <h2 class="admin-h2">абонементы (быстрое списание)</h2>
-                    <form class="admin-inline-form" @submit=${this._handleCreateSub}>
-                      <input
-                        class="admin-input"
-                        type="text"
-                        .value=${this.newSubTitle}
-                        @input=${(e) => {
-                          this.newSubTitle = e.target.value;
-                        }}
-                      />
-                      <input
-                        class="admin-input admin-input-narrow"
-                        type="number"
-                        min="1"
-                        max="30"
-                        .value=${String(this.newSubTotal)}
-                        @input=${(e) => {
-                          this.newSubTotal = Number(e.target.value) || 5;
-                        }}
-                      />
-                      <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">выпустить</button>
-                    </form>
-                    <div class="admin-list">
-                      ${this.subscriptions.length
-                        ? this.subscriptions.map(
-                            (s) => html`
-                              <div class="admin-list-row">
-                                <div>
-                                  <div class="admin-row-title">${s.title}</div>
-                                  <div class="admin-row-meta">
-                                    использовано ${s.usedVisits} из ${s.totalVisits}
+                  <div class="admin-grid-2">
+                    <div class="admin-card admin-stack">
+                      <h2 class="admin-h2">абонементы (быстрое списание)</h2>
+                      <form class="admin-stack" @submit=${this._handleCreateSub}>
+                        <div class="admin-inline-form">
+                          <input
+                            class="admin-input"
+                            type="text"
+                            .value=${this.newSubTitle}
+                            @input=${(e) => {
+                              this.newSubTitle = e.target.value;
+                            }}
+                          />
+                          <input
+                            class="admin-input admin-input-narrow"
+                            type="number"
+                            min="1"
+                            max="30"
+                            .value=${String(this.newSubTotal)}
+                            @input=${(e) => {
+                              this.newSubTotal = Number(e.target.value) || 5;
+                            }}
+                          />
+                        </div>
+                        <label class="admin-field">
+                          <span>кому выдать</span>
+                          <select
+                            class="admin-input"
+                            .value=${this.newSubClientId}
+                            @change=${(e) => {
+                              this.newSubClientId = e.target.value;
+                            }}
+                          >
+                            <option value="">по ссылке (гость заберёт сам)</option>
+                            ${this.clients.map(
+                              (c) => html`
+                                <option value=${String(c.id)}>
+                                  ${c.fullName || 'без имени'} (${c.phoneFormatted || `#${c.id}`})
+                                </option>
+                              `,
+                            )}
+                          </select>
+                        </label>
+                        <button type="submit" class="btn-primary home-cta-btn">
+                          ${this.newSubClientId ? 'выдать гостю' : 'выпустить и получить ссылку'}
+                        </button>
+                      </form>
+                      <div class="admin-list">
+                        ${this.subscriptions.length
+                          ? this.subscriptions.map((s) => {
+                              const owner = s.clientId ? clientMap.get(s.clientId) : null;
+                              return html`
+                                <div class="admin-list-row">
+                                  <div>
+                                    <div class="admin-row-title">${s.title}</div>
+                                    <div class="admin-row-meta">
+                                      использовано ${s.usedVisits} из ${s.totalVisits},
+                                      ${s.clientId
+                                        ? `гость: ${owner?.fullName || `#${s.clientId}`}`
+                                        : 'ожидает активации по ссылке'}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="btn-primary home-cta-btn admin-btn-sm"
+                                    ?disabled=${s.usedVisits >= s.totalVisits}
+                                    @click=${() => this._handleConsumeSub(s.id)}
+                                  >
+                                    списать 1 визит
+                                  </button>
+                                </div>
+                              `;
+                            })
+                          : html`<div class="admin-empty">абонементов пока нет</div>`}
+                      </div>
+                    </div>
+
+                    <div class="admin-card admin-stack">
+                      <h2 class="admin-h2">сертификаты (депозит / услуга)</h2>
+                      <form class="admin-stack" @submit=${this._handleCreateCert}>
+                        <div class="admin-row-actions">
+                          <button
+                            type="button"
+                            class="admin-chip ${this.newCertKind === 'deposit' ? 'is-on' : ''}"
+                            @click=${() => {
+                              this.newCertKind = 'deposit';
+                            }}
+                          >
+                            депозит
+                          </button>
+                          <button
+                            type="button"
+                            class="admin-chip ${this.newCertKind === 'service' ? 'is-on' : ''}"
+                            @click=${() => {
+                              this.newCertKind = 'service';
+                            }}
+                          >
+                            на услугу
+                          </button>
+                        </div>
+                        ${this.newCertKind === 'deposit'
+                          ? html`
+                              <label class="admin-field">
+                                <span>номинал (₽)</span>
+                                <input
+                                  type="number"
+                                  min="500"
+                                  step="500"
+                                  .value=${String(this.newCertAmount)}
+                                  @input=${(e) => {
+                                    this.newCertAmount = Number(e.target.value) || 0;
+                                  }}
+                                />
+                              </label>
+                            `
+                          : html`
+                              <label class="admin-field">
+                                <span>название услуги</span>
+                                <input
+                                  type="text"
+                                  .value=${this.newCertService}
+                                  @input=${(e) => {
+                                    this.newCertService = e.target.value;
+                                  }}
+                                />
+                              </label>
+                            `}
+                        <label class="admin-field">
+                          <span>кому выдать</span>
+                          <select
+                            class="admin-input"
+                            .value=${this.newCertClientId}
+                            @change=${(e) => {
+                              this.newCertClientId = e.target.value;
+                            }}
+                          >
+                            <option value="">по ссылке (с онбордингом подарка)</option>
+                            ${this.clients.map(
+                              (c) => html`
+                                <option value=${String(c.id)}>
+                                  ${c.fullName || 'без имени'} (${c.phoneFormatted || `#${c.id}`})
+                                </option>
+                              `,
+                            )}
+                          </select>
+                        </label>
+                        <button type="submit" class="btn-primary home-cta-btn">
+                          ${this.newCertClientId ? 'выдать гостю' : 'выпустить и получить ссылку'}
+                        </button>
+                      </form>
+                      <div class="admin-list">
+                        ${this.certificates.length
+                          ? this.certificates.map((c) => {
+                              const owner = c.clientId ? clientMap.get(c.clientId) : null;
+                              const label =
+                                c.kind === 'service'
+                                  ? `на услугу: ${c.serviceTitle || 'ритуал истины'}`
+                                  : `депозит ${Number(c.balanceRub || c.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+                              return html`
+                                <div class="admin-list-row">
+                                  <div>
+                                    <div class="admin-row-title">${label}</div>
+                                    <div class="admin-row-meta">
+                                      ${c.clientId
+                                        ? `гость: ${owner?.fullName || `#${c.clientId}`}`
+                                        : 'ожидает активации по ссылке'}
+                                    </div>
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  class="btn-primary home-cta-btn admin-btn-sm"
-                                  ?disabled=${s.usedVisits >= s.totalVisits}
-                                  @click=${() => this._handleConsumeSub(s.id)}
-                                >
-                                  списать 1 визит
-                                </button>
-                              </div>
-                            `,
-                          )
-                        : html`<div class="admin-empty">абонементов пока нет</div>`}
+                              `;
+                            })
+                          : html`<div class="admin-empty">сертификатов пока нет</div>`}
+                      </div>
                     </div>
                   </div>
 
-                  <div class="admin-card">
-                    <h2 class="admin-h2">сертификаты (депозит / услуга)</h2>
-                    <form class="admin-stack" @submit=${this._handleCreateCert}>
+                  <div class="admin-grid-2" style="margin-top: 16px">
+                    <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
+                      <h2 class="admin-h2">конструктор онбординга сертификата</h2>
+                      <p class="admin-sub">
+                        что увидит человек, когда откроет подарочную ссылку сертификата: приветствие и экраны с текстом
+                      </p>
+
+                      <label class="admin-field">
+                        <span>приветствие (экран 1, можно с переносом строки)</span>
+                        <textarea
+                          rows="2"
+                          .value=${certOb.greetingTitle || ''}
+                          @input=${(e) => this._updateCertOnboarding('greetingTitle', e.target.value)}
+                        ></textarea>
+                      </label>
+                      <label class="admin-field">
+                        <span>подзаголовок приветствия</span>
+                        <input
+                          type="text"
+                          .value=${certOb.greetingSubtitle || ''}
+                          @input=${(e) => this._updateCertOnboarding('greetingSubtitle', e.target.value)}
+                        />
+                      </label>
+                      <label class="admin-field">
+                        <span>текст финальной кнопки</span>
+                        <input
+                          type="text"
+                          .value=${certOb.ctaLabel || 'забрать сертификат'}
+                          @input=${(e) => this._updateCertOnboarding('ctaLabel', e.target.value)}
+                        />
+                      </label>
+
                       <div class="admin-row-actions">
-                        <button
-                          type="button"
-                          class="admin-chip ${this.newCertKind === 'deposit' ? 'is-on' : ''}"
-                          @click=${() => {
-                            this.newCertKind = 'deposit';
-                          }}
-                        >
-                          депозит
-                        </button>
-                        <button
-                          type="button"
-                          class="admin-chip ${this.newCertKind === 'service' ? 'is-on' : ''}"
-                          @click=${() => {
-                            this.newCertKind = 'service';
-                          }}
-                        >
-                          на услугу
+                        <button type="button" class="admin-chip" @click=${this._addCertSlide}>
+                          + добавить экран текста
                         </button>
                       </div>
-                      ${this.newCertKind === 'deposit'
-                        ? html`
-                            <label class="admin-field">
-                              <span>номинал (₽)</span>
-                              <input
-                                type="number"
-                                min="500"
-                                step="500"
-                                .value=${String(this.newCertAmount)}
-                                @input=${(e) => {
-                                  this.newCertAmount = Number(e.target.value) || 0;
-                                }}
-                              />
-                            </label>
-                          `
-                        : html`
-                            <label class="admin-field">
-                              <span>название услуги</span>
-                              <input
-                                type="text"
-                                .value=${this.newCertService}
-                                @input=${(e) => {
-                                  this.newCertService = e.target.value;
-                                }}
-                              />
-                            </label>
-                          `}
-                      <button type="submit" class="btn-primary home-cta-btn">выпустить и получить ссылку</button>
+
+                      <div class="admin-list">
+                        ${(certOb.slides || []).map(
+                          (slide, idx, arr) => html`
+                            <div class="admin-list-row" style="align-items: flex-start">
+                              <div class="admin-stack" style="flex: 1">
+                                <div class="admin-row-meta">экран ${idx + 2}</div>
+                                <input
+                                  class="admin-input"
+                                  type="text"
+                                  placeholder="заголовок экрана"
+                                  .value=${slide.title || ''}
+                                  @input=${(e) => this._updateCertSlide(idx, 'title', e.target.value)}
+                                />
+                                <textarea
+                                  class="admin-input"
+                                  rows="2"
+                                  placeholder="текст экрана"
+                                  .value=${slide.body || ''}
+                                  @input=${(e) => this._updateCertSlide(idx, 'body', e.target.value)}
+                                ></textarea>
+                              </div>
+                              <div class="admin-row-actions">
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  ?disabled=${idx === 0}
+                                  @click=${() => this._moveCertSlide(idx, -1)}
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  ?disabled=${idx === arr.length - 1}
+                                  @click=${() => this._moveCertSlide(idx, 1)}
+                                >
+                                  ↓
+                                </button>
+                                <button
+                                  type="button"
+                                  class="admin-chip"
+                                  @click=${() => this._removeCertSlide(idx)}
+                                >
+                                  удалить
+                                </button>
+                              </div>
+                            </div>
+                          `,
+                        )}
+                      </div>
+
+                      <button type="submit" class="btn-primary home-cta-btn">сохранить онбординг сертификата</button>
                     </form>
+
+                    <div class="admin-card admin-stack">
+                      <h2 class="admin-h2">предпросмотр экранов подарка</h2>
+                      <p class="admin-sub">последовательность шагов при открытии ссылки сертификата</p>
+                      <div class="admin-list">
+                        <div class="admin-push-preview">
+                          <div class="admin-push-preview-head">
+                            <span class="admin-push-preview-app">экран 1, приветствие</span>
+                            <span class="admin-push-preview-time">сертификат</span>
+                          </div>
+                          <div class="admin-push-preview-title" style="white-space: pre-line">
+                            ${certOb.greetingTitle || 'вам подарили сертификат в истину'}
+                          </div>
+                          <div class="admin-push-preview-body">${certOb.greetingSubtitle || ''}</div>
+                        </div>
+                        ${(certOb.slides || []).map(
+                          (slide, idx) => html`
+                            <div class="admin-push-preview">
+                              <div class="admin-push-preview-head">
+                                <span class="admin-push-preview-app">экран ${idx + 2}, текст</span>
+                                <span class="admin-push-preview-time">
+                                  ${idx === (certOb.slides || []).length - 1
+                                    ? certOb.ctaLabel || 'забрать сертификат'
+                                    : 'далее'}
+                                </span>
+                              </div>
+                              <div class="admin-push-preview-title" style="white-space: pre-line">
+                                ${slide.title || 'без заголовка'}
+                              </div>
+                              <div class="admin-push-preview-body">${slide.body || ''}</div>
+                            </div>
+                          `,
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              `
+                `;
+              })()
             : nothing}
 
           ${this.activeTab === 'masters'

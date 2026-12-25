@@ -186,6 +186,20 @@ export function createApp({
     }
     return false;
   }
+  function resolveClientOrigin() {
+    const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (appDomain) return `https://${appDomain}`;
+    const yandexRedirect = String(env.ISTINA_YANDEX_REDIRECT_URI || '').trim();
+    if (yandexRedirect) {
+      try {
+        return new URL(yandexRedirect).origin;
+      } catch {
+        // ignore invalid redirect uri
+      }
+    }
+    return isProd ? 'https://istina.makark.ru' : '';
+  }
+
   const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
   if (pgPool) {
     pushService.hydrateFromPostgres().catch((err) => {
@@ -246,6 +260,13 @@ export function createApp({
           masters: mvp.listMasters().filter((m) => m.isActive),
           services,
         });
+      }
+
+      if (method === 'GET' && path === '/api/public/claim-preview') {
+        const type = url.searchParams.get('type') || '';
+        const token = url.searchParams.get('token') || '';
+        const preview = mvp.getClaimPreview({ type, token });
+        return sendJson(res, 200, preview);
       }
 
       // Раздача загруженных видеовизиток мастеров (с поддержкой Range для Safari/iOS)
@@ -544,7 +565,13 @@ export function createApp({
         const profile = await yandexOAuth.exchangeCodeForProfile(code);
         const { client, isNew } = await dataStore.upsertClientByYandexId(profile);
         const sessionCookie = yandexOAuth.createClientSessionCookie(client.id);
-        const target = isNew || !client.metadata?.onboardingCompletedAt ? '/?stage=intro' : stateData.returnTo || '/';
+        const safeReturn = stateData.returnTo || '/';
+        const needsOnboarding = isNew || !client.metadata?.onboardingCompletedAt;
+        const target = needsOnboarding
+          ? safeReturn.startsWith('/claim')
+            ? `/?stage=intro&next=${encodeURIComponent(safeReturn)}`
+            : '/?stage=intro'
+          : safeReturn;
 
         res.writeHead(302, {
           location: target,
@@ -1265,8 +1292,15 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/subscriptions') {
           const body = await readJsonBody(req);
           const created = mvp.createSubscription(body);
-          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
+          const clientOrigin = resolveClientOrigin();
+          const fullClaimUrl = clientOrigin ? `${clientOrigin}${created.claimUrl}` : created.claimUrl;
+          if (created.subscription.clientId) {
+            mvp.createClientNotification({
+              clientId: created.subscription.clientId,
+              title: 'вам выдан абонемент',
+              body: `${created.subscription.title} на ${created.subscription.totalVisits} визитов уже в вашем кабинете`,
+            });
+          }
           await audit('subscriptions.create', 'subscription', created.subscription.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
         }
@@ -1285,8 +1319,19 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/certificates') {
           const body = await readJsonBody(req);
           const created = mvp.createCertificate(body);
-          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
+          const clientOrigin = resolveClientOrigin();
+          const fullClaimUrl = clientOrigin ? `${clientOrigin}${created.claimUrl}` : created.claimUrl;
+          if (created.certificate.clientId) {
+            const desc =
+              created.certificate.kind === 'service'
+                ? `на услугу «${created.certificate.serviceTitle}»`
+                : `номиналом ${Number(created.certificate.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+            mvp.createClientNotification({
+              clientId: created.certificate.clientId,
+              title: 'вам выдан сертификат',
+              body: `сертификат ${desc} уже добавлен в ваш кабинет`,
+            });
+          }
           await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
         }
