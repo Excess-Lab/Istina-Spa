@@ -419,6 +419,109 @@ export class IstinaAdmin extends LitElement {
     this._notify(`шаблон «${preset.label}» подставлен`);
   }
 
+  _getUpcomingBirthdays(daysAhead = 14) {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const results = [];
+    for (const c of this.clients || []) {
+      const raw = String(c?.birthDate || '').trim();
+      if (!raw) continue;
+      let day = 0;
+      let month = 0;
+      const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
+      const ruMatch = /^(\d{1,2})[./-](\d{1,2})/.exec(raw);
+      if (isoMatch) {
+        month = Number(isoMatch[2]);
+        day = Number(isoMatch[3]);
+      } else if (ruMatch) {
+        day = Number(ruMatch[1]);
+        month = Number(ruMatch[2]);
+      }
+      if (!day || !month || day < 1 || day > 31 || month < 1 || month > 12) continue;
+
+      let candidate = new Date(now.getFullYear(), month - 1, day);
+      if (candidate.getTime() < todayStart) {
+        candidate = new Date(now.getFullYear() + 1, month - 1, day);
+      }
+      const daysUntil = Math.round((candidate.getTime() - todayStart) / 86400000);
+      if (daysUntil >= 0 && daysUntil <= daysAhead) {
+        const dateLabel = `${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}`;
+        const whenLabel =
+          daysUntil === 0 ? 'сегодня' : daysUntil === 1 ? 'завтра' : `через ${daysUntil} дн.`;
+        results.push({ client: c, day, month, daysUntil, dateLabel, whenLabel });
+      }
+    }
+    return results.sort((a, b) => a.daysUntil - b.daysUntil);
+  }
+
+  _openBirthdayPush(client) {
+    const firstName = String(client?.fullName || '').trim().split(/\s+/)[0] || '';
+    this.activeTab = 'push';
+    this.pushTargetMode = 'selected';
+    this.pushTargetClientIds = [client.id];
+    this.pushTitle = firstName ? `с днём рождения, ${firstName}!` : 'с днём рождения!';
+    this.pushBody = 'дарим тепло, заботу и особенный повод провести время для себя в истине';
+    this.pushUrl = '/';
+    this._notify('черновик поздравления готов, можно править и отправлять');
+  }
+
+  _openBirthdayCert(client) {
+    this.activeTab = 'passes';
+    this.newCertClientId = String(client.id);
+    this._notify(`выбран гость ${client.fullName || `#${client.id}`} для выдачи сертификата`);
+  }
+
+  _renderBirthdaysCard({ hideIfEmpty = false } = {}) {
+    const upcoming = this._getUpcomingBirthdays(14);
+    if (hideIfEmpty && !upcoming.length) return nothing;
+    return html`
+      <div class="admin-card admin-stack" style="margin-bottom: 16px">
+        <div class="admin-cal-head">
+          <div>
+            <h2 class="admin-h2">дни рождения клиентов (ближайшие 14 дней)</h2>
+            <p class="admin-sub">можно в один клик отправить поздравление пушем или выдать подарочный сертификат</p>
+          </div>
+          ${upcoming.length ? html`<span class="admin-badge">${upcoming.length}</span>` : nothing}
+        </div>
+        <div class="admin-list">
+          ${upcoming.length
+            ? upcoming.map(
+                ({ client, dateLabel, whenLabel, daysUntil }) => html`
+                  <div class="admin-list-row">
+                    <div>
+                      <div class="admin-row-title">
+                        ${client.fullName || 'без имени'}
+                        ${daysUntil === 0 ? html`<span class="admin-badge" style="margin-left: 6px">сегодня</span>` : nothing}
+                      </div>
+                      <div class="admin-row-meta">
+                        др ${dateLabel} (${whenLabel})${client.phoneFormatted ? `, ${client.phoneFormatted}` : ''}
+                      </div>
+                    </div>
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="admin-mini-btn"
+                        @click=${() => this._openBirthdayPush(client)}
+                      >
+                        поздравить пушем
+                      </button>
+                      <button
+                        type="button"
+                        class="admin-mini-btn"
+                        @click=${() => this._openBirthdayCert(client)}
+                      >
+                        сертификат
+                      </button>
+                    </div>
+                  </div>
+                `,
+              )
+            : html`<div class="admin-empty">в ближайшие 14 дней дней рождения у клиентов нет</div>`}
+        </div>
+      </div>
+    `;
+  }
+
   _togglePushClient(id) {
     const cur = Array.isArray(this.pushTargetClientIds) ? this.pushTargetClientIds : [];
     this.pushTargetClientIds = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
@@ -1570,6 +1673,7 @@ export class IstinaAdmin extends LitElement {
                 const clientMap = new Map(this.clients.map((c) => [c.id, c]));
                 const masterMap = new Map(this.masters.map((m) => [m.id, m]));
                 return html`
+                  ${this._renderBirthdaysCard({ hideIfEmpty: true })}
                   <div class="admin-grid-2">
                     <div class="admin-card admin-stack">
                       <div class="admin-cal-head">
@@ -1998,6 +2102,7 @@ export class IstinaAdmin extends LitElement {
                 </div>
 
                 <div class="admin-grid-2" style="margin-top: 16px">
+                  ${this._renderBirthdaysCard({ hideIfEmpty: false })}
                   <div class="admin-card admin-stack">
                     <h2 class="admin-h2">оценки визитов</h2>
                     <p class="admin-sub">обратная связь с экрана «как вам визит?»</p>
