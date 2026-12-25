@@ -3211,9 +3211,11 @@ export class IstinaHome extends LitElement {
                               class="program-visual-video"
                               .src=${master.videoUrl}
                               autoplay
-                              loop
                               muted
+                              .muted=${true}
+                              loop
                               playsinline
+                              webkit-playsinline
                             ></video>
                           `
                         : nothing}

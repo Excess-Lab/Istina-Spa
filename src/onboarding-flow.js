@@ -632,22 +632,46 @@ export class IstinaApp extends LitElement {
     });
   }
 
+  firstUpdated() {
+    this._ensureHeroVideoPlaying();
+    this._onVisibilityResume = () => {
+      if (document.visibilityState === 'visible') this._ensureHeroVideoPlaying();
+    };
+    this._onFirstInteraction = () => {
+      this._ensureHeroVideoPlaying();
+    };
+    document.addEventListener('visibilitychange', this._onVisibilityResume);
+    window.addEventListener('touchstart', this._onFirstInteraction, { once: true, passive: true });
+    window.addEventListener('pointerdown', this._onFirstInteraction, { once: true, passive: true });
+  }
+
+  _ensureHeroVideoPlaying() {
+    const video = this.querySelector('.hero-video');
+    if (!video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    if (video.paused) {
+      video.play().catch(() => {});
+    }
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     this._clearAllTimers();
+    if (this._onVisibilityResume) {
+      document.removeEventListener('visibilitychange', this._onVisibilityResume);
+    }
+    if (this._onFirstInteraction) {
+      window.removeEventListener('touchstart', this._onFirstInteraction);
+      window.removeEventListener('pointerdown', this._onFirstInteraction);
+    }
   }
 
   updated(changed) {
     super.updated(changed);
     if (changed.has('stage')) {
-      const video = this.querySelector('.hero-video');
-      if (video) {
-        if (this.stage === 'home') {
-          video.pause();
-        } else {
-          video.play().catch(() => {});
-        }
-      }
+      this._ensureHeroVideoPlaying();
       if (this.stage === 'home') {
         this._loadNotificationsFromDb();
       }
@@ -1407,10 +1431,14 @@ export class IstinaApp extends LitElement {
           <video
             class="hero-video"
             src="/assets/hero-flower.mp4?v=loop"
+            preload="auto"
             autoplay
             muted
+            .muted=${true}
             loop
             playsinline
+            webkit-playsinline
+            @canplay=${() => this._ensureHeroVideoPlaying()}
           ></video>
           <div class="hero-tint"></div>
         </div>
