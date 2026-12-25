@@ -31,27 +31,30 @@ void main() {
   float c2 = texture2D(u_tex, uv2).r;
   float crystal = clamp(c1 * 0.72 + c2 * 0.36, 0.0, 1.0);
 
-  // Макро-маска промерзания: сначала промерзают края окна, затем плавно затягивает центр
+  // Неоднородная макро-маска: где-то иней гуще, где-то стекло прозрачнее (как на настоящем окне)
   vec2 centered = (v_uv - 0.5) * 2.0;
-  float edge = clamp(length(centered * vec2(1.04, 0.88)), 0.0, 1.45);
-  float macro = texture2D(u_tex, v_uv * aspect * 0.42 + u_offset * 0.5).r;
-  float freezeField = edge * 0.54 + crystal * 0.52 + macro * 0.34;
+  float edge = clamp(length(centered * vec2(1.06, 0.88)), 0.0, 1.45);
+  float macro1 = texture2D(u_tex, v_uv * aspect * 0.32 + u_offset * 0.5).r;
+  float macro2 = texture2D(u_tex, v_uv * aspect * 0.58 - u_offset * 0.8 + vec2(0.41, 0.19)).r;
+  float patchDensity = smoothstep(0.16, 0.88, macro1 * 0.65 + macro2 * 0.50);
+  float freezeField = edge * 0.56 + patchDensity * 0.54 + crystal * 0.36;
 
-  // Плавный фронт промерзания (2.5s ease-out)
-  float front = mix(1.58, -0.18, clamp(u_progress, 0.0, 1.0));
-  float grow = smoothstep(front - 0.24, front + 0.28, freezeField);
+  // Ультра-плавный мягкий фронт промерзания без резкой границы
+  float front = mix(1.75, -0.32, clamp(u_progress, 0.0, 1.0));
+  float grow = smoothstep(front - 0.42, front + 0.42, freezeField);
 
   // Реалистичный тёмно-серебристый иней как на зимнем окне
-  float ridge = smoothstep(0.22, 0.92, crystal);
+  float ridge = smoothstep(0.20, 0.90, crystal);
   vec3 darkGlass = vec3(0.06, 0.07, 0.085);
-  vec3 frostMid = vec3(0.30, 0.33, 0.37);
-  vec3 frostBright = vec3(0.84, 0.88, 0.92);
+  vec3 frostMid = vec3(0.32, 0.35, 0.39);
+  vec3 frostBright = vec3(0.86, 0.90, 0.94);
 
   vec3 col = mix(darkGlass, frostMid, ridge);
-  col = mix(col, frostBright, pow(ridge, 2.3) * 0.88);
+  col = mix(col, frostBright, pow(ridge, 2.2) * 0.90);
 
-  // Прозрачное морозное стекло: сквозь него чётко виден размытый интерфейс
-  float alpha = grow * clamp(0.05 + ridge * 0.40 + edge * 0.14, 0.0, 0.56);
+  // Неоднородная прозрачность: плотные очаги инея и более чистые «окошки» размытого фона
+  float localStrength = mix(0.28, 1.18, patchDensity);
+  float alpha = grow * clamp((0.04 + ridge * 0.46 * localStrength + edge * 0.18), 0.0, 0.68);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -110,7 +113,7 @@ export class IstinaWinterFrost extends HTMLElement {
 
   attributeChangedCallback(name, _oldVal, newVal) {
     if (name === 'data-closing' && newVal === 'true' && this._alive) {
-      this._animateTo(0, 520);
+      this._animateTo(0, 680);
     }
   }
 
@@ -192,8 +195,8 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Плавное 2.5-секундное промерзание стекла как на настоящем окне
-    this._animateTo(1, 2500);
+    // Ультра-плавное 2.9-секундное промерзание стекла с мягким затуханием
+    this._animateTo(1, 2900);
   }
 
   _animateTo(target, durationMs) {
@@ -203,8 +206,9 @@ export class IstinaWinterFrost extends HTMLElement {
     const tick = (now) => {
       if (!this._alive) return;
       const t = Math.min(1, Math.max(0, (now - startTs) / durationMs));
-      const eased = target > startVal ? 1 - Math.pow(1 - t, 2.4) : t * t * (3 - 2 * t);
-      this._progress = startVal + (target - startVal) * eased;
+      // S-образная плавная кривая без рывка в начале и конце
+      const smooth = t * t * t * (t * (t * 6 - 15) + 10);
+      this._progress = startVal + (target - startVal) * smooth;
       this._draw();
       if (t < 1) {
         this._raf = requestAnimationFrame(tick);
