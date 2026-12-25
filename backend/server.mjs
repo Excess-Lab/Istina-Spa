@@ -402,8 +402,8 @@ export function createApp({
         }
         const body = await readJsonBody(req);
         const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
-          answers: body.answers || {},
-          masseurNotes: body.masseurNotes || '',
+          ...(body.answers !== undefined ? { answers: body.answers } : {}),
+          ...(body.masseurNotes !== undefined ? { masseurNotes: body.masseurNotes } : {}),
         });
         return sendJson(res, 200, { ok: true, rider: saved });
       }
@@ -451,7 +451,7 @@ export function createApp({
             cardNumber: loyaltyAcc?.cardNumber ?? '',
             tiers: settings.loyaltyTiers || [],
           },
-          reviewBonus: clientSession ? mvp.getClientReviewBonusState(clientSession.clientId) : null,
+          reviewBonus: cid ? mvp.getClientReviewBonusState(cid) : null,
           masters,
           services,
           rider,
@@ -610,7 +610,7 @@ export function createApp({
         const result = await dataStore.anonymizeClientById(clientSession.clientId);
         mvp.purgeClientCache(clientSession.clientId);
         pushService.removeByClientId(clientSession.clientId);
-        await dataStore.writeAuditLog({
+        await safeWriteAuditLog({
           actorEmail: `client:${clientSession.clientId}`,
           ip,
           userAgent,
@@ -831,7 +831,7 @@ export function createApp({
         }
         const session = auth.readSessionFromHeaders(req.headers);
         if (session) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1014,7 +1014,7 @@ export function createApp({
             label,
           });
 
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1035,7 +1035,7 @@ export function createApp({
           }
           const deleted = await dataStore.deletePasskey(Number(delMatch[1]), session.email);
           if (deleted) {
-            await dataStore.writeAuditLog({
+            await safeWriteAuditLog({
               actorEmail: session.email,
               sessionId: session.sessionId,
               ip,
@@ -1064,7 +1064,7 @@ export function createApp({
         }
 
         if (!auth.checkRbac({ method, path, role: session.role })) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1078,7 +1078,7 @@ export function createApp({
         }
 
         const audit = (action, entityType, entityId = null, fieldNames = [], status = 'ok') =>
-          dataStore.writeAuditLog({
+          safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1314,7 +1314,7 @@ export function createApp({
           const result = mvp.resolveReviewBonusClaim(
             Number(reviewResolveMatch[1]),
             body.decision,
-            adminSession.email,
+            session.email,
           );
           await audit('review_bonus.resolve', 'review_bonus', reviewResolveMatch[1], [body.decision]);
           return sendJson(res, 200, { ok: true, ...result });
@@ -1451,6 +1451,10 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/privacy/delete') {
           const body = await readJsonBody(req);
           const result = await dataStore.anonymizeSubjectByPhone(body.phone);
+          if (result.found && result.clientId) {
+            mvp.purgeClientCache(result.clientId);
+            pushService.removeByClientId(result.clientId);
+          }
           await audit('privacy.delete', 'client', result.clientId || null);
           return sendJson(res, result.found ? 200 : 404, result);
         }

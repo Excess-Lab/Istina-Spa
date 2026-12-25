@@ -68,6 +68,15 @@ function toLocalDateKey(date) {
   return `${y}-${m}-${day}`;
 }
 
+function toLocalTimeLabel(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (!Number.isFinite(d.getTime())) return String(isoStr).slice(11, 16);
+  const h = String(d.getHours()).padStart(2, '0');
+  const m = String(d.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
 function readCookie(name) {
   const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
   return m ? decodeURIComponent(m[1]) : '';
@@ -173,9 +182,9 @@ export class IstinaAdmin extends LitElement {
     this.masters = [];
     this.ratings = [];
     this.settings = {
-      siteTitle: 'Истина — студия спа и массажа',
+      siteTitle: 'Истина, студия спа и массажа',
       siteDescription:
-        'Истина — студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
+        'Истина, студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
       bookingUrl: 'https://dikidi.net/',
       address: 'ул. 40 лет Победы, 1, Волжский',
       addressHint: '',
@@ -805,7 +814,7 @@ export class IstinaAdmin extends LitElement {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Не удалось загрузить видео');
       this.editMasterVideoUrl = data.videoUrl;
-      this._notify('видео загружено — нажмите «сохранить мастера»');
+      this._notify('видео загружено, нажмите «сохранить мастера»');
     } catch (err) {
       this._notify(err.message);
     }
@@ -1196,7 +1205,12 @@ export class IstinaAdmin extends LitElement {
     e.preventDefault();
     if (!this.editingApptId) return;
     try {
-      const startDate = new Date(`${this.editApptDate}T${this.editApptTime}:00`);
+      const cleanDate = String(this.editApptDate || '').trim();
+      const cleanTime = String(this.editApptTime || '12:00').trim().slice(0, 5);
+      const startDate = new Date(`${cleanDate}T${cleanTime}:00`);
+      if (!cleanDate || !Number.isFinite(startDate.getTime())) {
+        throw new Error('укажите корректную дату и время записи');
+      }
       const endDate = new Date(startDate.getTime() + (Number(this.editApptDuration) || 60) * 60000);
       const startIso = startDate.toISOString();
       const endIso = endDate.toISOString();
@@ -1475,7 +1489,7 @@ export class IstinaAdmin extends LitElement {
                           ? dayAppts.map((a) => {
                               const cl = clientMap.get(a.clientId);
                               const ms = masterMap.get(a.masterId);
-                              const timeRange = `${String(a.startAt || '').slice(11, 16)} - ${String(a.endAt || '').slice(11, 16)}`;
+                              const timeRange = `${toLocalTimeLabel(a.startAt)} - ${toLocalTimeLabel(a.endAt)}`;
                               return html`
                                 <div class="admin-list-row">
                                   <div>
@@ -1894,7 +1908,7 @@ export class IstinaAdmin extends LitElement {
                   <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
                     <h2 class="admin-h2">конструктор райдера гостя</h2>
                     <p class="admin-sub">
-                      добавляйте вопросы, меняйте порядок и сохраняйте — изменения сразу появятся у клиентов
+                      добавляйте вопросы, меняйте порядок и сохраняйте, изменения сразу появятся у клиентов
                     </p>
                     <div class="admin-row-actions">
                       <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
@@ -2544,7 +2558,7 @@ export class IstinaAdmin extends LitElement {
                           this.editMasterName = '';
                           this.editMasterExp = 5;
                           this.editMasterBio = '';
-                          this.editMasterVideoUrl = '/assets/hero-flower.mp4';
+                          this.editMasterVideoUrl = '';
                         }}
                       >
                         + новый мастер
@@ -2597,7 +2611,7 @@ export class IstinaAdmin extends LitElement {
                               class="btn-secondary home-cta-btn"
                               @click=${() => {
                                 this.editMasterVideoUrl = '';
-                                this._notify('видео убрано — нажмите «сохранить мастера»');
+                                this._notify('видео убрано, нажмите «сохранить мастера»');
                               }}
                             >
                               убрать видео
@@ -2630,7 +2644,7 @@ export class IstinaAdmin extends LitElement {
                         `
                       : html`
                           <div class="admin-empty">
-                            видео не загружено — кнопка «познакомиться с мастером» у клиента скрыта
+                            видео не загружено, кнопка «познакомиться с мастером» у клиента скрыта
                           </div>
                         `}
                   </div>
@@ -2678,7 +2692,7 @@ export class IstinaAdmin extends LitElement {
                         <span class="admin-push-preview-time">https</span>
                       </div>
                       <div class="admin-push-preview-title">
-                        ${this.settings.siteTitle || 'Истина — студия спа и массажа'}
+                        ${this.settings.siteTitle || 'Истина, студия спа и массажа'}
                       </div>
                       <div class="admin-push-preview-body">
                         ${this.settings.siteDescription || 'Описание студии'}
@@ -2720,12 +2734,16 @@ export class IstinaAdmin extends LitElement {
                                 type="button"
                                 class="admin-chip"
                                 @click=${async () => {
-                                  this.settings = { ...this.settings, siteIconUrl: '' };
-                                  await this._api('/api/istina/settings', {
-                                    method: 'PATCH',
-                                    body: { siteIconUrl: '' },
-                                  });
-                                  this._notify('иконка сайта убрана');
+                                  try {
+                                    await this._api('/api/istina/settings', {
+                                      method: 'PATCH',
+                                      body: { siteIconUrl: '' },
+                                    });
+                                    this.settings = { ...this.settings, siteIconUrl: '' };
+                                    this._notify('иконка сайта убрана');
+                                  } catch (err) {
+                                    this._notify(err.message || 'не удалось убрать иконку');
+                                  }
                                 }}
                               >
                                 убрать

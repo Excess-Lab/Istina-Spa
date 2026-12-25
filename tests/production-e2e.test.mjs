@@ -471,3 +471,111 @@ test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/expor
     await srv.close();
   }
 });
+
+test('E2E Audit Regression: модерация бонуса за отзыв, слияние райдера и заметок, валидация статуса записи и 152-ФЗ очистка', async () => {
+  const { env, totpSecret } = makeAdminEnv();
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    const admin = await loginAdmin(srv.baseUrl, totpSecret);
+    const { client } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-audit-reg-1',
+      fullName: 'Ольга Аудит',
+      phone: '+79994445566',
+    });
+    const clientCookie = yandexOAuth.createClientSessionCookie(client.id).split(';')[0];
+
+    // 1. Сохранение ответов райдера и отдельной заметки массажисту не затирают друг друга
+    const r1 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { intensity: 3, zones: ['спина'] } }),
+    });
+    assert.equal(r1.status, 200);
+
+    const r2 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ masseurNotes: 'аккуратнее с левым плечом' }),
+    });
+    assert.equal(r2.status, 200);
+    const r2Data = await r2.json();
+    assert.deepEqual(r2Data.rider.answers, { intensity: 3, zones: ['спина'] });
+    assert.equal(r2Data.rider.masseurNotes, 'аккуратнее с левым плечом');
+
+    const r3 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { intensity: 4 } }),
+    });
+    assert.equal(r3.status, 200);
+    const r3Data = await r3.json();
+    assert.deepEqual(r3Data.rider.answers, { intensity: 4 });
+    assert.equal(r3Data.rider.masseurNotes, 'аккуратнее с левым плечом');
+
+    // 2. Модерация бонуса за отзыв работает (раньше падала с ReferenceError: adminSession)
+    const claimRes = await fetch(`${srv.baseUrl}/api/client/review-bonus/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({}),
+    });
+    assert.equal(claimRes.status, 200);
+
+    const resolveRes = await fetch(`${srv.baseUrl}/api/istina/review-bonus/${client.id}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ decision: 'approve' }),
+    });
+    assert.equal(resolveRes.status, 200);
+    const resolved = await resolveRes.json();
+    assert.equal(resolved.claim.status, 'approved');
+    assert.equal(resolved.claim.resolvedBy, 'admin@istinaspa.ru');
+    assert.equal(resolved.account.points, 1000);
+
+    // При отключённой акции новая заявка отклоняется с 403
+    const offRes = await fetch(`${srv.baseUrl}/api/istina/settings`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ reviewBonusEnabled: false }),
+    });
+    assert.equal(offRes.status, 200);
+    const { client: client2 } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-audit-reg-2',
+      fullName: 'Ирина',
+    });
+    const c2Cookie = yandexOAuth.createClientSessionCookie(client2.id).split(';')[0];
+    const blockedClaim = await fetch(`${srv.baseUrl}/api/client/review-bonus/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: c2Cookie, origin: srv.baseUrl },
+      body: JSON.stringify({}),
+    });
+    assert.equal(blockedClaim.status, 403);
+
+    // 3. Некорректный статус записи возвращает 400
+    const appt = await srv.app.store.createAppointment({
+      clientId: client.id,
+      startAt: '2026-12-26T10:00:00.000Z',
+      endAt: '2026-12-26T11:00:00.000Z',
+    });
+    const badStatusRes = await fetch(`${srv.baseUrl}/api/istina/appointments/${appt.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ status: 'hacked_status' }),
+    });
+    assert.equal(badStatusRes.status, 400);
+
+    // 4. Админское удаление по 152-ФЗ чистит райдер и кэш клиента
+    const adminDel = await fetch(`${srv.baseUrl}/api/istina/privacy/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ phone: '+79994445566' }),
+    });
+    assert.equal(adminDel.status, 200);
+    const dashAfter = await (await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: clientCookie } })).json();
+    assert.equal(dashAfter.rider, null);
+    assert.equal(dashAfter.reviewBonus, null);
+  } finally {
+    await srv.close();
+  }
+});

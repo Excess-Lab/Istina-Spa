@@ -649,6 +649,9 @@ export class IstinaHome extends LitElement {
           if (dash.profile.heightCm) this.guestHeightCm = dash.profile.heightCm;
           if (dash.profile.weightKg) this.guestWeightKg = dash.profile.weightKg;
         }
+        if (dash.rider && typeof dash.rider.masseurNotes === 'string' && !this.masseurNotes) {
+          this.masseurNotes = dash.rider.masseurNotes;
+        }
       }
     } catch {
       // Сервер недоступен — показываем честные пустые состояния

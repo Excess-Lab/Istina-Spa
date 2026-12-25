@@ -58,6 +58,7 @@ export class IstinaApp extends LitElement {
     weightKg: { type: Number },
     guestName: { type: String },
     nameShake: { type: Boolean },
+    nameError: { type: String },
     hintNext: { type: Boolean },
     metricTick: { type: Boolean },
     authLoading: { type: Boolean },
@@ -87,6 +88,7 @@ export class IstinaApp extends LitElement {
     this.weightKg = DEFAULT_WEIGHT_KG;
     this.guestName = '';
     this.nameShake = false;
+    this.nameError = '';
     this.hintNext = false;
     this.metricTick = false;
     this.authLoading = false;
@@ -496,6 +498,10 @@ export class IstinaApp extends LitElement {
     clearTimeout(this._bannerHideTimer);
     clearTimeout(this._bannerLeaveTimer);
     clearTimeout(this._waveTimer);
+    clearTimeout(this._noticeTimer);
+    clearTimeout(this._notifCloseTimer);
+    clearTimeout(this._homeMorphTimer);
+    clearTimeout(this._metricsSaveTimer);
     this._stopHold();
   }
 
@@ -572,7 +578,8 @@ export class IstinaApp extends LitElement {
       } else if (nextStage === 'farewell') {
         this._stageTimer = setTimeout(() => {
           if (this.stage === 'farewell') {
-            const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
+            this.nameError = '';
+    const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
             this.dispatchEvent(
               new CustomEvent('istina:onboarding-complete', {
                 bubbles: true,
@@ -679,6 +686,7 @@ export class IstinaApp extends LitElement {
       return;
     }
 
+    this.nameError = '';
     const birth = parseBirthDayMonth(this.birthDay, this.birthMonth);
     // Сохраняем параметры онбординга в зашифрованную БД, если клиент вошёл через Яндекс ID.
     if (this._authenticatedClient) {
@@ -943,12 +951,14 @@ export class IstinaApp extends LitElement {
               .value=${this.guestName}
               @input=${(e) => {
                 this.guestName = e.target.value;
+                if (this.nameError) this.nameError = '';
               }}
               @keydown=${(e) => {
                 if (e.key === 'Enter') this._submitName();
               }}
             />
           </label>
+          ${this.nameError ? html`<p class="login-error">${this.nameError}</p>` : nothing}
           <div class="sheet-actions">
             <button
               type="button"

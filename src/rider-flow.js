@@ -84,7 +84,7 @@ export class IstinaRiderFlow extends LitElement {
   }
 
   _isSingleChoice(step) {
-    return step?.type === 'single' || step?.selectionMode === 'single';
+    return step?.selectionMode === 'single' || (step?.type === 'single' && step?.selectionMode !== 'multi');
   }
 
   _toggleChoice(step, option) {

@@ -126,6 +126,21 @@ export function createMvpExtension({ keyRing, pool = null }) {
     );
   }
 
+  function persistBroadcastReadBy() {
+    const serialized = {};
+    for (const [notifId, readers] of broadcastReadBy.entries()) {
+      if (readers && readers.size > 0) {
+        serialized[String(notifId)] = [...readers];
+      }
+    }
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('broadcast_read_by', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(serialized)],
+    );
+  }
+
   function getSettings() {
     return structuredClone(settings);
   }
@@ -671,11 +686,15 @@ export function createMvpExtension({ keyRing, pool = null }) {
   }
 
   // --- Client Rider Answers & Masseur Notes ---
-  function saveClientRider(clientId, { answers = {}, masseurNotes = '' }) {
+  function saveClientRider(clientId, { answers, masseurNotes } = {}) {
     const cid = Number(clientId);
+    const existing = getClientRider(cid);
     const payload = {
-      answers,
-      masseurNotes: String(masseurNotes || '').trim().slice(0, 500),
+      answers: answers !== undefined ? answers || {} : existing?.answers || {},
+      masseurNotes:
+        masseurNotes !== undefined
+          ? String(masseurNotes || '').trim().slice(0, 500)
+          : String(existing?.masseurNotes || '').trim().slice(0, 500),
       updatedAt: new Date().toISOString(),
     };
     const enc = encryptField(keyRing, JSON.stringify(payload), { aad: `riders:data:${cid}` });
@@ -759,6 +778,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
         if (!readers.has(cid)) {
           readers.add(cid);
           updated += 1;
+          persistBroadcastReadBy();
         }
         continue;
       }
@@ -799,6 +819,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const cid = Number(clientId);
     if (!Number.isFinite(cid) || cid <= 0) {
       throw Object.assign(new Error('Invalid clientId.'), { statusCode: 400 });
+    }
+    if (!settings.reviewBonusEnabled) {
+      throw Object.assign(new Error('Акция бонусов за отзыв сейчас отключена.'), { statusCode: 403 });
     }
     const existing = reviewBonusClaims.get(cid);
     if (existing && (existing.status === 'pending' || existing.status === 'approved')) {
@@ -863,9 +886,11 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const [id, n] of notifications.entries()) {
       if (n.clientId === cid) notifications.delete(id);
     }
+    let broadcastChanged = false;
     for (const readers of broadcastReadBy.values()) {
-      readers.delete(cid);
+      if (readers.delete(cid)) broadcastChanged = true;
     }
+    if (broadcastChanged) persistBroadcastReadBy();
   }
 
   async function hydrateFromPostgres() {
@@ -882,6 +907,20 @@ export function createMvpExtension({ keyRing, pool = null }) {
         for (const c of rbRes.rows[0].value_json) {
           if (c && Number.isFinite(Number(c.clientId))) {
             reviewBonusClaims.set(Number(c.clientId), c);
+          }
+        }
+      }
+
+      const brRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'broadcast_read_by'");
+      if (brRes.rows[0]?.value_json && typeof brRes.rows[0].value_json === 'object') {
+        broadcastReadBy.clear();
+        for (const [k, arr] of Object.entries(brRes.rows[0].value_json)) {
+          const nid = Number(k);
+          if (Number.isFinite(nid) && Array.isArray(arr)) {
+            broadcastReadBy.set(
+              nid,
+              new Set(arr.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)),
+            );
           }
         }
       }

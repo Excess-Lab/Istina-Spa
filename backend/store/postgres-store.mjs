@@ -441,6 +441,10 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
         );
       }
     }
+    const ALLOWED_APPT_STATUSES = new Set(['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show']);
+    if (patch.status !== undefined && !ALLOWED_APPT_STATUSES.has(String(patch.status))) {
+      throw Object.assign(new Error('Некорректный статус записи.'), { statusCode: 400 });
+    }
     const sets = ['updated_at = NOW()'];
     const params = [Number(id)];
     if (patch.status) {
@@ -456,7 +460,12 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       sets.push(`end_at = $${params.length}`);
     }
     if (patch.masterId !== undefined) {
-      params.push(patch.masterId ? Number(patch.masterId) : null);
+      let safeMasterId = patch.masterId ? Number(patch.masterId) : null;
+      if (safeMasterId) {
+        const mExists = await db.query('SELECT id FROM masters WHERE id = $1', [safeMasterId]);
+        if (!mExists.rows.length) safeMasterId = null;
+      }
+      params.push(safeMasterId);
       sets.push(`master_id = $${params.length}`);
     }
     if (patch.notes !== undefined) {
