@@ -117,9 +117,9 @@ export class IstinaWinterFrost extends HTMLElement {
   attributeChangedCallback(name, _oldVal, newVal) {
     if (name === 'data-closing' && this._alive) {
       if (newVal === 'true') {
-        this._animateTo(0, 1100);
+        this._animateTo(0, 2000);
       } else if (newVal === 'false' && this._gl) {
-        this._animateTo(1, 1350);
+        this._animateTo(1, 2000);
       }
     }
   }
@@ -214,8 +214,8 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Быстрое плавное промерзание стекла
-    this._animateTo(1, 1350);
+    // Плавное 2-секундное промерзание стекла
+    this._animateTo(1, 2000);
   }
 
   _animateTo(target, durationMs) {
