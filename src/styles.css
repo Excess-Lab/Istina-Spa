@@ -4700,6 +4700,27 @@ input[type='range']:active::-moz-range-thumb {
   mix-blend-mode: overlay;
 }
 
+.cert-card-3d-face--pure {
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  padding: 20px 22px;
+}
+
+.cert-card-center-logo {
+  position: relative;
+  z-index: 1;
+  width: 132px;
+  height: auto;
+  color: rgba(56, 33, 27, 0.88);
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.48));
+}
+
+.cert-card-kind--top {
+  position: relative;
+  z-index: 1;
+}
+
 .cert-card-top {
   position: relative;
   z-index: 1;
