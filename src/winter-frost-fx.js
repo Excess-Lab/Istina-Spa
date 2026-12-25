@@ -1,22 +1,146 @@
 /*
-  Процедурная генерация плотного рельефного инея (вихревые перьевые пластины льда
-  на тёмном размытом стекле) в реальном времени на Canvas 2D.
-  Каждый запуск строит уникальное поле течения (curl/swirl flow-field) и плавно
-  наращивает плотные серебристо-ледяные веера с микротенями по всему экрану.
+  Фотореалистичный процедурный иней на WebGL GLSL (domain-warped ridged fBm +
+  нормали рельефа и спекулярный ледяной свет). Кристаллы льда плавно
+  промерзают по стеклу в реальном времени на GPU (60/120fps) при открытии
+  любой шторки в зимнем режиме (`seasonalEffect === 'snow'`).
 */
+const VERT_SRC = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `
+precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_res;
+uniform float u_progress;
+uniform float u_seed;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  for (int i = 0; i < 3; i++) {
+    v += a * noise(p);
+    p = ROT * p * 2.08 + vec2(13.7, 29.1);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float ridgedFbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.56;
+  float w = 1.0;
+  for (int i = 0; i < 4; i++) {
+    float n = 1.0 - abs(noise(p) * 2.0 - 1.0);
+    n = n * n;
+    n *= w;
+    w = clamp(n * 1.75, 0.0, 1.0);
+    v += n * a;
+    p = ROT * p * 2.18 + vec2(7.3, 19.4);
+    a *= 0.52;
+  }
+  return v;
+}
+
+float frostHeight(vec2 p) {
+  vec2 q = vec2(fbm(p + vec2(u_seed, 1.4)), fbm(p + vec2(5.2, u_seed * 0.7)));
+  vec2 r = vec2(
+    fbm(p + 2.6 * q + vec2(1.7, 9.2)),
+    fbm(p + 2.6 * q + vec2(8.3, 2.8))
+  );
+  float broad = ridgedFbm(p * 1.45 + 2.4 * r);
+  float fine = ridgedFbm(p * 4.8 + 1.5 * q);
+  return broad * 0.62 + fine * 0.38;
+}
+
+void main() {
+  vec2 aspect = vec2(u_res.x / min(u_res.x, u_res.y), u_res.y / min(u_res.x, u_res.y));
+  vec2 p = (v_uv - 0.5) * aspect * 3.1 + vec2(u_seed * 3.7, u_seed * 2.1);
+
+  float h = frostHeight(p);
+  // Рельефные нормали для реалистичного ледяного блика и глубины
+  float eps = 0.014;
+  float hx = frostHeight(p + vec2(eps, 0.0));
+  float hy = frostHeight(p + vec2(0.0, eps));
+  vec3 normal = normalize(vec3((h - hx) * 7.5, (h - hy) * 7.5, 0.42));
+
+  vec3 lightDir1 = normalize(vec3(-0.45, 0.65, 0.62));
+  vec3 lightDir2 = normalize(vec3(0.55, -0.35, 0.75));
+  float diff = max(dot(normal, lightDir1), 0.0) * 0.72 + max(dot(normal, lightDir2), 0.0) * 0.28;
+  float spec = pow(max(dot(reflect(-lightDir1, normal), vec3(0.0, 0.0, 1.0)), 0.0), 14.0);
+
+  // Органическое промерзание от краёв к центру по мере роста u_progress (0 -> 1)
+  vec2 centered = (v_uv - 0.5) * 2.0;
+  float edge = clamp(length(centered * vec2(1.05, 0.86)), 0.0, 1.45);
+  float growthNoise = fbm(p * 0.85 + vec2(2.4, 6.1));
+  float freezeField = edge * 0.52 + growthNoise * 0.55 + h * 0.35;
+  float front = mix(1.65, -0.15, clamp(u_progress, 0.0, 1.0));
+  float mask = smoothstep(front - 0.22, front + 0.26, freezeField);
+
+  // Глубокая тёмно-ледяная палитра + серебристо-белые гребни кристаллов
+  float ridge = smoothstep(0.32, 0.86, h);
+  vec3 deepIce = vec3(0.07, 0.085, 0.105);
+  vec3 midFrost = vec3(0.34, 0.38, 0.43);
+  vec3 brightCrystal = vec3(0.86, 0.90, 0.95);
+
+  vec3 col = mix(deepIce, midFrost, ridge * 0.85 + diff * 0.28);
+  col = mix(col, brightCrystal, pow(ridge, 2.2) * 0.75 + spec * 0.65);
+
+  // Плотность покрытия: густой рельефный иней с мягким затемнением стекла
+  float alpha = mask * clamp(0.46 + ridge * 0.38 + edge * 0.14, 0.0, 0.84);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+function compileShader(gl, type, source) {
+  const sh = gl.createShader(type);
+  if (!sh) return null;
+  gl.shaderSource(sh, source);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    gl.deleteShader(sh);
+    return null;
+  }
+  return sh;
+}
+
 export class IstinaWinterFrost extends HTMLElement {
   constructor() {
     super();
     this._canvas = null;
-    this._ctx = null;
+    this._gl = null;
+    this._prog = null;
+    this._uRes = null;
+    this._uProgress = null;
+    this._uSeed = null;
     this._raf = 0;
-    this._plumes = [];
-    this._width = 0;
-    this._height = 0;
-    this._phaseA = 0;
-    this._phaseB = 0;
-    this._phaseC = 0;
-    this._onResize = () => this._setup();
+    this._seed = Math.random() * 100;
+    this._progress = 0;
+    this._onResize = () => this._resize();
   }
 
   connectedCallback() {
@@ -25,9 +149,9 @@ export class IstinaWinterFrost extends HTMLElement {
       this._canvas.className = 'winter-frost-canvas-el';
       this._canvas.setAttribute('aria-hidden', 'true');
       this.appendChild(this._canvas);
-      this._ctx = this._canvas.getContext('2d');
     }
-    this._setup();
+    this._seed = Math.random() * 100;
+    this._initWebGL();
     window.addEventListener('resize', this._onResize);
   }
 
@@ -43,48 +167,54 @@ export class IstinaWinterFrost extends HTMLElement {
     }
   }
 
-  _flowAngle(x, y) {
-    const nx = x * 0.011;
-    const ny = y * 0.011;
-    const a1 = Math.sin(nx * 1.4 + this._phaseA) * Math.cos(ny * 1.3 + this._phaseB) * 2.6;
-    const a2 = Math.cos(nx * 2.9 - ny * 2.2 + this._phaseC) * 1.15;
-    return a1 + a2;
-  }
-
-  _setup() {
+  _initWebGL() {
     this._stop();
-    if (!this._canvas || !this._ctx) return;
-    const rect = this.getBoundingClientRect();
-    const w = Math.max(320, Math.round(rect.width || window.innerWidth || 440));
-    const h = Math.max(480, Math.round(rect.height || window.innerHeight || 956));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this._width = w;
-    this._height = h;
-    this._canvas.width = Math.round(w * dpr);
-    this._canvas.height = Math.round(h * dpr);
-    this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this._ctx.clearRect(0, 0, w, h);
+    if (!this._canvas) return;
+    const gl = this._canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
+    if (!gl) return;
+    this._gl = gl;
 
-    this._phaseA = Math.random() * Math.PI * 2;
-    this._phaseB = Math.random() * Math.PI * 2;
-    this._phaseC = Math.random() * Math.PI * 2;
-    this._plumes = this._createPlumeSeeds(w, h);
+    const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) return;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+
+    this._prog = prog;
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    this._uRes = gl.getUniformLocation(prog, 'u_res');
+    this._uProgress = gl.getUniformLocation(prog, 'u_progress');
+    this._uSeed = gl.getUniformLocation(prog, 'u_seed');
+
+    this._resize();
 
     const reduced =
       typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
     if (reduced) {
-      for (let i = 0; i < 65 && this._plumes.length > 0; i += 1) {
-        this._stepGrowth(1.8);
-      }
+      this._progress = 1;
+      this._draw();
       return;
     }
 
-    let lastTs = performance.now();
+    const startTs = performance.now();
+    const durationMs = 950;
     const tick = (now) => {
-      const dt = Math.min(0.04, Math.max(0.008, (now - lastTs) / 1000));
-      lastTs = now;
-      this._stepGrowth(dt * 60);
-      if (this._plumes.length > 0) {
+      const t = Math.min(1, Math.max(0, (now - startTs) / durationMs));
+      // Плавное экспоненциальное нарастание (ease-out)
+      this._progress = 1 - Math.pow(1 - t, 3);
+      this._draw();
+      if (t < 1) {
         this._raf = requestAnimationFrame(tick);
       } else {
         this._raf = 0;
@@ -93,142 +223,28 @@ export class IstinaWinterFrost extends HTMLElement {
     this._raf = requestAnimationFrame(tick);
   }
 
-  _createPlumeSeeds(w, h) {
-    const plumes = [];
-    const rand = (min, max) => min + Math.random() * (max - min);
-    // Сверхплотная сетка центров кристаллизации без пустых просветов (батч в 3 stroke() за кадр)
-    const cols = 9;
-    const rows = 15;
-    const cellW = w / cols;
-    const cellH = h / rows;
-
-    for (let r = 0; r <= rows; r += 1) {
-      for (let c = 0; c <= cols; c += 1) {
-        const x = c * cellW + rand(-cellW * 0.45, cellW * 0.45);
-        const y = r * cellH + rand(-cellH * 0.45, cellH * 0.45);
-        const cx = (x / w) * 2 - 1;
-        const cy = (y / h) * 2 - 1;
-        const edgeDist = Math.min(1.4, Math.hypot(cx, cy));
-        const delay = Math.max(0, (1.15 - edgeDist) * 10 + rand(0, 5));
-        const baseAng = this._flowAngle(x, y) + rand(-0.5, 0.5);
-        const fanCount = Math.floor(rand(5, 8));
-
-        for (let f = 0; f < fanCount; f += 1) {
-          const fanOffset = (f - (fanCount - 1) / 2) * rand(0.17, 0.25);
-          plumes.push({
-            x: x + rand(-10, 10),
-            y: y + rand(-10, 10),
-            angle: baseAng + fanOffset,
-            age: 0,
-            maxLife: rand(56, 108) * (0.85 + edgeDist * 0.22),
-            speed: rand(3.6, 5.4),
-            strands: Math.floor(rand(4, 7)),
-            strandGap: rand(2.3, 3.6),
-            curve: (Math.random() < 0.5 ? -1 : 1) * rand(0.028, 0.068),
-            delay: delay + f * 0.45,
-          });
-        }
-      }
-    }
-    return plumes;
+  _resize() {
+    if (!this._canvas || !this._gl) return;
+    const rect = this.getBoundingClientRect();
+    const w = Math.max(320, Math.round(rect.width || window.innerWidth || 440));
+    const h = Math.max(480, Math.round(rect.height || window.innerHeight || 956));
+    // Лёгкий масштаб 1.0x — минимальная нагрузка на GPU и 0% CPU после завершения анимации
+    this._canvas.width = w;
+    this._canvas.height = h;
+    this._gl.viewport(0, 0, this._canvas.width, this._canvas.height);
+    this._draw();
   }
 
-  _stepGrowth(stepFactor) {
-    const ctx = this._ctx;
-    if (!ctx) return;
-    const active = [];
-    const shadowSegs = [];
-    const lightSegs = [];
-    const sparkSegs = [];
-
-    for (let i = 0; i < this._plumes.length; i += 1) {
-      const p = this._plumes[i];
-      if (p.delay > 0) {
-        p.delay -= stepFactor;
-        active.push(p);
-        continue;
-      }
-
-      const prevX = p.x;
-      const prevY = p.y;
-      const progress = p.age / p.maxLife;
-      const dist = p.speed * stepFactor * (1 - progress * 0.28);
-
-      const flow = this._flowAngle(p.x, p.y);
-      const diff = Math.atan2(Math.sin(flow - p.angle), Math.cos(flow - p.angle));
-      p.angle += diff * 0.085 * stepFactor + p.curve * stepFactor;
-      p.x += Math.cos(p.angle) * dist;
-      p.y += Math.sin(p.angle) * dist;
-      p.age += dist;
-
-      const env = Math.sin(Math.min(1, progress) * Math.PI);
-      const perpX = -Math.sin(p.angle);
-      const perpY = Math.cos(p.angle);
-
-      for (let s = 0; s < p.strands; s += 1) {
-        const offset = (s - (p.strands - 1) / 2) * p.strandGap * (0.55 + 0.55 * env);
-        const sx0 = prevX + perpX * offset;
-        const sy0 = prevY + perpY * offset;
-        const sx1 = p.x + perpX * offset;
-        const sy1 = p.y + perpY * offset;
-        shadowSegs.push(sx0 + 0.9, sy0 + 1.0, sx1 + 0.9, sy1 + 1.0);
-        if (s === Math.floor(p.strands / 2)) {
-          sparkSegs.push(sx0, sy0, sx1, sy1);
-        } else {
-          lightSegs.push(sx0, sy0, sx1, sy1);
-        }
-      }
-
-      if (Math.random() < 0.34) {
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const twigAng = p.angle + side * (0.65 + Math.random() * 0.45);
-        const twigLen = 4 + Math.random() * 8 * env;
-        sparkSegs.push(p.x, p.y, p.x + Math.cos(twigAng) * twigLen, p.y + Math.sin(twigAng) * twigLen);
-      }
-
-      if (p.age < p.maxLife && p.x > -24 && p.x < this._width + 24 && p.y > -24 && p.y < this._height + 24) {
-        active.push(p);
-      }
-    }
-
-    // Батчинг всех штрихов в 3 вызова stroke() за кадр (<1.5ms на мобильных!)
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (shadowSegs.length) {
-      ctx.strokeStyle = 'rgba(10, 12, 16, 0.28)';
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      for (let i = 0; i < shadowSegs.length; i += 4) {
-        ctx.moveTo(shadowSegs[i], shadowSegs[i + 1]);
-        ctx.lineTo(shadowSegs[i + 2], shadowSegs[i + 3]);
-      }
-      ctx.stroke();
-    }
-
-    if (lightSegs.length) {
-      ctx.strokeStyle = 'rgba(206, 218, 230, 0.24)';
-      ctx.lineWidth = 1.05;
-      ctx.beginPath();
-      for (let i = 0; i < lightSegs.length; i += 4) {
-        ctx.moveTo(lightSegs[i], lightSegs[i + 1]);
-        ctx.lineTo(lightSegs[i + 2], lightSegs[i + 3]);
-      }
-      ctx.stroke();
-    }
-
-    if (sparkSegs.length) {
-      ctx.strokeStyle = 'rgba(236, 242, 248, 0.38)';
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      for (let i = 0; i < sparkSegs.length; i += 4) {
-        ctx.moveTo(sparkSegs[i], sparkSegs[i + 1]);
-        ctx.lineTo(sparkSegs[i + 2], sparkSegs[i + 3]);
-      }
-      ctx.stroke();
-    }
-
-    this._plumes = active;
+  _draw() {
+    const gl = this._gl;
+    if (!gl || !this._prog) return;
+    gl.useProgram(this._prog);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(this._uRes, this._canvas.width, this._canvas.height);
+    gl.uniform1f(this._uProgress, this._progress);
+    gl.uniform1f(this._uSeed, this._seed);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }
 
