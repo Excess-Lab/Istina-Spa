@@ -47,6 +47,7 @@ import {
 import { preloadStudioMap3d } from './studio-map-3d.js';
 import './rider-flow.js';
 import './seasonal-fx.js';
+import './winter-frost-fx.js';
 
 // Вкладки нижнего таббара: все свёрстанные и работающие разделы MVP (неготовые скрыты)
 const TABS = Object.freeze([
@@ -3506,6 +3507,9 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
+      ${this.studioConfig?.seasonalEffect === 'snow' && this.activeSheet
+        ? html`<istina-winter-frost class="${this.closingSheet ? 'is-closing' : ''}"></istina-winter-frost>`
+        : nothing}
       ${this.studioConfig?.seasonalEffect && this.studioConfig.seasonalEffect !== 'none'
         ? html`<istina-seasonal-fx .effect=${this.studioConfig.seasonalEffect}></istina-seasonal-fx>`
         : nothing}
