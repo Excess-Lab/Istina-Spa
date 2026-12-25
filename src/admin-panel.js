@@ -103,6 +103,7 @@ export class IstinaAdmin extends LitElement {
     settings: { type: Object },
     redeemCode: { type: String },
     redeemPoints: { type: Number },
+    redeemServicePrice: { type: Number },
     newSubTitle: { type: String },
     newSubTotal: { type: Number },
     newSubClientId: { type: String },
@@ -222,6 +223,7 @@ export class IstinaAdmin extends LitElement {
     };
     this.redeemCode = '';
     this.redeemPoints = 0;
+    this.redeemServicePrice = 0;
     this.newSubTitle = 'абонемент на 5 визитов';
     this.newSubTotal = 5;
     this.newSubClientId = '';
@@ -372,7 +374,7 @@ export class IstinaAdmin extends LitElement {
         reviewBonusRes,
       ] = await Promise.all([
         this._api('/api/istina/calendar'),
-        this._api('/api/istina/clients/search', { method: 'POST', body: { query: this.searchQuery } }),
+        this._api('/api/istina/clients/search', { method: 'POST', body: { query: '' } }),
         this._api('/api/istina/hints'),
         this._api('/api/istina/loyalty'),
         this._api('/api/istina/subscriptions'),
@@ -381,8 +383,8 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/settings'),
         this._api('/api/istina/ratings'),
         this._api('/api/istina/push'),
-        this._api('/api/istina/backups'),
-        this._api('/api/istina/audit?limit=40'),
+        this._api('/api/istina/backups').catch(() => ({ status: null, runs: [] })),
+        this._api('/api/istina/audit?limit=40').catch(() => ({ logs: [] })),
         this._api('/api/istina/services'),
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
         this._api('/api/istina/review-bonus').catch(() => ({ claims: [] })),
@@ -849,10 +851,15 @@ export class IstinaAdmin extends LitElement {
     try {
       const res = await this._api('/api/istina/loyalty/redeem', {
         method: 'POST',
-        body: { code: this.redeemCode, pointsToSpend: Number(this.redeemPoints) || 0 },
+        body: {
+          code: this.redeemCode,
+          pointsToSpend: Number(this.redeemPoints) || 0,
+          servicePriceRub: Number(this.redeemServicePrice) || 0,
+        },
       });
       this.redeemCode = '';
       this.redeemPoints = 0;
+      this.redeemServicePrice = 0;
       await this._loadAll();
       this._notify(`код принят, процедура: ${res.serviceTitle}`);
     } catch (err) {
@@ -2079,25 +2086,39 @@ export class IstinaAdmin extends LitElement {
                   </form>
 
                   <div class="admin-list">
-                    ${this.clients.length
-                      ? this.clients.map(
-                          (c) => html`
-                            <div class="admin-list-row">
-                              <div>
-                                <div class="admin-row-title">${c.fullName || 'без имени'}</div>
+                    ${(() => {
+                      const q = String(this.searchQuery || '').trim().toLowerCase();
+                      const loyaltyByClient = new Map((this.loyaltyAccounts || []).map((a) => [a.clientId, a]));
+                      const visibleClients = q
+                        ? (this.clients || []).filter((c) => {
+                            const hay = `${c.fullName || ''} ${c.phoneFormatted || ''} ${c.phone || ''} ${c.birthDate || ''} #${c.id}`.toLowerCase();
+                            return hay.includes(q);
+                          })
+                        : this.clients || [];
+                      return visibleClients.length
+                        ? visibleClients.map((c) => {
+                            const visits = Math.max(
+                              Number(c.visitsCount || 0),
+                              Number(loyaltyByClient.get(c.id)?.visitsCount || 0),
+                            );
+                            return html`
+                              <div class="admin-list-row">
+                                <div>
+                                  <div class="admin-row-title">${c.fullName || 'без имени'}</div>
+                                  <div class="admin-row-meta">
+                                    ${c.phoneFormatted || 'телефон не указан'}, визитов: ${visits}
+                                  </div>
+                                </div>
                                 <div class="admin-row-meta">
-                                  ${c.phoneFormatted || 'телефон не указан'}, визитов: ${c.visitsCount || 0}
+                                  ${c.birthDate ? `др ${c.birthDate}` : ''}
+                                  ${c.metadata?.heightCm ? `, ${c.metadata.heightCm} см` : ''}
+                                  ${c.metadata?.weightKg ? `, ${c.metadata.weightKg} кг` : ''}
                                 </div>
                               </div>
-                              <div class="admin-row-meta">
-                                ${c.birthDate ? `др ${c.birthDate}` : ''}
-                                ${c.metadata?.heightCm ? `, ${c.metadata.heightCm} см` : ''}
-                                ${c.metadata?.weightKg ? `, ${c.metadata.weightKg} кг` : ''}
-                              </div>
-                            </div>
-                          `,
-                        )
-                      : html`<div class="admin-empty">пока нет клиентов по этому запросу</div>`}
+                            `;
+                          })
+                        : html`<div class="admin-empty">пока нет клиентов по этому запросу</div>`;
+                    })()}
                   </div>
                 </div>
 
@@ -2422,6 +2443,19 @@ export class IstinaAdmin extends LitElement {
                         .value=${this.redeemCode}
                         @input=${(e) => {
                           this.redeemCode = e.target.value;
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>сумма услуги (₽, для проверки лимита ${this.settings.loyaltyMaxSpendPercent ?? 10}%)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        placeholder="например 5000"
+                        .value=${this.redeemServicePrice ? String(this.redeemServicePrice) : ''}
+                        @input=${(e) => {
+                          this.redeemServicePrice = Number(e.target.value) || 0;
                         }}
                       />
                     </label>
