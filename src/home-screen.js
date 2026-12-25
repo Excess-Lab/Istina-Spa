@@ -3534,6 +3534,7 @@ export class IstinaHome extends LitElement {
                 ? this._renderProgramsTab(data)
                 : this._renderProfileTab(data)}
         </div>
+        <div class="home-bottom-fade" aria-hidden="true"></div>
       </section>
 
       <!-- Нижний таббар: выровнен по карточкам, размытие только на капсуле, плавный индикатор -->

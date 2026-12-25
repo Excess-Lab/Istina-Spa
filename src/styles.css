@@ -878,7 +878,8 @@ istina-home {
 }
 
 .home-scroll:has(.home-main-view) {
-  overflow-y: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
 }
@@ -1475,23 +1476,23 @@ istina-home {
   color: rgba(0, 0, 0, 0.48);
 }
 
-/* Нижний таббар и круглый профиль строго по Figma 43:102 (left:15px, right:15px, bottom:19px) */
+/* Мягкое размытие и фейд снизу строго внутри серого прямоугольника .home-sheet */
 .home-bottom-fade {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 136px;
+  height: calc(env(safe-area-inset-bottom, 0px) + 88px);
   pointer-events: none;
-  backdrop-filter: blur(4.55px);
-  -webkit-backdrop-filter: blur(4.55px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
   background: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0) 18%,
-    rgba(249, 249, 249, 0.72) 70%,
-    rgba(249, 249, 249, 0.94) 100%
+    rgba(249, 249, 249, 0) 0%,
+    rgba(249, 249, 249, 0.72) 56%,
+    rgba(249, 249, 249, 0.96) 100%
   );
   z-index: 16;
 }
@@ -1500,7 +1501,7 @@ istina-home {
   position: absolute;
   left: 27px;
   right: 27px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
   z-index: 18;
   display: flex;
   align-items: center;
@@ -4316,15 +4317,17 @@ istina-aura-wave,
   transform: scale(0.985);
 }
 
-/* Мастера в Программах: 1 на всю ширину, 2+ листаются горизонтально с видимым краем следующего */
+/* Мастера в Программах: 1 на всю ширину, 2+ листаются горизонтально от края до края серого листа */
 .programs-masters-scroller {
   display: flex;
   gap: 10px;
+  margin: 0 -15px;
+  padding: 0 15px 2px;
+  scroll-padding-inline: 15px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding-bottom: 2px;
 }
 
 .programs-masters-scroller::-webkit-scrollbar {
