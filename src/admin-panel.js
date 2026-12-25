@@ -991,7 +991,7 @@ export class IstinaAdmin extends LitElement {
         },
         body: file,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Не удалось загрузить иконку');
       this.settings = { ...this.settings, ...data.settings };
       this._notify('иконка сайта обновлена');
@@ -2252,6 +2252,7 @@ export class IstinaAdmin extends LitElement {
                       <istina-rider-flow
                         .steps=${this.settings.riderTemplate?.length ? this.settings.riderTemplate : undefined}
                         .fontScale=${this.settings.riderFontScale ?? 100}
+                        .previewOnly=${true}
                         @istina:rider-saved=${() => this._notify('предпросмотр райдера пройден до конца')}
                         @istina:rider-close=${() => {}}
                       ></istina-rider-flow>

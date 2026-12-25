@@ -260,7 +260,12 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
     const upper = String(method || 'GET').toUpperCase();
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(upper);
 
-    if (path.startsWith('/api/istina/privacy/')) {
+    if (
+      path.startsWith('/api/istina/privacy/') ||
+      path.startsWith('/api/istina/backups') ||
+      path.startsWith('/api/istina/audit') ||
+      (isMutation && path.startsWith('/api/istina/settings'))
+    ) {
       return role === 'admin';
     }
     const isReadOnlyPost = READ_ONLY_POST_PATHS.some((p) => path.startsWith(p));

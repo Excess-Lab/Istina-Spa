@@ -154,11 +154,11 @@ export function createApp({
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
   const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
-  if (pgPool) {
-    mvp.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] mvp hydrate failed:', err?.message || err);
-    });
-  }
+  const mvpHydratePromise = pgPool
+    ? mvp.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] mvp hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
   const SITE_UPLOADS_DIR = join(process.cwd(), 'uploads/site');
   const ICON_MIME_TO_EXT = Object.freeze({
     'image/png': 'png',
@@ -201,11 +201,11 @@ export function createApp({
   }
 
   const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
-  if (pgPool) {
-    pushService.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] push hydrate failed:', err?.message || err);
-    });
-  }
+  const pushHydratePromise = pgPool
+    ? pushService.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] push hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
   const vkBackupService = createVkBackupService({
     keyRing: ring,
     env,
@@ -230,6 +230,7 @@ export function createApp({
         console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
       })
     : Promise.resolve();
+  const readyPromise = Promise.all([mvpHydratePromise, pushHydratePromise, vkHydratePromise]);
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -443,7 +444,12 @@ export function createApp({
             .filter((a) => a.status !== 'cancelled' && a.status !== 'completed' && Date.parse(a.endAt || a.startAt) >= nowMs - 15 * 60000)
             .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0] || null;
         const history = allAppointments
-          .filter((a) => a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs)
+          .filter(
+            (a) =>
+              a.status !== 'cancelled' &&
+              a.status !== 'no_show' &&
+              (a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs),
+          )
           .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
         const subscription = cid ? mvp.listSubscriptions().find((s) => s.clientId === cid) || null : null;
         const activeCertificates = cid
@@ -561,9 +567,19 @@ export function createApp({
           return sendJson(res, 429, { error: 'Too many OAuth attempts. Try again later.' });
         }
 
+        const oauthError = url.searchParams.get('error') || '';
+        const clearStateCookie = yandexOAuth.clearOAuthStateCookie();
+        if (oauthError) {
+          res.writeHead(302, {
+            location: `/?stage=login&authError=${encodeURIComponent(oauthError === 'access_denied' ? 'вход отменён' : 'ошибка входа через Яндекс ID')}`,
+            'set-cookie': clearStateCookie,
+            'cache-control': 'no-store',
+          });
+          res.end();
+          return;
+        }
         const stateToken = url.searchParams.get('state') || '';
         const code = url.searchParams.get('code') || '';
-        const clearStateCookie = yandexOAuth.clearOAuthStateCookie();
         const stateData = yandexOAuth.verifyState(stateToken, req.headers);
         if (!stateData) {
           return sendJson(
@@ -1574,10 +1590,11 @@ export function createApp({
     auth,
     vkBackupService,
     vkHydratePromise,
+    readyPromise,
     createHttpServer() {
       const server = createServer(handleRequest);
       server.headersTimeout = 15_000;
-      server.requestTimeout = 30_000;
+      server.requestTimeout = 180_000;
       server.on('close', () => {
         vkBackupService.stopScheduler();
       });
@@ -1591,9 +1608,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = String(process.env.HOST || '127.0.0.1');
   const app = createApp();
   const server = app.createHttpServer();
-  server.listen(port, host, () => {
-    console.log(`Istina-Spa backend listening on http://${host}:${port}`);
-    app.vkHydratePromise.finally(() => {
+  app.readyPromise.finally(() => {
+    server.listen(port, host, () => {
+      console.log(`Istina-Spa backend listening on http://${host}:${port}`);
       app.vkBackupService.startScheduler();
     });
   });

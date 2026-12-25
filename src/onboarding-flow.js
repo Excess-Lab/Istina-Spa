@@ -559,6 +559,11 @@ export class IstinaApp extends LitElement {
       }
     }
 
+    const authErrorParam = params.get('authError');
+    if (authErrorParam) {
+      this.authError = authErrorParam;
+    }
+
     const initial = params.get('stage');
     if (initial && STAGES.includes(initial)) {
       this.stage = initial;

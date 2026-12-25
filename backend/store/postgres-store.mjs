@@ -135,13 +135,54 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       return { client: decryptClientRow(existingRow), isNew: false };
     }
 
+    const normalizedPhone = normalizePhone(phone);
+    const normalizedEmail = normalizeEmail(email);
+
+    // Если клиента ранее завели в CRM по телефону, привязываем Yandex ID к существующей записи вместо 500 UNIQUE violation
+    if (normalizedPhone) {
+      const phoneCandidates = computeBlindIndexCandidates(keyRing, normalizedPhone, { context: 'clients:phone' });
+      const byPhone = await db.query(
+        'SELECT * FROM clients WHERE phone_bidx = ANY($1) AND anonymized_at IS NULL LIMIT 1',
+        [phoneCandidates],
+      );
+      if (byPhone.rows.length) {
+        const existingRow = byPhone.rows[0];
+        const prevMeta = existingRow.metadata_enc
+          ? decryptJson(keyRing, existingRow.metadata_enc, { aad: `clients:metadata:${existingRow.id}` })
+          : {};
+        const nextMeta = hasYandexMeta
+          ? { ...(prevMeta || {}), yandexProfile: { ...(prevMeta?.yandexProfile || {}), ...yandexProfile } }
+          : prevMeta;
+        const updated = await db.query(
+          `UPDATE clients
+           SET yandex_id_bidx = $2,
+               yandex_id_enc = $3,
+               email_bidx = COALESCE(email_bidx, $4),
+               email_enc = COALESCE(email_enc, $5),
+               metadata_enc = $6,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [
+            existingRow.id,
+            computeBlindIndex(keyRing, cleanYandexId, { context: 'clients:yandex_id' }),
+            encryptField(keyRing, cleanYandexId, { aad: `clients:yandex_id:${existingRow.id}` }),
+            normalizedEmail ? computeBlindIndex(keyRing, normalizedEmail, { context: 'clients:email' }) : null,
+            normalizedEmail ? encryptField(keyRing, normalizedEmail, { aad: `clients:email:${existingRow.id}` }) : null,
+            nextMeta && Object.keys(nextMeta).length
+              ? encryptJson(keyRing, nextMeta, { aad: `clients:metadata:${existingRow.id}` })
+              : existingRow.metadata_enc,
+          ],
+        );
+        return { client: decryptClientRow(updated.rows[0]), isNew: false };
+      }
+    }
+
     const dbClient = await db.connect();
     try {
       await dbClient.query('BEGIN');
       const seq = await dbClient.query("SELECT nextval(pg_get_serial_sequence('clients', 'id')) AS id");
       const id = Number(seq.rows[0].id);
-      const normalizedEmail = normalizeEmail(email);
-      const normalizedPhone = normalizePhone(phone);
       const initMeta = hasYandexMeta ? { yandexProfile } : null;
 
       const inserted = await dbClient.query(
@@ -549,6 +590,9 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     await db.query('DELETE FROM client_riders WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM client_notifications WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM push_subscriptions WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM loyalty_accounts WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('UPDATE subscriptions SET client_id = NULL WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('UPDATE certificates SET client_id = NULL WHERE client_id = $1', [client.id]).catch(() => {});
     return { found: true, clientId: client.id, anonymizedAt: new Date(res.rows[0].anonymized_at).toISOString() };
   }
 

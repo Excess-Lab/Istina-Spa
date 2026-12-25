@@ -55,6 +55,7 @@ export class IstinaRiderFlow extends LitElement {
     saving: { type: Boolean },
     shakeError: { type: Boolean },
     fontScale: { type: Number },
+    previewOnly: { type: Boolean },
   };
 
   constructor() {
@@ -332,6 +333,16 @@ export class IstinaRiderFlow extends LitElement {
       return;
     }
     this.saving = true;
+    if (this.previewOnly) {
+      this.dispatchEvent(
+        new CustomEvent('istina:rider-saved', {
+          bubbles: true,
+          detail: { answers: this.answers },
+        }),
+      );
+      this.saving = false;
+      return;
+    }
     try {
       const res = await fetch('/api/client/rider', {
         method: 'POST',
@@ -342,7 +353,7 @@ export class IstinaRiderFlow extends LitElement {
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         this.dispatchEvent(
-          new CustomEvent('istina:quick-toast', {
+          new CustomEvent('istina:toast', {
             bubbles: true,
             composed: true,
             detail: { text: errData.error || 'не удалось сохранить райдер, войдите в аккаунт' },
@@ -358,7 +369,7 @@ export class IstinaRiderFlow extends LitElement {
       );
     } catch {
       this.dispatchEvent(
-        new CustomEvent('istina:quick-toast', {
+        new CustomEvent('istina:toast', {
           bubbles: true,
           composed: true,
           detail: { text: 'нет связи с сервером, попробуйте ещё раз' },

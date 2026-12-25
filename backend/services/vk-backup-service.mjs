@@ -78,11 +78,11 @@ export function createVkBackupService({
       const { rows } = await pool.query(
         `SELECT id, target, status, filename, bytes, sha256, vk_attachment, actor_email, error_text, created_at
          FROM backup_runs
-         ORDER BY created_at ASC, id ASC
+         ORDER BY id DESC
          LIMIT 200`,
       );
       history.length = 0;
-      for (const r of rows) {
+      for (const r of rows.reverse()) {
         const id = Number(r.id);
         if (Number.isFinite(id) && id >= seqRun) seqRun = id + 1;
         history.push({

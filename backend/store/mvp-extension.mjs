@@ -133,11 +133,21 @@ export function createMvpExtension({ keyRing, pool = null }) {
   const reviewBonusClaims = new Map();
 
   function persistReviewBonusClaims() {
+    // ПДн (имя, логин, email) не храним открытым текстом в JSONB: они подтягиваются из шифрованной таблицы clients при чтении
+    const sanitized = [...reviewBonusClaims.values()].map((c) => ({
+      clientId: c.clientId,
+      status: c.status,
+      points: c.points,
+      createdAt: c.createdAt,
+      moderationEndsAt: c.moderationEndsAt,
+      resolvedAt: c.resolvedAt,
+      resolvedBy: c.resolvedBy,
+    }));
     pgExec(
       `INSERT INTO studio_settings (key, value_json, updated_at)
        VALUES ('review_bonus_claims', $1::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
-      [JSON.stringify([...reviewBonusClaims.values()])],
+      [JSON.stringify(sanitized)],
     );
   }
 
@@ -426,9 +436,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
     };
     rawHints.set(id, row);
     pgExec(
-      `INSERT INTO gift_hints (id, sender_client_id, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [row.id, row.senderClientId, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
+      `INSERT INTO gift_hints (id, sender_client_id, sender_name_enc, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [row.id, row.senderClientId, row.senderNameEnc, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
     );
     return decryptHintRow(row);
   }
@@ -920,6 +930,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
 
   function markClientNotificationsRead(clientId = 0, ids = null) {
     const cid = clientId == null ? 0 : Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) {
+      return { updated: 0, ...listClientNotifications(0) };
+    }
     const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => Number(x))) : null;
     const nowIso = new Date().toISOString();
     let updated = 0;
@@ -1060,7 +1073,12 @@ export function createMvpExtension({ keyRing, pool = null }) {
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
-      await pool.query('ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ');
+      await pool.query('ALTER TABLE masters ADD COLUMN IF NOT EXISTS experience_years INTEGER NOT NULL DEFAULT 0').catch(() => {});
+      await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''").catch(() => {});
+      await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT ''").catch(() => {});
+      await pool.query('ALTER TABLE gift_hints ADD COLUMN IF NOT EXISTS sender_name_enc TEXT').catch(() => {});
+      await pool.query('ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ').catch(() => {});
+      await pool.query('ALTER TABLE loyalty_accounts ADD COLUMN IF NOT EXISTS visits_count INTEGER NOT NULL DEFAULT 0').catch(() => {});
       const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
       if (sRes.rows[0]?.value_json) {
         settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
@@ -1112,7 +1130,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
         rawHints.set(Number(r.id), {
           id: Number(r.id),
           senderClientId: r.sender_client_id ? Number(r.sender_client_id) : null,
-          senderNameEnc: null,
+          senderNameEnc: r.sender_name_enc || null,
           serviceTitle: r.service_title,
           recipientNameEnc: r.recipient_name_enc,
           recipientPhoneEnc: r.recipient_phone_enc,

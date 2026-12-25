@@ -51,6 +51,7 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
+      await pool.query("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'client'").catch(() => {});
       const subsRes = await pool.query('SELECT * FROM push_subscriptions ORDER BY id ASC');
       subscriptions.clear();
       for (const r of subsRes.rows) {
@@ -67,9 +68,9 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
           updatedAt: new Date(r.updated_at).toISOString(),
         });
       }
-      const campRes = await pool.query('SELECT * FROM push_campaigns ORDER BY id ASC LIMIT 200');
+      const campRes = await pool.query('SELECT * FROM push_campaigns ORDER BY id DESC LIMIT 200');
       campaigns.length = 0;
-      for (const r of campRes.rows) {
+      for (const r of campRes.rows.reverse()) {
         const id = Number(r.id);
         if (id >= seqCamp) seqCamp = id + 1;
         campaigns.push({

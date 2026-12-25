@@ -202,6 +202,7 @@ ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS gift_hints (
   id BIGSERIAL PRIMARY KEY,
   sender_client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  sender_name_enc TEXT,
   service_title TEXT NOT NULL,
   recipient_name_enc TEXT,
   recipient_phone_enc TEXT NOT NULL,

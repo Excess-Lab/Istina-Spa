@@ -1044,7 +1044,7 @@ export class IstinaHome extends LitElement {
     this._reviewSpring.ty = this._reviewKeyTilt.ry;
   }
 
-  async _handleReviewBonusContinue() {
+  _handleReviewBonusContinue() {
     triggerStepHaptic();
     const url = this.studioConfig?.reviewBonusUrl || 'https://yandex.ru/maps/';
     try {
@@ -1052,26 +1052,26 @@ export class IstinaHome extends LitElement {
     } catch {
       // ignore storage errors
     }
-    try {
-      const res = await fetch('/api/client/review-bonus/claim', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({}),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        this.dashboardData = {
-          ...(this.dashboardData || {}),
-          reviewBonus: data.claim || { status: 'pending' },
-        };
-      }
-    } catch {
-      // ignore network error, still redirect to Yandex Maps
-    }
-    // Закрываем шторку до ухода, а при возврате на вкладку/в приложение покажем «спасибо за отзыв»
-    this._closeSheet();
+    // Открываем Яндекс Карты синхронно в рамках клика (иначе iOS Safari/PWA блокирует window.open после await)
     const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    fetch('/api/client/review-bonus/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      keepalive: true,
+      body: JSON.stringify({}),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.claim) {
+          this.dashboardData = {
+            ...(this.dashboardData || {}),
+            reviewBonus: data.claim,
+          };
+        }
+      })
+      .catch(() => {});
+    this._closeSheet();
     if (!opened && typeof window !== 'undefined' && !this._isLocalhost) {
       window.location.href = url;
     }
@@ -1122,7 +1122,7 @@ export class IstinaHome extends LitElement {
       }, 3050);
     }
 
-    if (fromDrag && this._dragSheetEl) {
+    if (fromDrag === true && this._dragSheetEl) {
       // Уводим шторку вниз ровно из текущей позиции свайпа без отскока к 0
       this._dragSheetEl.style.animation = 'none';
       this._dragSheetEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease';
@@ -1144,6 +1144,8 @@ export class IstinaHome extends LitElement {
         this._dragHandleEl.style.transition = '';
       }
     }
+    this._dragSheetEl = null;
+    this._dragHandleEl = null;
 
     clearTimeout(this._closeTimer);
     clearTimeout(this._frostHideTimer);
