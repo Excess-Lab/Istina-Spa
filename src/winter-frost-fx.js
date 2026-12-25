@@ -41,23 +41,23 @@ void main() {
   float patchDensity = smoothstep(0.22, 0.86, macro * 0.75 + edge * 0.45);
   float freezeField = edge * 0.64 + patchDensity * 0.42 + crystal * 0.24;
 
-  // Плавный фронт промерзания: при u_progress=0 экран гарантированно чистый (alpha=0), затем наросты ползут от краёв
+  // Очень плавный, мягкий фронт без резкой границы (при u_progress=0 строго 0)
   float p01 = clamp(u_progress, 0.0, 1.0);
-  float front = mix(2.05, -0.35, p01);
-  float grow = smoothstep(front - 0.36, front + 0.30, freezeField) * smoothstep(0.0, 0.14, p01);
+  float front = mix(2.20, -0.45, p01);
+  float grow = smoothstep(front - 0.58, front + 0.58, freezeField) * smoothstep(0.0, 0.22, p01);
 
-  // Фирменная тёплая палитра Истины (#51332e эспрессо + мягкий кремовый иней на гранях кристаллов)
-  float ridge = smoothstep(0.32, 0.90, crystal);
-  vec3 espressoDeep = vec3(0.14, 0.08, 0.07);
-  vec3 espressoMid = vec3(0.32, 0.20, 0.18);
-  vec3 frostIvory = vec3(0.84, 0.76, 0.72);
+  // Фирменная тёплая палитра Истины (#51332e эспрессо + деликатные кремовые грани инея)
+  float ridge = smoothstep(0.36, 0.92, crystal);
+  vec3 espressoDeep = vec3(0.18, 0.11, 0.09);
+  vec3 espressoMid = vec3(0.34, 0.21, 0.19);
+  vec3 frostIvory = vec3(0.86, 0.79, 0.75);
 
-  vec3 col = mix(espressoDeep, espressoMid, ridge * 0.90);
-  col = mix(col, frostIvory, pow(ridge, 2.5) * (0.32 + edge * 0.56));
+  vec3 col = mix(espressoDeep, espressoMid, ridge * 0.85);
+  col = mix(col, frostIvory, pow(ridge, 2.4) * (0.28 + edge * 0.48));
 
-  // Деликатные наросты по краям и углам, центр остаётся чистым и читаемым
-  float edgeWeight = mix(0.24, 1.0, edge);
-  float alpha = grow * clamp((0.10 + ridge * 0.42 * edgeWeight + edge * 0.26) * mix(0.68, 1.15, patchDensity), 0.0, 0.72);
+  // Небольшая, деликатная прозрачность инея поверх сильного размытия
+  float edgeWeight = mix(0.28, 1.0, edge);
+  float alpha = grow * clamp((0.04 + ridge * 0.19 * edgeWeight + edge * 0.10) * mix(0.65, 1.10, patchDensity), 0.0, 0.28);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -121,10 +121,10 @@ export class IstinaWinterFrost extends HTMLElement {
     if (name === 'data-closing' && this._alive) {
       if (newVal === 'true') {
         clearTimeout(this._delayTimer);
-        this._animateTo(0, 1400);
+        this._animateTo(0, 1800);
       } else if (newVal === 'false' && this._gl) {
         clearTimeout(this._delayTimer);
-        this._animateTo(1, 1800);
+        this._animateTo(1, 3200);
       }
     }
   }
@@ -220,12 +220,12 @@ export class IstinaWinterFrost extends HTMLElement {
       return;
     }
 
-    // Сначала мягко проявляется размытый эспрессо-фон (CSS 900ms), затем отдельно нарастают кристаллы (1.9с)
+    // Сначала мягко появляется сильное размытие (700ms), затем очень медленно проступает тонкий иней (3.2с)
     this._progress = 0;
     this._draw();
     this._delayTimer = setTimeout(() => {
-      if (this._alive) this._animateTo(1, 1900);
-    }, 320);
+      if (this._alive) this._animateTo(1, 3200);
+    }, 260);
   }
 
   _animateTo(target, durationMs) {
