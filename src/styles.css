@@ -878,7 +878,8 @@ istina-home {
 }
 
 .home-scroll:has(.home-main-view) {
-  overflow-y: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
 }
@@ -1475,23 +1476,23 @@ istina-home {
   color: rgba(0, 0, 0, 0.48);
 }
 
-/* Нижний таббар и круглый профиль строго по Figma 43:102 (left:15px, right:15px, bottom:19px) */
+/* Мягкое размытие и фейд снизу строго внутри серого прямоугольника .home-sheet */
 .home-bottom-fade {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 136px;
+  height: calc(env(safe-area-inset-bottom, 0px) + 88px);
   pointer-events: none;
-  backdrop-filter: blur(4.55px);
-  -webkit-backdrop-filter: blur(4.55px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
   background: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0) 18%,
-    rgba(249, 249, 249, 0.72) 70%,
-    rgba(249, 249, 249, 0.94) 100%
+    rgba(249, 249, 249, 0) 0%,
+    rgba(249, 249, 249, 0.72) 56%,
+    rgba(249, 249, 249, 0.96) 100%
   );
   z-index: 16;
 }
@@ -1500,7 +1501,7 @@ istina-home {
   position: absolute;
   left: 27px;
   right: 27px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
   z-index: 18;
   display: flex;
   align-items: center;
@@ -1513,9 +1514,7 @@ istina-home {
   min-width: 0;
   height: 44px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: var(--white);
   border: none;
   padding: 3px;
   box-sizing: border-box;
@@ -4037,12 +4036,50 @@ istina-aura-wave,
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-.rider-step-body.is-step-a {
-  animation: riderStepSilkA 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes riderStepNextA {
+  0% { opacity: 0; transform: translate3d(18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-.rider-step-body.is-step-b {
-  animation: riderStepSilkB 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes riderStepNextB {
+  0% { opacity: 0; transform: translate3d(18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderStepPrevA {
+  0% { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderStepPrevB {
+  0% { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderItemRise {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.rider-step-body.is-dir-next.is-step-a {
+  animation: riderStepNextA 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-next.is-step-b {
+  animation: riderStepNextB 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-prev.is-step-a {
+  animation: riderStepPrevA 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-prev.is-step-b {
+  animation: riderStepPrevB 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body .rider-pill-choice,
+.rider-step-body .rider-big-card {
+  animation: riderItemRise 420ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--item-i, 0) * 42ms) both;
 }
 
 .rider-pill-label {
@@ -4249,7 +4286,7 @@ istina-aura-wave,
 
 /* Плавная реакция текстовых полей при фокусе и вводе */
 .name-field-input,
-.rider-textarea {
+.rider-free-textarea {
   transition:
     border-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 360ms ease,
@@ -4258,8 +4295,19 @@ istina-aura-wave,
 }
 
 .name-field-input:focus,
-.rider-textarea:focus {
+.rider-free-textarea:focus {
   letter-spacing: 0.01em;
+}
+
+.rider-free-wrap {
+  transition:
+    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rider-free-wrap:focus-within {
+  background: #fbf9f7;
+  transform: translate3d(0, -1px, 0);
 }
 
 .rider-pill-label {
@@ -4316,15 +4364,17 @@ istina-aura-wave,
   transform: scale(0.985);
 }
 
-/* Мастера в Программах: 1 на всю ширину, 2+ листаются горизонтально с видимым краем следующего */
+/* Мастера в Программах: 1 на всю ширину, 2+ листаются горизонтально от края до края серого листа */
 .programs-masters-scroller {
   display: flex;
   gap: 10px;
+  margin: 0 -15px;
+  padding: 0 15px 2px;
+  scroll-padding-inline: 15px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding-bottom: 2px;
 }
 
 .programs-masters-scroller::-webkit-scrollbar {
