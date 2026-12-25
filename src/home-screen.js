@@ -3174,34 +3174,49 @@ export class IstinaHome extends LitElement {
   }
 
   _renderProgramsTab(data) {
-    const mastersWithVideo = (data.masters || []).filter((m) => Boolean(m.videoUrl));
+    const mastersList = data.masters || [];
     const services = data.services || [];
     return html`
       <div class="programs-stack home-tab-view">
-        ${mastersWithVideo.length
+        ${mastersList.length
           ? html`
               <div class="programs-section-title">
-                ${mastersWithVideo.length === 1 ? 'наш мастер' : 'наши мастера'}
+                ${mastersList.length === 1 ? 'наш мастер' : 'наши мастера'}
               </div>
-              <div class="programs-masters-scroller ${mastersWithVideo.length === 1 ? 'is-single' : ''}">
-                ${mastersWithVideo.map(
+              <div
+                class="programs-masters-scroller ${mastersList.length === 1 ? 'is-single' : ''}"
+                @scroll=${(e) => {
+                  const el = e.currentTarget;
+                  const card = el.querySelector('.program-visual-card');
+                  if (!card) return;
+                  const step = card.offsetWidth + 10;
+                  const idx = Math.max(0, Math.min(mastersList.length - 1, Math.round(el.scrollLeft / step)));
+                  const dots = el.nextElementSibling?.querySelectorAll('.programs-masters-dot');
+                  dots?.forEach((d, i) => d.classList.toggle('is-active', i === idx));
+                }}
+              >
+                ${mastersList.map(
                   (master) => html`
                     <button
                       type="button"
-                      class="program-visual-card"
+                      class="program-visual-card ${master.videoUrl ? '' : 'is-no-video'}"
                       @click=${() => {
                         triggerStepHaptic();
                         this._openMasterCard(master);
                       }}
                     >
-                      <video
-                        class="program-visual-video"
-                        .src=${master.videoUrl}
-                        autoplay
-                        loop
-                        muted
-                        playsinline
-                      ></video>
+                      ${master.videoUrl
+                        ? html`
+                            <video
+                              class="program-visual-video"
+                              .src=${master.videoUrl}
+                              autoplay
+                              loop
+                              muted
+                              playsinline
+                            ></video>
+                          `
+                        : nothing}
                       <div class="program-visual-scrim" aria-hidden="true"></div>
                       <div class="program-visual-info">
                         <div class="program-visual-title">${master.name}</div>
@@ -3211,6 +3226,15 @@ export class IstinaHome extends LitElement {
                   `,
                 )}
               </div>
+              ${mastersList.length > 1
+                ? html`
+                    <div class="programs-masters-dots" aria-hidden="true">
+                      ${mastersList.map(
+                        (_, idx) => html`<span class="programs-masters-dot ${idx === 0 ? 'is-active' : ''}"></span>`,
+                      )}
+                    </div>
+                  `
+                : nothing}
             `
           : nothing}
 

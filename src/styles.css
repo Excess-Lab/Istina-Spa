@@ -4316,7 +4316,7 @@ istina-aura-wave,
   transform: scale(0.985);
 }
 
-/* Мастера в Программах: не больше 2 в ряд, 3+ плавно листаются горизонтально */
+/* Мастера в Программах: 1 на всю ширину, 2+ листаются горизонтально с видимым краем следующего */
 .programs-masters-scroller {
   display: flex;
   gap: 10px;
@@ -4332,12 +4332,37 @@ istina-aura-wave,
 }
 
 .programs-masters-scroller .program-visual-card {
-  flex: 0 0 calc((100% - 10px) / 2);
+  flex: 0 0 84%;
   scroll-snap-align: start;
 }
 
 .programs-masters-scroller.is-single .program-visual-card {
   flex: 1 0 100%;
+}
+
+.program-visual-card.is-no-video {
+  background: linear-gradient(135deg, #3c2723 0%, #5c3c36 55%, #2b1b18 100%);
+}
+
+.programs-masters-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: -4px;
+}
+
+.programs-masters-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.18);
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 280ms ease;
+}
+
+.programs-masters-dot.is-active {
+  width: 18px;
+  background: var(--accent-brown);
 }
 
 .rider-big-title {
