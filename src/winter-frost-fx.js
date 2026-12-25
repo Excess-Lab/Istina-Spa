@@ -96,36 +96,36 @@ export class IstinaWinterFrost extends HTMLElement {
   _createPlumeSeeds(w, h) {
     const plumes = [];
     const rand = (min, max) => min + Math.random() * (max - min);
-    // Оптимизированная плотная сетка центров кристаллизации (быстро даже на 120Hz мобильных)
-    const cols = 6;
-    const rows = 10;
+    // Сверхплотная сетка центров кристаллизации без пустых просветов (батч в 3 stroke() за кадр)
+    const cols = 9;
+    const rows = 15;
     const cellW = w / cols;
     const cellH = h / rows;
 
     for (let r = 0; r <= rows; r += 1) {
       for (let c = 0; c <= cols; c += 1) {
-        const x = c * cellW + rand(-cellW * 0.42, cellW * 0.42);
-        const y = r * cellH + rand(-cellH * 0.42, cellH * 0.42);
+        const x = c * cellW + rand(-cellW * 0.45, cellW * 0.45);
+        const y = r * cellH + rand(-cellH * 0.45, cellH * 0.45);
         const cx = (x / w) * 2 - 1;
         const cy = (y / h) * 2 - 1;
         const edgeDist = Math.min(1.4, Math.hypot(cx, cy));
-        const delay = Math.max(0, (1.1 - edgeDist) * 12 + rand(0, 6));
-        const baseAng = this._flowAngle(x, y) + rand(-0.45, 0.45);
-        const fanCount = Math.floor(rand(3, 6));
+        const delay = Math.max(0, (1.15 - edgeDist) * 10 + rand(0, 5));
+        const baseAng = this._flowAngle(x, y) + rand(-0.5, 0.5);
+        const fanCount = Math.floor(rand(5, 8));
 
         for (let f = 0; f < fanCount; f += 1) {
-          const fanOffset = (f - (fanCount - 1) / 2) * rand(0.18, 0.28);
+          const fanOffset = (f - (fanCount - 1) / 2) * rand(0.17, 0.25);
           plumes.push({
-            x: x + rand(-8, 8),
-            y: y + rand(-8, 8),
+            x: x + rand(-10, 10),
+            y: y + rand(-10, 10),
             angle: baseAng + fanOffset,
             age: 0,
-            maxLife: rand(36, 76) * (0.8 + edgeDist * 0.25),
-            speed: rand(3.0, 4.6),
-            strands: Math.floor(rand(3, 5)),
-            strandGap: rand(2.2, 3.4),
-            curve: (Math.random() < 0.5 ? -1 : 1) * rand(0.025, 0.065),
-            delay: delay + f * 0.6,
+            maxLife: rand(56, 108) * (0.85 + edgeDist * 0.22),
+            speed: rand(3.6, 5.4),
+            strands: Math.floor(rand(4, 7)),
+            strandGap: rand(2.3, 3.6),
+            curve: (Math.random() < 0.5 ? -1 : 1) * rand(0.028, 0.068),
+            delay: delay + f * 0.45,
           });
         }
       }
