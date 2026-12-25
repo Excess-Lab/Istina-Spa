@@ -81,3 +81,5 @@
 - `src/core/greeting.js` — чистые функции определения времени суток, границ роста/веса и форматирования приветствия.
 - `src/core/home-state.js` — чистая логика Главной: правила кнопок карусели, окно 15 мин для кода лояльности, 8 штрихов абонемента, телефон и тексты намёка.
 - `src/core/haptics.js` — тактильная отдача (Vibration API) для регулировки роста и веса.
+- `src/core/mp4-demux.js` — минималистичный демультиплексор MP4 (ISO BMFF, H.264 `avc1`/`avcC`) для WebCodecs.
+- `src/core/hero-video-decoder.js` — аппаратный WebCodecs-плеер (`VideoDecoder` → `<canvas>`) для фонового видео в iOS standalone PWA.
