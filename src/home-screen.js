@@ -1148,13 +1148,9 @@ export class IstinaHome extends LitElement {
     this._dragHandleEl = null;
 
     clearTimeout(this._closeTimer);
-    clearTimeout(this._frostHideTimer);
     this._closeTimer = setTimeout(() => {
       this.activeSheet = '';
       this.closingSheet = false;
-    this.winterFrostVisible = false;
-    this.winterFrostClosing = false;
-    this._frostHideTimer = null;
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();

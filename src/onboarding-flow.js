@@ -637,12 +637,21 @@ export class IstinaApp extends LitElement {
     this._onVisibilityResume = () => {
       if (document.visibilityState === 'visible') this._ensureHeroVideoPlaying();
     };
-    this._onFirstInteraction = () => {
+    this._onUserUnlockVideo = () => {
       this._ensureHeroVideoPlaying();
     };
     document.addEventListener('visibilitychange', this._onVisibilityResume);
-    window.addEventListener('touchstart', this._onFirstInteraction, { once: true, passive: true });
-    window.addEventListener('pointerdown', this._onFirstInteraction, { once: true, passive: true });
+    window.addEventListener('pageshow', this._onVisibilityResume);
+    // iOS Safari / PWA (в том числе Low Power Mode) принимает именно touchend/click как активацию медиа;
+    // снимаем слушатели только после того, как video.play() реально запустится
+    window.addEventListener('touchend', this._onUserUnlockVideo, { passive: true, capture: true });
+    window.addEventListener('click', this._onUserUnlockVideo, { passive: true, capture: true });
+  }
+
+  _removeVideoUnlockListeners() {
+    if (!this._onUserUnlockVideo) return;
+    window.removeEventListener('touchend', this._onUserUnlockVideo, true);
+    window.removeEventListener('click', this._onUserUnlockVideo, true);
   }
 
   _ensureHeroVideoPlaying() {
@@ -651,8 +660,18 @@ export class IstinaApp extends LitElement {
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
-    if (video.paused) {
-      video.play().catch(() => {});
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    if (!video.paused && video.currentTime > 0) {
+      this._removeVideoUnlockListeners();
+      return;
+    }
+    const p = video.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this._removeVideoUnlockListeners();
+      }).catch(() => {});
     }
   }
 
@@ -661,11 +680,9 @@ export class IstinaApp extends LitElement {
     this._clearAllTimers();
     if (this._onVisibilityResume) {
       document.removeEventListener('visibilitychange', this._onVisibilityResume);
+      window.removeEventListener('pageshow', this._onVisibilityResume);
     }
-    if (this._onFirstInteraction) {
-      window.removeEventListener('touchstart', this._onFirstInteraction);
-      window.removeEventListener('pointerdown', this._onFirstInteraction);
-    }
+    this._removeVideoUnlockListeners();
   }
 
   updated(changed) {
@@ -1430,7 +1447,6 @@ export class IstinaApp extends LitElement {
         <div class="hero-media">
           <video
             class="hero-video"
-            src="/assets/hero-flower.mp4?v=loop"
             preload="auto"
             autoplay
             muted
@@ -1438,8 +1454,12 @@ export class IstinaApp extends LitElement {
             loop
             playsinline
             webkit-playsinline
+            disableRemotePlayback
+            @loadeddata=${() => this._ensureHeroVideoPlaying()}
             @canplay=${() => this._ensureHeroVideoPlaying()}
-          ></video>
+          >
+            <source src="/assets/hero-flower.mp4?v=loop" type="video/mp4" />
+          </video>
           <div class="hero-tint"></div>
         </div>
 
