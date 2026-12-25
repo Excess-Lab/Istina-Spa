@@ -2172,7 +2172,7 @@ export class IstinaHome extends LitElement {
         ${showPointer ? this._renderPwaEdgePointer(guide.pointerPosition) : nothing}
         <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
-          class="home-bottom-sheet ${isBottomPointer ? 'has-bottom-pointer' : ''}"
+          class="home-bottom-sheet pwa-full-white-sheet ${isBottomPointer ? 'has-bottom-pointer' : ''}"
           @click=${(e) => e.stopPropagation()}
           @touchstart=${this._onSheetTouchStart}
           @touchmove=${this._onSheetTouchMove}

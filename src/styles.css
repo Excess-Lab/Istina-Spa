@@ -1366,6 +1366,18 @@ istina-home {
   }
 }
 
+.home-bottom-sheet.pwa-full-white-sheet {
+  background: var(--white);
+  padding: 28px 24px calc(env(safe-area-inset-bottom, 0px) + 28px);
+}
+
+.home-bottom-sheet.pwa-full-white-sheet .pwa-install-card {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .home-bottom-sheet.has-bottom-pointer {
   width: calc(100% - 24px);
   margin: 0 auto 74px;
