@@ -219,11 +219,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   used_visits INTEGER NOT NULL DEFAULT 0 CHECK (used_visits >= 0),
   claim_token_hash TEXT UNIQUE,
   claimed_at TIMESTAMPTZ,
-  used_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS certificates (
   id BIGSERIAL PRIMARY KEY,

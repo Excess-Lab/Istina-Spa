@@ -604,7 +604,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
       }
       return {
         type: 'certificate',
-        claimed: Boolean(cert.claimedAt || cert.clientId),
+        claimed: Boolean(cert.claimedAt || cert.clientId || cert.usedAt || cert.status === 'used'),
         kind: cert.kind,
         amountRub: cert.amountRub,
         balanceRub: cert.balanceRub,
@@ -658,6 +658,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
       const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
       if (!cert) {
         throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (cert.usedAt || cert.status === 'used') {
+        throw Object.assign(new Error('Этот сертификат уже использован.'), { statusCode: 409 });
       }
       if (cert.claimedAt || (cert.clientId && cert.clientId !== cid)) {
         throw Object.assign(new Error('Этот сертификат уже активирован.'), { statusCode: 409 });
@@ -1034,6 +1037,13 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const [id, n] of notifications.entries()) {
       if (n.clientId === cid) notifications.delete(id);
     }
+    for (const sub of subscriptions.values()) {
+      if (sub.clientId === cid) sub.clientId = null;
+    }
+    for (const cert of certificates.values()) {
+      if (cert.clientId === cid) cert.clientId = null;
+    }
+    loyaltyAccounts.delete(cid);
     let broadcastChanged = false;
     for (const readers of broadcastReadBy.values()) {
       if (readers.delete(cid)) broadcastChanged = true;
@@ -1044,6 +1054,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
+      await pool.query('ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ');
       const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
       if (sRes.rows[0]?.value_json) {
         settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
