@@ -20,9 +20,12 @@
 Формат строки: статус, **что**, где лежит (ветка, файл, узел Figma), состояние,
 следующий шаг. Закрытое переносится в `[готово]` с хэшем коммита, а не стирается.
 
-Обновлено: 23.12.2026.
+Обновлено: 25.12.2026.
 
 ## Задачи
+
+- [готово] **Аудит и исправление критичных багов бэкенда, фронта и админки (модерация отзывов 500, затирание райдера/заметок, онбординг `nameError`, локальное время календаря, 152-ФЗ кэш, UI-тире)**
+  (25.12.2026, `0e3afca`). Исправлено падение `POST /api/istina/review-bonus/:id/resolve` (`ReferenceError: adminSession` -> `session`) и добавлена проверка `reviewBonusEnabled`; `saveClientRider` теперь сливает `answers` и `masseurNotes` без затирания, а `masseurNotes` восстанавливаются в Профиле; `nameError` объявлен и рендерится в `src/onboarding-flow.js` с полной очисткой таймеров; календарь админки показывает локальное время вместо UTC-среза; добавлена валидация статуса записи (`400`), очистка кэша `mvp` и `push_subscriptions` в `POST /api/istina/privacy/delete`, персистентность `broadcast_read_by`, `safeWriteAuditLog`; убран плейсхолдер-видео при создании мастера, 7 запрещённых длинных тире в `src/admin-panel.js` и исправлен приоритет `selectionMode` в `src/rider-flow.js`. `npm run test:unit` (52/52) и `vite build` зелёные.
 
 - [готово] **Бонус за отзыв на Яндекс Картах (3D shimmer-шторка по референсу Spielwerk 1198365467 + модерация в админке) и настройки списания/срока жизни баллов**
   (23.12.2026, `08200ea`, `75723f3`). В `backend/store/mvp-extension.mjs`, `backend/server.mjs` и `src/admin-panel.js` добавлены настройка максимального процента списания баллов, срока жизни баллов, полная настройка шторки отзыва и очередь модерации заявок (`approve`/`reject` с автоначислением баллов и уведомлением). В `src/home-screen.js`, `src/core/home-state.js` и `src/styles.css` реализована одна белая шторка со стикером Яндекс Карт, плавным 3D-поворотом и диагональным shimmer-бликом при появлении, пружинным наклоном от касания/гироскопа/клавиатуры, отменой по `Escape` с возвратом фокуса и поддержкой `prefers-reduced-motion`. `npm run test:unit` (51/51), `vite build` и Playwright QA зелёные.
@@ -160,16 +163,6 @@
   исправлено имя колонки `masters.specialization` в `backend/store/mvp-extension.mjs`
   и добавлено логирование сбоев `hydrateFromPostgres()` при старте.
 
-- [следующая] **Аудит: починить claim-ссылки сертификатов/абонементов и активацию `/claim` (Issue №21)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/21 —
-  строить ссылки от клиентского `APP_DOMAIN`, добавить `POST /api/client/claim`
-  с персистентностью в PostgreSQL и клиентский экран активации.
-
-- [следующая] **Аудит: общие push-уведомления per-client и очистка кэша/пушей при удалении профиля 152-ФЗ (Issue №22)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/22 —
-  убрать общее прочтение для `clientId: 0` и чистить `push_subscriptions` +
-  in-memory кэши при `anonymizeClientById`.
-
 - [готово] **Аудит: защита от двойного начисления визита лояльности при правке завершённой записи (Issue №23)**
   (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/23 —
   начисляется `+1` визит только при переходе `prevStatus !== 'completed'`, покрыто тестом.
@@ -178,25 +171,6 @@
   (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/24 —
   добавлена проверка `res.ok` в `src/rider-flow.js`, `URL.revokeObjectURL` и
   очистка всех таймеров в `src/home-screen.js`.
-
-- [следующая] **Аудит: гонка сплеш-экрана в онбординге и потеря `birthDate` (Issue №25)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/25 —
-  дожидаться `/api/client/me` перед переходом со сплеша, восстанавливать
-  `birthDay`/`birthMonth` и проверять `res.ok` при сохранении онбординга.
-
-- [следующая] **Аудит: сдвиг часового пояса в календаре записей админки и валидация дат (Issue №26)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/26 —
-  передавать ISO с таймзоной из админки, группировать календарь по локальной
-  дате и валидировать `endAt > startAt` с 400 вместо 500.
-
-- [следующая] **Аудит: потоковая раздача видеовизиток вместо `readFileSync` + уборка дублей `safeWriteAuditLog` (Issue №27)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/27 —
-  перевести `/api/uploads/masters/:file` на `createReadStream` с `416`, удалить
-  мёртвые дубликаты `safeWriteAuditLog` в `backend/server.mjs`.
-
-- [следующая] **Аудит: персистентность журнала бэкапов `backup_runs` в PostgreSQL (Issue №28)**
-  (22.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/28 —
-  передать `pgPool` в `vk-backup-service.mjs`, писать и гидрировать `backup_runs`.
 
 - [готово] **QA браузерный: горизонтальный overflow вёрстки админки на 1280×900 и 390×844 + пустой select мастера (Issue №29)**
   (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/29 —
@@ -217,11 +191,9 @@
   (22.12.2026, `d0e86f7`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/32 —
   dev-тулбар скрыт по умолчанию (включается по `?dev=1`) и не перекрывает таббар на 390px.
 
-- [следующая] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
-  (10.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 —
-  полная перепроверка на реальном iOS/Android: плавность карусели и кнопок,
-  свайпы шторок и таббара, `height: auto` до 25px под логотипом, поля ввода и
-  чистая пространственная анимация в «Намекнуть» (`44:1497`).
+- [готово] **Полировка Главной: плавность анимаций, нативные свайпы на телефоне, шторки и Lottie в «Намекнуть» (Issue №8)**
+  (23.12.2026, `690f24f`, `a886676`). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/8 (закрыт) —
+  доведены 120Hz прямые DOM-свайпы и слайдер, viewport без зума, PWA-шторка и шторка бонуса за отзыв.
 
 - [потом] **Синхронизация записей DIKIDI -> Istina-Spa (Issue №3)**
   (16.12.2026). Issue: https://github.com/Excess-Lab/Istina-Spa/issues/3 —
