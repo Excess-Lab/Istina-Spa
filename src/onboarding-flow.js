@@ -1447,7 +1447,6 @@ export class IstinaApp extends LitElement {
         <div class="hero-media">
           <video
             class="hero-video"
-            src="/assets/hero-flower.mp4?v=loop"
             preload="auto"
             autoplay
             muted
@@ -1455,9 +1454,12 @@ export class IstinaApp extends LitElement {
             loop
             playsinline
             webkit-playsinline
+            disableRemotePlayback
             @loadeddata=${() => this._ensureHeroVideoPlaying()}
             @canplay=${() => this._ensureHeroVideoPlaying()}
-          ></video>
+          >
+            <source src="/assets/hero-flower.mp4?v=loop" type="video/mp4" />
+          </video>
           <div class="hero-tint"></div>
         </div>
 

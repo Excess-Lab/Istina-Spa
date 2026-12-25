@@ -872,25 +872,21 @@ istina-home {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  overscroll-behavior: none;
-  padding: 15px 15px calc(env(safe-area-inset-bottom, 0px) + 104px);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 15px 15px calc(env(safe-area-inset-bottom, 0px) + 112px);
   scrollbar-width: none;
 }
 
 .home-scroll:has(.home-main-view) {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  display: flex;
-  flex-direction: column;
 }
 
 .home-main-view {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(8px, 1.5dvh, 14px);
+  gap: 12px;
 }
 
 @media (max-height: 760px) {
@@ -1107,10 +1103,10 @@ istina-home {
   background: var(--white);
   border-radius: 30px;
   corner-shape: squircle;
-  padding: 22px 22px 20px;
+  padding: 18px 20px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .home-card-title {
@@ -1476,18 +1472,19 @@ istina-home {
   color: rgba(0, 0, 0, 0.48);
 }
 
-/* Мягкое размытие и фейд снизу строго внутри серого прямоугольника .home-sheet */
+/* Мягкое размытие и фейд снизу строго внутри серого прямоугольника .home-sheet (в границах карточек) */
 .home-bottom-fade {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 12px;
+  right: 12px;
   bottom: 0;
-  height: calc(env(safe-area-inset-bottom, 0px) + 88px);
+  height: calc(env(safe-area-inset-bottom, 0px) + 78px);
+  border-radius: 24px 24px 0 0;
   pointer-events: none;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 58%, #000 100%);
   background: linear-gradient(
     to bottom,
     rgba(249, 249, 249, 0) 0%,
@@ -2272,6 +2269,9 @@ istina-home.is-winter-frost .home-bottom-sheet {
 
 .hint-step-wrap {
   flex: 1;
+  width: 100%;
+  max-width: 318px;
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
