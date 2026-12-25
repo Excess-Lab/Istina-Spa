@@ -1624,7 +1624,9 @@ export class IstinaHome extends LitElement {
                   autoplay
                   loop
                   muted
+                  .muted=${true}
                   playsinline
+                  webkit-playsinline
                 ></video>
                 <div class="master-spotlight-veil"></div>
                 <button
@@ -3656,7 +3658,9 @@ export class IstinaHome extends LitElement {
                   autoplay
                   loop
                   muted
+                  .muted=${true}
                   playsinline
+                  webkit-playsinline
                 ></video>
                 <div class="master-spotlight-veil"></div>
                 <button
