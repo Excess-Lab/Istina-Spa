@@ -54,6 +54,8 @@ export class IstinaRiderFlow extends LitElement {
     answers: { type: Object },
     saving: { type: Boolean },
     shakeError: { type: Boolean },
+    fontScale: { type: Number },
+    previewOnly: { type: Boolean },
   };
 
   constructor() {
@@ -63,8 +65,10 @@ export class IstinaRiderFlow extends LitElement {
     this.answers = {};
     this.saving = false;
     this.shakeError = false;
+    this.fontScale = 100;
     this._sliderDragging = false;
     this._sliderDragStepId = null;
+    this._sliderActiveStep = null;
     this._sliderLivePct = null;
     this._sliderRect = null;
     this._sliderHitEl = null;
@@ -72,6 +76,15 @@ export class IstinaRiderFlow extends LitElement {
     this._sliderFillEl = null;
     this._sliderReadoutEl = null;
     this._sliderLastIdx = null;
+    this._readoutSwapCount = 0;
+    this._readoutDir = 1;
+    this._boundSliderMove = (ev) => this._onGlobalSliderMove(ev);
+    this._boundSliderEnd = (ev) => this._onGlobalSliderEnd(ev);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._detachGlobalSliderListeners();
   }
 
   createRenderRoot() {
@@ -84,7 +97,7 @@ export class IstinaRiderFlow extends LitElement {
   }
 
   _isSingleChoice(step) {
-    return step?.type === 'single' || step?.selectionMode === 'single';
+    return step?.selectionMode === 'single' || (step?.type === 'single' && step?.selectionMode !== 'multi');
   }
 
   _toggleChoice(step, option) {
@@ -149,7 +162,7 @@ export class IstinaRiderFlow extends LitElement {
       this._sliderThumbEl.style.left = `${pct.toFixed(3)}%`;
     }
     if (this._sliderFillEl) {
-      this._sliderFillEl.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
+      this._sliderFillEl.style.width = `${pct.toFixed(3)}%`;
     }
   }
 
@@ -166,28 +179,45 @@ export class IstinaRiderFlow extends LitElement {
     const maxIdx = Math.max(0, options.length - 1);
     const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
     if (nextIdx !== this._sliderLastIdx || this.answers[step.id] === undefined) {
+      const prevIdx = typeof this._sliderLastIdx === 'number' ? this._sliderLastIdx : nextIdx;
+      this._readoutDir = nextIdx >= prevIdx ? 1 : -1;
       this._sliderLastIdx = nextIdx;
+      this._readoutSwapCount += 1;
       if (this._sliderReadoutEl) {
         this._sliderReadoutEl.textContent = options[nextIdx] ?? '';
+        const swapA = this._readoutSwapCount % 2 === 0;
+        const dir = this._readoutDir >= 0 ? 'right' : 'left';
+        this._sliderReadoutEl.classList.remove('is-swap-right-a', 'is-swap-right-b', 'is-swap-left-a', 'is-swap-left-b');
+        this._sliderReadoutEl.classList.add(`is-swap-${dir}-${swapA ? 'a' : 'b'}`);
       }
       this._setAnswer(step.id, nextIdx);
     }
   }
 
-  _onSliderPointerDown(step, event) {
-    event.stopPropagation();
-    const hitEl = event.currentTarget;
-    const railEl = hitEl.querySelector('.rider-slider-rail');
+  _attachGlobalSliderListeners() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('touchmove', this._boundSliderMove, { passive: false });
+    window.addEventListener('touchend', this._boundSliderEnd);
+    window.addEventListener('touchcancel', this._boundSliderEnd);
+    window.addEventListener('mousemove', this._boundSliderMove);
+    window.addEventListener('mouseup', this._boundSliderEnd);
+  }
+
+  _detachGlobalSliderListeners() {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('touchmove', this._boundSliderMove);
+    window.removeEventListener('touchend', this._boundSliderEnd);
+    window.removeEventListener('touchcancel', this._boundSliderEnd);
+    window.removeEventListener('mousemove', this._boundSliderMove);
+    window.removeEventListener('mouseup', this._boundSliderEnd);
+  }
+
+  _startSliderDrag(step, hitEl, clientX) {
+    const railEl = hitEl?.querySelector('.rider-slider-rail');
     if (!railEl) return;
-    if (typeof hitEl.setPointerCapture === 'function' && event.pointerId !== undefined) {
-      try {
-        hitEl.setPointerCapture(event.pointerId);
-      } catch {
-        // ignore synthetic events
-      }
-    }
     this._sliderDragging = true;
     this._sliderDragStepId = step.id;
+    this._sliderActiveStep = step;
     this._sliderRect = railEl.getBoundingClientRect();
     this._sliderHitEl = hitEl;
     this._sliderThumbEl = railEl.querySelector('.rider-slider-thumb');
@@ -195,34 +225,51 @@ export class IstinaRiderFlow extends LitElement {
     this._sliderReadoutEl = hitEl.closest('.rider-slider-wrap')?.querySelector('.rider-slider-readout') || null;
     this._sliderLastIdx = this._getSliderState(step).clampedIdx;
     hitEl.classList.add('is-dragging');
-    this._updateSliderFromPointer(step, event.clientX);
+    this._attachGlobalSliderListeners();
+    this._updateSliderFromPointer(step, clientX);
   }
 
-  _onSliderPointerMove(step, event) {
-    if (!this._sliderDragging || this._sliderDragStepId !== step.id) return;
+  _onSliderTouchStart(step, event) {
     event.stopPropagation();
-    this._updateSliderFromPointer(step, event.clientX);
+    if (event.cancelable) event.preventDefault();
+    const touch = event.touches?.[0];
+    if (!touch) return;
+    this._startSliderDrag(step, event.currentTarget, touch.clientX);
   }
 
-  _onSliderPointerEnd(step, event) {
-    if (!this._sliderDragging || this._sliderDragStepId !== step.id) return;
+  _onSliderMouseDown(step, event) {
+    if (event.button !== 0) return;
     event.stopPropagation();
-    const hitEl = event.currentTarget;
-    if (typeof hitEl.releasePointerCapture === 'function' && event.pointerId !== undefined) {
-      try {
-        hitEl.releasePointerCapture(event.pointerId);
-      } catch {
-        // ignore
-      }
+    event.preventDefault();
+    this._startSliderDrag(step, event.currentTarget, event.clientX);
+  }
+
+  _onGlobalSliderMove(event) {
+    if (!this._sliderDragging || !this._sliderActiveStep) return;
+    const isTouch = event.type === 'touchmove';
+    if (isTouch && event.cancelable) event.preventDefault();
+    const clientX = isTouch ? event.touches?.[0]?.clientX : event.clientX;
+    if (typeof clientX !== 'number') return;
+    this._updateSliderFromPointer(this._sliderActiveStep, clientX);
+  }
+
+  _onGlobalSliderEnd() {
+    if (!this._sliderDragging) return;
+    const step = this._sliderActiveStep;
+    this._detachGlobalSliderListeners();
+    if (this._sliderHitEl) {
+      this._sliderHitEl.classList.remove('is-dragging');
     }
-    hitEl.classList.remove('is-dragging');
     this._sliderDragging = false;
     this._sliderDragStepId = null;
+    this._sliderActiveStep = null;
     this._sliderLivePct = null;
     this._sliderRect = null;
     this._sliderHitEl = null;
-    const snapPct = this._getSliderState(step).pct;
-    this._applySliderDom(snapPct);
+    if (step) {
+      const snapPct = this._getSliderState(step).pct;
+      this._applySliderDom(snapPct);
+    }
     this._sliderThumbEl = null;
     this._sliderFillEl = null;
     this._sliderReadoutEl = null;
@@ -239,7 +286,11 @@ export class IstinaRiderFlow extends LitElement {
     else if (event.key === 'End') next = maxIdx;
     else return;
     event.preventDefault();
-    if (next !== clampedIdx) this._setAnswer(step.id, next);
+    if (next !== clampedIdx) {
+      this._readoutDir = next > clampedIdx ? 1 : -1;
+      this._readoutSwapCount += 1;
+      this._setAnswer(step.id, next);
+    }
   }
 
   _isStepAnswered(step) {
@@ -282,6 +333,16 @@ export class IstinaRiderFlow extends LitElement {
       return;
     }
     this.saving = true;
+    if (this.previewOnly) {
+      this.dispatchEvent(
+        new CustomEvent('istina:rider-saved', {
+          bubbles: true,
+          detail: { answers: this.answers },
+        }),
+      );
+      this.saving = false;
+      return;
+    }
     try {
       const res = await fetch('/api/client/rider', {
         method: 'POST',
@@ -292,7 +353,7 @@ export class IstinaRiderFlow extends LitElement {
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         this.dispatchEvent(
-          new CustomEvent('istina:quick-toast', {
+          new CustomEvent('istina:toast', {
             bubbles: true,
             composed: true,
             detail: { text: errData.error || 'не удалось сохранить райдер, войдите в аккаунт' },
@@ -308,7 +369,7 @@ export class IstinaRiderFlow extends LitElement {
       );
     } catch {
       this.dispatchEvent(
-        new CustomEvent('istina:quick-toast', {
+        new CustomEvent('istina:toast', {
           bubbles: true,
           composed: true,
           detail: { text: 'нет связи с сервером, попробуйте ещё раз' },
@@ -363,21 +424,35 @@ export class IstinaRiderFlow extends LitElement {
     el.style.transform = '';
   }
 
+  _formatRiderText(text) {
+    // Неразрывные пробелы после коротких предлогов, чтобы не висели в конце строки
+    return String(text || '').replace(/(^|[\s\n])(в|на|и|с|к|о|у|по|за|из|от|до|не|ли|либо|или)\s+/gi, '$1$2\u00A0');
+  }
+
+  _computeDynamicTitlePx(rawTitle) {
+    const clean = String(rawTitle || '').trim();
+    const words = clean.split(/[\s\n]+/).filter(Boolean);
+    const longestWord = Math.max(0, ...words.map((w) => w.length));
+    const totalLen = clean.replace(/\s+/g, ' ').length;
+    // Подбираем базовый размер так, чтобы длинные слова не рвались и переносов было минимум
+    const byWord = longestWord > 0 ? Math.min(26, Math.max(14, Math.floor(265 / longestWord))) : 25;
+    const byLen = totalLen > 42 ? 17 : totalLen > 30 ? 19 : totalLen > 22 ? 22 : 25;
+    return Math.min(byWord, byLen);
+  }
+
   render() {
     const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
     const step = list[Math.min(this.stepIndex, list.length - 1)];
     const isLast = this.stepIndex >= list.length - 1;
-    const longestWordLen = Math.max(
-      0,
-      ...String(step.title || '')
-        .split(/[\s\n]+/)
-        .map((w) => w.length),
-    );
-    const titleSize = longestWordLen >= 14 ? 'sm' : longestWordLen >= 11 ? 'md' : 'lg';
+    const scaleNum = Math.max(75, Math.min(125, Number(this.fontScale) || 100));
+    const baseTitlePx = this._computeDynamicTitlePx(step.title);
+    const scaledTitlePx = Math.max(13, Math.round((baseTitlePx * scaleNum) / 100));
+    const formattedTitle = this._formatRiderText(step.title);
 
     return html`
       <div
         class="hint-overlay-screen rider-flow-screen"
+        style="--rider-scale: ${(scaleNum / 100).toFixed(2)}; --rider-title-px: ${scaledTitlePx}px;"
         @touchstart=${this._onSwipeStart}
         @touchmove=${this._onSwipeMove}
         @touchend=${this._onSwipeEnd}
@@ -387,18 +462,21 @@ export class IstinaRiderFlow extends LitElement {
       >
         <div class="sheet-handle hint-handle" @click=${this._close}></div>
 
-        <div class="rider-step-body">
-          <h2 class="rider-question-title" data-size=${titleSize}>
-            ${String(step.title || '').split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
+        <div class="rider-step-body ${this.stepIndex % 2 === 0 ? 'is-step-a' : 'is-step-b'}">
+          <h2 class="rider-question-title">
+            ${formattedTitle.split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
           </h2>
 
           <div class="rider-control-center ${this.shakeError ? 'is-shake' : ''}">
             ${step.type === 'slider'
               ? (() => {
                   const s = this._getSliderState(step);
+                  const dir = this._readoutDir >= 0 ? 'right' : 'left';
+                  const swapCls =
+                    this._readoutSwapCount > 0 ? `is-swap-${dir}-${this._readoutSwapCount % 2 === 0 ? 'a' : 'b'}` : '';
                   return html`
                     <div class="rider-slider-wrap">
-                      <div class="rider-slider-readout">${s.label}</div>
+                      <div class="rider-slider-readout ${swapCls}">${s.label}</div>
                       <div
                         class="rider-slider-track-hit ${s.isDragging ? 'is-dragging' : ''}"
                         role="slider"
@@ -408,19 +486,14 @@ export class IstinaRiderFlow extends LitElement {
                         aria-valuemax=${String(s.maxIdx)}
                         aria-valuenow=${String(s.clampedIdx)}
                         aria-valuetext=${s.label}
-                        @touchstart=${(e) => e.stopPropagation()}
-                        @touchmove=${(e) => {
-                          e.stopPropagation();
-                          e.preventDefault();
-                        }}
-                        @pointerdown=${(e) => this._onSliderPointerDown(step, e)}
-                        @pointermove=${(e) => this._onSliderPointerMove(step, e)}
-                        @pointerup=${(e) => this._onSliderPointerEnd(step, e)}
-                        @pointercancel=${(e) => this._onSliderPointerEnd(step, e)}
+                        @touchstart=${(e) => this._onSliderTouchStart(step, e)}
+                        @mousedown=${(e) => this._onSliderMouseDown(step, e)}
                         @keydown=${(e) => this._onSliderKeyDown(step, e)}
                       >
                         <div class="rider-slider-rail">
-                          <div class="rider-slider-fill" style="transform: scaleX(${(s.pct / 100).toFixed(4)})"></div>
+                          <div class="rider-slider-rail-clip">
+                            <div class="rider-slider-fill" style="width: ${s.pct}%"></div>
+                          </div>
                           <div class="rider-slider-thumb" style="left: ${s.pct}%"></div>
                         </div>
                       </div>
@@ -451,7 +524,6 @@ export class IstinaRiderFlow extends LitElement {
                             class="rider-pill-choice ${isSingle ? 'is-single' : 'is-multi'} ${active ? 'is-selected' : ''}"
                             @click=${() => this._toggleChoice(step, opt)}
                           >
-                            <span class="rider-pill-indicator ${isSingle ? 'is-single' : 'is-multi'}" aria-hidden="true"></span>
                             <span class="rider-pill-label">${opt}</span>
                           </button>
                         `;

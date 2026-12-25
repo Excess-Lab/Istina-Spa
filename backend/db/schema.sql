@@ -202,6 +202,7 @@ ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS gift_hints (
   id BIGSERIAL PRIMARY KEY,
   sender_client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  sender_name_enc TEXT,
   service_title TEXT NOT NULL,
   recipient_name_enc TEXT,
   recipient_phone_enc TEXT NOT NULL,
@@ -231,8 +232,11 @@ CREATE TABLE IF NOT EXISTS certificates (
   service_title TEXT NOT NULL DEFAULT '',
   claim_token_hash TEXT UNIQUE,
   claimed_at TIMESTAMPTZ,
+  used_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
 
 -- Карта лояльности и оценки визитов («как вам визит?»).
 CREATE TABLE IF NOT EXISTS loyalty_accounts (

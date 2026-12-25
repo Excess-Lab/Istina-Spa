@@ -47,6 +47,7 @@ import {
 import { preloadStudioMap3d } from './studio-map-3d.js';
 import './rider-flow.js';
 import './seasonal-fx.js';
+import './winter-frost-fx.js';
 
 // Вкладки нижнего таббара: все свёрстанные и работающие разделы MVP (неготовые скрыты)
 const TABS = Object.freeze([
@@ -105,6 +106,8 @@ export class IstinaHome extends LitElement {
     slideCycleKey: { type: Number },
     activeSheet: { type: String },
     closingSheet: { type: Boolean },
+    winterFrostVisible: { type: Boolean },
+    winterFrostClosing: { type: Boolean },
     bodyMetricTab: { type: String },
     bodyMetricTick: { type: Boolean },
     masterCardOpen: { type: Boolean },
@@ -159,6 +162,9 @@ export class IstinaHome extends LitElement {
     this.slideCycleKey = 0;
     this.activeSheet = '';
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     this.bodyMetricTab = 'height';
     this.bodyMetricTick = false;
     this._metricHoldTimer = null;
@@ -184,6 +190,7 @@ export class IstinaHome extends LitElement {
       bookingMode: 'url',
       bookingInternalRoute: 'programs',
       seasonalEffect: 'none',
+      riderFontScale: 100,
       address: STUDIO_ADDRESS,
       addressHint: '',
       coords: STUDIO_COORDS,
@@ -249,7 +256,9 @@ export class IstinaHome extends LitElement {
     this._carouselTimer = null;
     this._loyaltyTimer = null;
     this._toastTimer = null;
+    this._copyTimer = null;
     this._closeTimer = null;
+    this._riderInitialAnswers = {};
     this._masterCloseTimer = null;
     this._pwaPromptTimer = null;
     this._pushPromptTimer = null;
@@ -313,10 +322,24 @@ export class IstinaHome extends LitElement {
 
   async _handleIncomingClaim() {
     if (typeof window === 'undefined') return;
-    if (window.location.pathname !== '/claim') return;
-    const params = new URLSearchParams(window.location.search);
-    const type = params.get('type');
-    const token = params.get('token');
+    let type = '';
+    let token = '';
+    if (window.location.pathname === '/claim') {
+      const params = new URLSearchParams(window.location.search);
+      type = params.get('type') || '';
+      token = params.get('token') || '';
+    } else {
+      try {
+        const saved = JSON.parse(window.sessionStorage.getItem('istina_pending_claim') || 'null');
+        if (saved?.type && saved?.token) {
+          type = saved.type;
+          token = saved.token;
+          window.sessionStorage.removeItem('istina_pending_claim');
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (!type || !token) return;
     try {
       const res = await fetch('/api/client/claim', {
@@ -327,7 +350,9 @@ export class IstinaHome extends LitElement {
       });
       const data = await res.json().catch(() => ({}));
       try {
-        window.history.replaceState({}, '', '/');
+        if (window.location.pathname === '/claim') {
+          window.history.replaceState({}, '', '/');
+        }
       } catch {
         // ignore
       }
@@ -387,7 +412,9 @@ export class IstinaHome extends LitElement {
     clearInterval(this._carouselTimer);
     clearInterval(this._loyaltyTimer);
     clearTimeout(this._toastTimer);
+    clearTimeout(this._copyTimer);
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     clearTimeout(this._masterCloseTimer);
     clearTimeout(this._metricHoldTimer);
     clearInterval(this._metricHoldInterval);
@@ -649,6 +676,9 @@ export class IstinaHome extends LitElement {
           if (dash.profile.heightCm) this.guestHeightCm = dash.profile.heightCm;
           if (dash.profile.weightKg) this.guestWeightKg = dash.profile.weightKg;
         }
+        if (dash.rider && typeof dash.rider.masseurNotes === 'string' && !this.masseurNotes) {
+          this.masseurNotes = dash.rider.masseurNotes;
+        }
       }
     } catch {
       // Сервер недоступен — показываем честные пустые состояния
@@ -711,17 +741,27 @@ export class IstinaHome extends LitElement {
         }
       : null;
 
-    const cert = dash?.certificate || null;
-    const certificate = cert
-      ? {
-          title: 'сертификат',
-          kind: cert.kind || 'deposit',
-          subtitle:
-            cert.kind === 'service'
-              ? `на услугу, ${cert.serviceTitle || 'ритуал истины'}`
-              : `депозит ${Number(cert.balanceRub || cert.amountRub || 0).toLocaleString('ru-RU')} ₽`,
-        }
-      : null;
+    const rawCerts = Array.isArray(dash?.certificates)
+      ? dash.certificates
+      : dash?.certificate
+        ? [dash.certificate]
+        : [];
+    const certificates = rawCerts.map((c) => {
+      const balance = Number(c.balanceRub ?? c.amountRub ?? 0);
+      return {
+        id: c.id,
+        title: 'сертификат',
+        kind: c.kind || 'deposit',
+        amountRub: Number(c.amountRub || 0),
+        balanceRub: balance,
+        serviceTitle: c.serviceTitle || '',
+        subtitle:
+          c.kind === 'service'
+            ? `на услугу, ${c.serviceTitle || 'ритуал истины'}`
+            : `депозит ${balance.toLocaleString('ru-RU')} ₽`,
+      };
+    });
+    const certificate = certificates[0] || null;
 
     const tiers = dash?.loyalty?.tiers || this.studioConfig?.loyaltyTiers || [];
     const visitsCount = Number(dash?.loyalty?.visitsCount || 0);
@@ -746,6 +786,7 @@ export class IstinaHome extends LitElement {
       appointment,
       subscription,
       certificate,
+      certificates,
       loyalty: {
         points: Number(dash?.loyalty?.points || 0),
         tierLabel: activeTier.name,
@@ -828,12 +869,21 @@ export class IstinaHome extends LitElement {
 
   _openSheet(name) {
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     triggerStepHaptic();
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     this.masterCardOpen = false;
     this.masterCardClosing = false;
     this.loyaltyNotice = '';
     this.activeSheet = name;
+    if (this.studioConfig?.seasonalEffect === 'snow') {
+      clearTimeout(this._frostHideTimer);
+      this.winterFrostVisible = true;
+      this.winterFrostClosing = false;
+    }
     if (name === 'hint') {
       this.hintStep = 0;
       this.hintRecipientName = '';
@@ -842,6 +892,9 @@ export class IstinaHome extends LitElement {
     }
     if (name === 'pwa-install') {
       this.pwaStep = 0;
+    }
+    if (name === 'rider') {
+      this._riderInitialAnswers = { ...(this.dashboardData?.rider?.answers || {}) };
     }
     if (name === 'review-bonus') {
       this._reviewPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -866,7 +919,11 @@ export class IstinaHome extends LitElement {
     }
     this.reviewBonusPendingView = true;
     this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     if (this.activeSheet !== 'review-bonus') {
       this._openSheet('review-bonus');
     } else {
@@ -934,52 +991,6 @@ export class IstinaHome extends LitElement {
     this._stopReviewShimmerEffects();
     if (typeof window === 'undefined') return;
     window.addEventListener('keydown', this._onReviewKeyGlobal);
-    if (this._isReducedMotion()) return;
-    window.addEventListener('deviceorientation', this._onReviewGyro);
-    // Match Spielwerk 1198365467: emerge from angled 3D pose (-26deg Y, 6deg X) and settle smoothly to 0deg
-    this._reviewSpring = { rx: 6, ry: -26, vrx: 0, vry: 0, tx: 0, ty: 0 };
-    const startTs = performance.now();
-    let prevTs = startTs;
-    const tick = (now) => {
-      if (this.activeSheet !== 'review-bonus') {
-        this._stopReviewShimmerEffects();
-        return;
-      }
-      const dt = Math.min(0.032, Math.max(0.004, (now - prevTs) / 1000));
-      prevTs = now;
-      const t = (now - startTs) / 1000;
-      const s = this._reviewSpring;
-
-      if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        s.tx = 0;
-        s.ty = 0;
-      }
-
-      // Critically damped spring (zero bounce/wobble, silky 120fps)
-      const stiffness = this.reviewCardTilting ? 135 : 54;
-      const damping = this.reviewCardTilting ? 21 : 15;
-      const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
-      const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
-      s.vrx += ax * dt;
-      s.vry += ay * dt;
-      s.rx += s.vrx * dt;
-      s.ry += s.vry * dt;
-
-      this._applyReviewCardTilt(s.rx, s.ry);
-      if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        const card = this.querySelector('.review-shimmer-card');
-        if (card) {
-          // Periodic subtle sheen after initial Spielwerk bloom reveal finishes (~1.2s)
-          if (t > 1.3) {
-            const cycle = ((t - 1.3) % 4.6) / 4.6;
-            const shimmerPos = cycle < 0.24 ? -45 + (cycle / 0.24) * 195 : 155;
-            card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
-          }
-        }
-      }
-      this._reviewIdleRaf = requestAnimationFrame(tick);
-    };
-    this._reviewIdleRaf = requestAnimationFrame(tick);
   }
 
   _stopReviewShimmerEffects() {
@@ -1033,7 +1044,7 @@ export class IstinaHome extends LitElement {
     this._reviewSpring.ty = this._reviewKeyTilt.ry;
   }
 
-  async _handleReviewBonusContinue() {
+  _handleReviewBonusContinue() {
     triggerStepHaptic();
     const url = this.studioConfig?.reviewBonusUrl || 'https://yandex.ru/maps/';
     try {
@@ -1041,26 +1052,26 @@ export class IstinaHome extends LitElement {
     } catch {
       // ignore storage errors
     }
-    try {
-      const res = await fetch('/api/client/review-bonus/claim', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({}),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        this.dashboardData = {
-          ...(this.dashboardData || {}),
-          reviewBonus: data.claim || { status: 'pending' },
-        };
-      }
-    } catch {
-      // ignore network error, still redirect to Yandex Maps
-    }
-    // Закрываем шторку до ухода, а при возврате на вкладку/в приложение покажем «спасибо за отзыв»
-    this._closeSheet();
+    // Открываем Яндекс Карты синхронно в рамках клика (иначе iOS Safari/PWA блокирует window.open после await)
     const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    fetch('/api/client/review-bonus/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      keepalive: true,
+      body: JSON.stringify({}),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.claim) {
+          this.dashboardData = {
+            ...(this.dashboardData || {}),
+            reviewBonus: data.claim,
+          };
+        }
+      })
+      .catch(() => {});
+    this._closeSheet();
     if (!opened && typeof window !== 'undefined' && !this._isLocalhost) {
       window.location.href = url;
     }
@@ -1087,6 +1098,10 @@ export class IstinaHome extends LitElement {
     if (this.activeSheet === 'push-optin') {
       this._markPushPromptSeen();
     }
+    if (this.activeSheet === 'health-practice') {
+      clearInterval(this._practiceTimer);
+      this.practiceRunning = false;
+    }
     if (this.activeSheet === 'review-bonus') {
       this._stopReviewShimmerEffects();
       const prev = this._reviewPrevFocus;
@@ -1098,8 +1113,16 @@ export class IstinaHome extends LitElement {
     this._stopBodyMetricHold();
     this.closingSheet = true;
     this._isDraggingSheet = false;
+    if (this.winterFrostVisible) {
+      this.winterFrostClosing = true;
+      clearTimeout(this._frostHideTimer);
+      this._frostHideTimer = setTimeout(() => {
+        this.winterFrostVisible = false;
+        this.winterFrostClosing = false;
+      }, 3050);
+    }
 
-    if (fromDrag && this._dragSheetEl) {
+    if (fromDrag === true && this._dragSheetEl) {
       // Уводим шторку вниз ровно из текущей позиции свайпа без отскока к 0
       this._dragSheetEl.style.animation = 'none';
       this._dragSheetEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease';
@@ -1121,11 +1144,17 @@ export class IstinaHome extends LitElement {
         this._dragHandleEl.style.transition = '';
       }
     }
+    this._dragSheetEl = null;
+    this._dragHandleEl = null;
 
     clearTimeout(this._closeTimer);
+    clearTimeout(this._frostHideTimer);
     this._closeTimer = setTimeout(() => {
       this.activeSheet = '';
       this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();
@@ -1256,6 +1285,7 @@ export class IstinaHome extends LitElement {
       }
     }
     const targetUrl = action.url;
+    if (this.activeSheet) this._closeSheet();
     if (/^(tel:|mailto:|tg:\/\/)/i.test(targetUrl)) {
       window.location.href = targetUrl;
       return;
@@ -1266,7 +1296,7 @@ export class IstinaHome extends LitElement {
   _handleDetailsClick(slide) {
     if (slide.type === 'visit') {
       this._openSheet('visit-details');
-    } else if (slide.type === 'subscription') {
+    } else if (slide.type === 'subscription' || slide.type === 'certificate') {
       this._openSheet('subscription-details');
     }
   }
@@ -1279,7 +1309,8 @@ export class IstinaHome extends LitElement {
     }
     this.addressCopied = true;
     this._showToast('адрес скопирован');
-    setTimeout(() => {
+    clearTimeout(this._copyTimer);
+    this._copyTimer = setTimeout(() => {
       this.addressCopied = false;
     }, 2200);
   }
@@ -1484,11 +1515,12 @@ export class IstinaHome extends LitElement {
   async _submitVisitRating() {
     triggerStepHaptic();
     try {
+      const lastVisitId = this.dashboardData?.history?.[0]?.id || null;
       const res = await fetch('/api/client/visit-rating', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ score: this.visitRatingScore }),
+        body: JSON.stringify({ score: this.visitRatingScore, appointmentId: lastVisitId }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -1634,8 +1666,8 @@ export class IstinaHome extends LitElement {
 
   _renderSubscriptionDetailsSheet(data) {
     const sub = data.subscription;
-    const cert = data.certificate;
-    if (!sub) {
+    const certs = Array.isArray(data.certificates) ? data.certificates : data.certificate ? [data.certificate] : [];
+    if (!sub && certs.length === 0) {
       return html`
         <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
           <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
@@ -1650,17 +1682,14 @@ export class IstinaHome extends LitElement {
             @pointerup=${this._onSheetTouchEnd}
           >
             <div class="sheet-white-card">
-              <div class="carousel-title">${cert ? cert.title : 'абонементы и сертификаты'}</div>
+              <div class="carousel-title">абонементы и сертификаты</div>
               <div class="carousel-subtitle history-empty">
-                ${cert
-                  ? cert.subtitle
-                  : 'активных абонементов и сертификатов пока нет, они появятся здесь после оформления в студии'}
+                активных абонементов и сертификатов пока нет, они появятся здесь после оформления в студии
               </div>
               <button
                 type="button"
                 class="btn-primary home-cta-btn sheet-full-cta"
                 @click=${() => {
-                  this._closeSheet();
                   this._handleBookClick({ type: 'visit' });
                 }}
               >
@@ -1671,11 +1700,13 @@ export class IstinaHome extends LitElement {
         </div>
       `;
     }
-    const circles = Array.from({ length: sub.totalVisits }, (_, idx) => ({
-      idx,
-      used: idx < sub.usedVisits,
-      scribble: getScribblePath(idx),
-    }));
+    const circles = sub
+      ? Array.from({ length: sub.totalVisits }, (_, idx) => ({
+          idx,
+          used: idx < sub.usedVisits,
+          scribble: getScribblePath(idx),
+        }))
+      : [];
 
     return html`
       <div class="home-sheet-backdrop ${this.closingSheet ? 'is-closing' : ''}" @click=${this._closeSheet}>
@@ -1690,35 +1721,48 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="sheet-white-card sheet-sub-card">
-            <div class="carousel-title">${sub.title}</div>
-            <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
-              ${circles.map(
-                (item) => html`
-                  <div class="sub-stamp-circle ${item.used ? 'is-used' : ''}">
-                    ${item.used
-                      ? html`
-                          <svg
-                            class="sub-scribble-svg"
-                            viewBox="0 0 36 32"
-                            fill="none"
-                            aria-hidden="true"
-                            style="--scribble-delay: ${item.idx * 95}ms"
-                          >
-                            ${svg`<path class="sub-scribble-path" pathLength="1" d=${item.scribble} />`}
-                          </svg>
-                        `
-                      : nothing}
+          ${sub
+            ? html`
+                <div class="sheet-white-card sheet-sub-card">
+                  <div class="carousel-title">${sub.title}</div>
+                  <div class="sub-stamps-row" aria-label="использовано ${sub.usedVisits} из ${sub.totalVisits}">
+                    ${circles.map(
+                      (item) => html`
+                        <div class="sub-stamp-circle ${item.used ? 'is-used' : ''}">
+                          ${item.used
+                            ? html`
+                                <svg
+                                  class="sub-scribble-svg"
+                                  viewBox="0 0 36 32"
+                                  fill="none"
+                                  aria-hidden="true"
+                                  style="--scribble-delay: ${item.idx * 95}ms"
+                                >
+                                  ${svg`<path class="sub-scribble-path" pathLength="1" d=${item.scribble} />`}
+                                </svg>
+                              `
+                            : nothing}
+                        </div>
+                      `,
+                    )}
                   </div>
-                `,
-              )}
-            </div>
-          </div>
+                </div>
+              `
+            : nothing}
+
+          ${certs.map(
+            (cert) => html`
+              <div class="sheet-white-card">
+                <div class="carousel-title">${cert.title}</div>
+                <div class="carousel-subtitle">${cert.subtitle}</div>
+              </div>
+            `,
+          )}
 
           <button
             type="button"
             class="btn-primary home-cta-btn sheet-full-cta"
-            @click=${() => this._handleBookClick({ type: 'subscription' })}
+            @click=${() => this._handleBookClick({ type: sub ? 'subscription' : 'certificate' })}
           >
             записаться
           </button>
@@ -2154,7 +2198,7 @@ export class IstinaHome extends LitElement {
         ${showPointer ? this._renderPwaEdgePointer(guide.pointerPosition) : nothing}
         <div class="sheet-handle-outer" @click=${this._closeSheet}></div>
         <div
-          class="home-bottom-sheet ${isBottomPointer ? 'has-bottom-pointer' : ''}"
+          class="home-bottom-sheet pwa-full-white-sheet ${isBottomPointer ? 'has-bottom-pointer' : ''}"
           @click=${(e) => e.stopPropagation()}
           @touchstart=${this._onSheetTouchStart}
           @touchmove=${this._onSheetTouchMove}
@@ -2278,35 +2322,6 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="review-shimmer-stage">
-            <div
-              class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
-              tabindex="0"
-              role="img"
-              aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
-              @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
-              @pointermove=${(e) => this._onReviewCardPointerMove(e)}
-              @pointerup=${(e) => this._onReviewCardPointerReset(e)}
-              @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
-              @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
-              @blur=${(e) => this._onReviewCardPointerReset(e)}
-              @keydown=${(e) => this._onReviewCardKeyDown(e)}
-            >
-              <div class="review-shimmer-glare" aria-hidden="true"></div>
-              <div class="review-shimmer-sweep" aria-hidden="true"></div>
-              <div class="review-shimmer-bloom" aria-hidden="true"></div>
-              <div class="review-ymaps-pin" aria-hidden="true">
-                <svg width="74" height="74" viewBox="0 0 28 28" fill="none">
-                  <path
-                    d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
-                    fill="#FC3F1D"
-                  />
-                  <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
-                </svg>
-              </div>
-            </div>
-          </div>
-
           ${isPending
             ? html`
                 <div class="pwa-copy review-sheet-copy">
@@ -2554,35 +2569,21 @@ export class IstinaHome extends LitElement {
 
             ${!this._isStandalonePwa()
               ? html`
-                  <div class="priv-row-divider"></div>
                   <button
                     type="button"
-                    class="profile-inner-row pwa-settings-row"
+                    class="profile-inner-row"
                     @click=${() => {
                       triggerStepHaptic();
                       this.pwaStep = 0;
                       this.activeSheet = 'pwa-install';
                       this.closingSheet = false;
+    this.winterFrostVisible = false;
+    this.winterFrostClosing = false;
+    this._frostHideTimer = null;
                     }}
                   >
-                    <span class="pwa-settings-main">
-                      <span class="pwa-settings-badge" aria-hidden="true">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                          <path
-                            d="M12 4v11m0-11L8 8m4-4l4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                          />
-                        </svg>
-                      </span>
-                      <span class="priv-row-col">
-                        <span class="priv-row-title">добавить на главный экран</span>
-                        <span class="priv-row-sub">в одно нажатие и без адресной строки</span>
-                      </span>
-                    </span>
-                    <span class="pwa-settings-chevron" aria-hidden="true">›</span>
+                    <span class="priv-row-title">добавить на главный экран</span>
+                    <span class="priv-row-sub">в одно нажатие и без адресной строки</span>
                   </button>
                 `
               : nothing}
@@ -3128,7 +3129,14 @@ export class IstinaHome extends LitElement {
           this._closeSheet();
         }}
       >
-        <div class="sheet-handle-outer"></div>
+        <div
+          class="sheet-handle-outer"
+          @click=${() => {
+            clearInterval(this._practiceTimer);
+            this.practiceRunning = false;
+            this._closeSheet();
+          }}
+        ></div>
         <div
           class="home-bottom-sheet health-feeling-sheet"
           @click=${(e) => e.stopPropagation()}
@@ -3166,41 +3174,67 @@ export class IstinaHome extends LitElement {
   }
 
   _renderProgramsTab(data) {
-    const mastersWithVideo = (data.masters || []).filter((m) => Boolean(m.videoUrl));
+    const mastersList = data.masters || [];
     const services = data.services || [];
     return html`
       <div class="programs-stack home-tab-view">
-        ${mastersWithVideo.length
+        ${mastersList.length
           ? html`
               <div class="programs-section-title">
-                ${mastersWithVideo.length === 1 ? 'наш мастер' : 'наши мастера'}
+                ${mastersList.length === 1 ? 'наш мастер' : 'наши мастера'}
               </div>
-              ${mastersWithVideo.map(
-                (master) => html`
-                  <button
-                    type="button"
-                    class="program-visual-card"
-                    @click=${() => {
-                      triggerStepHaptic();
-                      this._openMasterCard(master);
-                    }}
-                  >
-                    <video
-                      class="program-visual-video"
-                      .src=${master.videoUrl}
-                      autoplay
-                      loop
-                      muted
-                      playsinline
-                    ></video>
-                    <div class="program-visual-scrim" aria-hidden="true"></div>
-                    <div class="program-visual-info">
-                      <div class="program-visual-title">${master.name}</div>
-                      <div class="program-visual-sub">${master.experience}</div>
+              <div
+                class="programs-masters-scroller ${mastersList.length === 1 ? 'is-single' : ''}"
+                @scroll=${(e) => {
+                  const el = e.currentTarget;
+                  const card = el.querySelector('.program-visual-card');
+                  if (!card) return;
+                  const step = card.offsetWidth + 10;
+                  const idx = Math.max(0, Math.min(mastersList.length - 1, Math.round(el.scrollLeft / step)));
+                  const dots = el.nextElementSibling?.querySelectorAll('.programs-masters-dot');
+                  dots?.forEach((d, i) => d.classList.toggle('is-active', i === idx));
+                }}
+              >
+                ${mastersList.map(
+                  (master) => html`
+                    <button
+                      type="button"
+                      class="program-visual-card ${master.videoUrl ? '' : 'is-no-video'}"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        this._openMasterCard(master);
+                      }}
+                    >
+                      ${master.videoUrl
+                        ? html`
+                            <video
+                              class="program-visual-video"
+                              .src=${master.videoUrl}
+                              autoplay
+                              loop
+                              muted
+                              playsinline
+                            ></video>
+                          `
+                        : nothing}
+                      <div class="program-visual-scrim" aria-hidden="true"></div>
+                      <div class="program-visual-info">
+                        <div class="program-visual-title">${master.name}</div>
+                        <div class="program-visual-sub">${master.experience}</div>
+                      </div>
+                    </button>
+                  `,
+                )}
+              </div>
+              ${mastersList.length > 1
+                ? html`
+                    <div class="programs-masters-dots" aria-hidden="true">
+                      ${mastersList.map(
+                        (_, idx) => html`<span class="programs-masters-dot ${idx === 0 ? 'is-active' : ''}"></span>`,
+                      )}
                     </div>
-                  </button>
-                `,
-              )}
+                  `
+                : nothing}
             `
           : nothing}
 
@@ -3276,7 +3310,6 @@ export class IstinaHome extends LitElement {
               @click=${() => {
                 triggerStepHaptic();
                 this._handleBookClick({ type: 'appointment' });
-                this._closeSheet();
               }}
             >
               записаться
@@ -3358,6 +3391,9 @@ export class IstinaHome extends LitElement {
   }
 
   render() {
+    if (typeof this.classList !== 'undefined') {
+      this.classList.toggle('is-winter-frost', this.studioConfig?.seasonalEffect === 'snow');
+    }
     const data = this._getHomeData();
     const slides = this._getSlides(data);
     const safeSlideIdx = Math.min(this.activeSlide, Math.max(0, slides.length - 1));
@@ -3498,37 +3534,54 @@ export class IstinaHome extends LitElement {
         </div>
       </section>
 
-      <!-- Нижний таббар: все свёрстанные разделы и Профиль -->
-      <div class="home-bottom-fade" aria-hidden="true"></div>
+      <!-- Нижний таббар: выровнен по карточкам, размытие только на капсуле, плавный индикатор -->
       <nav class="home-nav-wrap" aria-label="разделы приложения">
-        <div class="home-nav-pill">
-          <div class="home-nav-scroll">
-            ${TABS.map((tab) => {
-              const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
-              const isActive = isInlineTab
-                ? this.activeTab === tab.id && !this.activeSheet
-                : this.activeSheet === tab.id;
-              return html`
-                <button
-                  type="button"
-                  class="home-nav-tab ${isActive ? 'is-active' : ''}"
-                  @click=${() => {
-                    triggerStepHaptic();
-                    if (isInlineTab) {
-                      if (this.activeSheet) this._closeSheet();
-                      this.activeTab = tab.id;
-                    } else {
-                      this.activeTab = 'home';
-                      this._openSheet(tab.id);
-                    }
-                  }}
-                >
-                  ${tab.label}
-                </button>
-              `;
-            })}
-          </div>
-        </div>
+        ${(() => {
+          const activeTabIdx = TABS.findIndex((tab) => {
+            const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
+            return isInlineTab
+              ? this.activeTab === tab.id && !this.activeSheet
+              : this.activeSheet === tab.id;
+          });
+          return html`
+            <div
+              class="home-nav-pill"
+              style=${`--tab-count: ${TABS.length}; --active-tab-idx: ${Math.max(0, activeTabIdx)};`}
+            >
+              <div class="home-nav-scroll">
+                <span
+                  class="home-nav-indicator"
+                  aria-hidden="true"
+                  style=${`opacity: ${activeTabIdx < 0 ? 0 : 1};`}
+                ></span>
+                ${TABS.map((tab) => {
+                  const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
+                  const isActive = isInlineTab
+                    ? this.activeTab === tab.id && !this.activeSheet
+                    : this.activeSheet === tab.id;
+                  return html`
+                    <button
+                      type="button"
+                      class="home-nav-tab ${isActive ? 'is-active' : ''}"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (isInlineTab) {
+                          if (this.activeSheet) this._closeSheet();
+                          this.activeTab = tab.id;
+                        } else {
+                          this.activeTab = 'home';
+                          this._openSheet(tab.id);
+                        }
+                      }}
+                    >
+                      ${tab.label}
+                    </button>
+                  `;
+                })}
+              </div>
+            </div>
+          `;
+        })()}
 
         <button
           type="button"
@@ -3536,6 +3589,7 @@ export class IstinaHome extends LitElement {
           aria-label="профиль"
           @click=${() => {
             triggerStepHaptic();
+            if (this.activeSheet) this._closeSheet();
             this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
           }}
         >
@@ -3556,6 +3610,12 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'health-practices' ? this._renderHealthPracticesSheet() : nothing}
       ${this.activeSheet === 'health-practice' ? this._renderHealthPracticePlayerSheet() : nothing}
       ${this.activeSheet === 'program-details' ? this._renderProgramDetailsSheet() : nothing}
+      ${this.studioConfig?.seasonalEffect === 'snow' && (this.activeSheet || this.winterFrostVisible)
+        ? html`<istina-winter-frost
+            class="${this.winterFrostClosing || this.closingSheet ? 'is-closing' : ''}"
+            data-closing=${this.winterFrostClosing || this.closingSheet ? 'true' : 'false'}
+          ></istina-winter-frost>`
+        : nothing}
       ${this.studioConfig?.seasonalEffect && this.studioConfig.seasonalEffect !== 'none'
         ? html`<istina-seasonal-fx .effect=${this.studioConfig.seasonalEffect}></istina-seasonal-fx>`
         : nothing}
@@ -3563,11 +3623,47 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'pwa-install' ? this._renderPwaInstallSheet() : nothing}
       ${this.activeSheet === 'push-optin' ? this._renderPushOptInSheet() : nothing}
       ${this.activeSheet === 'review-bonus' ? this._renderReviewBonusSheet() : nothing}
+      ${this.masterCardOpen && this.activeSheet !== 'visit-details' && this.selectedMaster
+        ? html`
+            <div
+              class="home-sheet-backdrop ${this.masterCardClosing ? 'is-closing' : ''}"
+              @click=${this._closeMasterCard}
+            >
+              <div
+                class="master-spotlight-card ${this.masterCardClosing ? 'is-closing' : ''}"
+                @click=${(e) => e.stopPropagation()}
+              >
+                <video
+                  class="master-spotlight-video"
+                  src=${this.selectedMaster.videoUrl || '/assets/hero-flower.mp4'}
+                  autoplay
+                  loop
+                  muted
+                  playsinline
+                ></video>
+                <div class="master-spotlight-veil"></div>
+                <button
+                  type="button"
+                  class="master-spotlight-close"
+                  @click=${this._closeMasterCard}
+                >
+                  закрыть
+                </button>
+                <div class="master-spotlight-info">
+                  <div class="master-spotlight-name">${this.selectedMaster.name}</div>
+                  <div class="master-spotlight-exp">${this.selectedMaster.experience}</div>
+                </div>
+              </div>
+            </div>
+          `
+        : nothing}
+
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow
               .steps=${this.studioConfig?.riderTemplate}
-              .answers=${{ ...(this.dashboardData?.rider?.answers || {}) }}
+              .answers=${this._riderInitialAnswers}
+              .fontScale=${this.studioConfig?.riderFontScale ?? 100}
               @istina:rider-close=${this._closeSheet}
               @istina:rider-saved=${(event) => {
                 const savedAnswers = event?.detail?.answers || {};

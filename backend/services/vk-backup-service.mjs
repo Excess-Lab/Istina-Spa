@@ -27,8 +27,27 @@ export function createVkBackupService({
 } = {}) {
   const vkToken = String(env.ISTINA_VK_BACKUP_TOKEN || '').trim();
   const vkPeerId = String(env.ISTINA_VK_BACKUP_PEER_ID || '').trim();
+  const rawIntervalHours = env.ISTINA_VK_BACKUP_INTERVAL_HOURS;
+  const intervalHours =
+    rawIntervalHours === undefined || rawIntervalHours === ''
+      ? 24
+      : Math.max(0, Math.min(168, Number(rawIntervalHours) || 0));
   const history = [];
   let seqRun = 1;
+  let schedulerTimer = null;
+  let initialTimer = null;
+  let schedulerBusy = false;
+
+  function getLastSuccessfulVkRunMs() {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const r = history[i];
+      if (r.target === 'vk' && r.status === 'ok' && r.createdAt) {
+        const ms = Date.parse(r.createdAt);
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+    return 0;
+  }
 
   function persistRun(record) {
     if (!pool) return;
@@ -59,11 +78,11 @@ export function createVkBackupService({
       const { rows } = await pool.query(
         `SELECT id, target, status, filename, bytes, sha256, vk_attachment, actor_email, error_text, created_at
          FROM backup_runs
-         ORDER BY created_at ASC, id ASC
+         ORDER BY id DESC
          LIMIT 200`,
       );
       history.length = 0;
-      for (const r of rows) {
+      for (const r of rows.reverse()) {
         const id = Number(r.id);
         if (Number.isFinite(id) && id >= seqRun) seqRun = id + 1;
         history.push({
@@ -85,11 +104,20 @@ export function createVkBackupService({
   }
 
   function getStatus() {
+    const vkConfigured = Boolean(vkToken && vkPeerId);
+    const autoEnabled = vkConfigured && intervalHours > 0;
+    const lastOkMs = getLastSuccessfulVkRunMs();
+    const nextRunAt = autoEnabled
+      ? new Date(lastOkMs > 0 ? lastOkMs + intervalHours * 3600 * 1000 : Date.now() + 60 * 1000).toISOString()
+      : null;
     return {
-      vkConfigured: Boolean(vkToken && vkPeerId),
+      vkConfigured,
       peerIdMasked: vkPeerId ? `***${vkPeerId.slice(-4)}` : '',
       lastRun: history.length ? history[history.length - 1] : null,
       runsCount: history.length,
+      autoEnabled,
+      intervalHours,
+      nextRunAt,
     };
   }
 
@@ -143,6 +171,7 @@ export function createVkBackupService({
     const res = await httpFetch(`https://api.vk.com/method/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(20_000),
       body,
     });
     if (!res.ok) {
@@ -204,6 +233,7 @@ export function createVkBackupService({
       );
       const uploadRes = await httpFetch(uploadServer.upload_url, {
         method: 'POST',
+        signal: AbortSignal.timeout(30_000),
         body: form,
       });
       if (!uploadRes.ok) {
@@ -275,6 +305,56 @@ export function createVkBackupService({
     }
   }
 
+  async function runScheduledCheckIfDue(nowMs = Date.now()) {
+    if (!vkToken || !vkPeerId || intervalHours <= 0 || schedulerBusy) {
+      return { triggered: false, reason: 'disabled_or_busy' };
+    }
+    const lastOkMs = getLastSuccessfulVkRunMs();
+    const intervalMs = intervalHours * 3600 * 1000;
+    if (lastOkMs > 0 && nowMs - lastOkMs < intervalMs) {
+      return { triggered: false, reason: 'not_due' };
+    }
+    schedulerBusy = true;
+    try {
+      const result = await runVkUpload({ actorEmail: 'scheduler@auto' });
+      console.log(`[vk-backup] автоматический бэкап отправлен в VK: ${result.record.filename}`);
+      return { triggered: true, record: result.record };
+    } catch (err) {
+      console.error('[vk-backup] ошибка автоматического бэкапа:', err?.message || err);
+      return { triggered: true, error: String(err?.message || err) };
+    } finally {
+      schedulerBusy = false;
+    }
+  }
+
+  function stopScheduler() {
+    if (initialTimer) {
+      clearTimeout(initialTimer);
+      initialTimer = null;
+    }
+    if (schedulerTimer) {
+      clearInterval(schedulerTimer);
+      schedulerTimer = null;
+    }
+  }
+
+  function startScheduler({ checkIntervalMs = 15 * 60 * 1000, initialDelayMs = 60 * 1000 } = {}) {
+    stopScheduler();
+    if (!vkToken || !vkPeerId || intervalHours <= 0) return false;
+    initialTimer = setTimeout(() => {
+      initialTimer = null;
+      runScheduledCheckIfDue().catch(() => {});
+    }, initialDelayMs);
+    initialTimer.unref?.();
+
+    schedulerTimer = setInterval(() => {
+      runScheduledCheckIfDue().catch(() => {});
+    }, checkIntervalMs);
+    schedulerTimer.unref?.();
+    console.log(`[vk-backup] планировщик автобэкапов запущен (каждые ${intervalHours} ч)`);
+    return true;
+  }
+
   return Object.freeze({
     getStatus,
     listRuns,
@@ -282,5 +362,8 @@ export function createVkBackupService({
     runLocalDownload,
     runVkUpload,
     hydrateFromPostgres,
+    runScheduledCheckIfDue,
+    startScheduler,
+    stopScheduler,
   });
 }

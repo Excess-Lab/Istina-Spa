@@ -363,6 +363,10 @@ export function createMemoryStore({ keyRing }) {
         );
       }
     }
+    const ALLOWED_APPT_STATUSES = new Set(['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show']);
+    if (patch.status !== undefined && !ALLOWED_APPT_STATUSES.has(String(patch.status))) {
+      throw Object.assign(new Error('Некорректный статус записи.'), { statusCode: 400 });
+    }
     if (patch.status) row.status = String(patch.status);
     if (patch.startAt) row.start_at = String(patch.startAt);
     if (patch.endAt) row.end_at = String(patch.endAt);

@@ -212,11 +212,25 @@ test('VK-бэкапы: шифрованный архив (gzip + AES-256-GCM) и
     assert.equal(vkJson.record.vkAttachment, 'doc-12345_98765');
     assert.equal(vkCalls.length, 4);
 
-    // 3. Журнал бэкапов содержит оба запуска
+    // 3. Журнал бэкапов содержит оба запуска + статус автопланировщика
     const listRes = await fetch(`${baseUrl}/api/istina/backups`, { headers: { cookie } });
     const listJson = await listRes.json();
     assert.equal(listJson.status.vkConfigured, true);
+    assert.equal(listJson.status.autoEnabled, true);
+    assert.equal(listJson.status.intervalHours, 24);
+    assert.ok(listJson.status.nextRunAt);
     assert.equal(listJson.runs.length, 2);
+
+    // 4. Автопланировщик не дублирует свежий бэкап, но сам отправляет через 24 часа
+    const skipRes = await app.vkBackupService.runScheduledCheckIfDue(Date.now() + 60 * 1000);
+    assert.equal(skipRes.triggered, false);
+    assert.equal(skipRes.reason, 'not_due');
+
+    const dueRes = await app.vkBackupService.runScheduledCheckIfDue(Date.now() + 25 * 3600 * 1000);
+    assert.equal(dueRes.triggered, true);
+    assert.equal(dueRes.record.actorEmail, 'scheduler@auto');
+    assert.equal(dueRes.record.status, 'ok');
+    assert.equal(vkCalls.length, 8);
   } finally {
     server.close();
   }

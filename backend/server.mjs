@@ -154,11 +154,11 @@ export function createApp({
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
   const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
-  if (pgPool) {
-    mvp.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] mvp hydrate failed:', err?.message || err);
-    });
-  }
+  const mvpHydratePromise = pgPool
+    ? mvp.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] mvp hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
   const SITE_UPLOADS_DIR = join(process.cwd(), 'uploads/site');
   const ICON_MIME_TO_EXT = Object.freeze({
     'image/png': 'png',
@@ -186,12 +186,26 @@ export function createApp({
     }
     return false;
   }
-  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
-  if (pgPool) {
-    pushService.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] push hydrate failed:', err?.message || err);
-    });
+  function resolveClientOrigin() {
+    const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (appDomain) return `https://${appDomain}`;
+    const yandexRedirect = String(env.ISTINA_YANDEX_REDIRECT_URI || '').trim();
+    if (yandexRedirect) {
+      try {
+        return new URL(yandexRedirect).origin;
+      } catch {
+        // ignore invalid redirect uri
+      }
+    }
+    return isProd ? 'https://istina.makark.ru' : '';
   }
+
+  const pushService = createPushService({ keyRing: ring, env, senderFn: pushSenderFn, pool: pgPool });
+  const pushHydratePromise = pgPool
+    ? pushService.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] push hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
   const vkBackupService = createVkBackupService({
     keyRing: ring,
     env,
@@ -211,11 +225,12 @@ export function createApp({
       pushCampaigns: pushService.listCampaigns(),
     }),
   });
-  if (pgPool) {
-    vkBackupService.hydrateFromPostgres().catch((err) => {
-      console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
-    });
-  }
+  const vkHydratePromise = pgPool
+    ? vkBackupService.hydrateFromPostgres().catch((err) => {
+        console.error('[istina-spa] vk-backup hydrate failed:', err?.message || err);
+      })
+    : Promise.resolve();
+  const readyPromise = Promise.all([mvpHydratePromise, pushHydratePromise, vkHydratePromise]);
 
   async function handleRequest(req, res) {
     const requestId = randomUUID();
@@ -246,6 +261,13 @@ export function createApp({
           masters: mvp.listMasters().filter((m) => m.isActive),
           services,
         });
+      }
+
+      if (method === 'GET' && path === '/api/public/claim-preview') {
+        const type = url.searchParams.get('type') || '';
+        const token = url.searchParams.get('token') || '';
+        const preview = mvp.getClaimPreview({ type, token });
+        return sendJson(res, 200, preview);
       }
 
       // Раздача загруженных видеовизиток мастеров (с поддержкой Range для Safari/iOS)
@@ -402,8 +424,8 @@ export function createApp({
         }
         const body = await readJsonBody(req);
         const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
-          answers: body.answers || {},
-          masseurNotes: body.masseurNotes || '',
+          ...(body.answers !== undefined ? { answers: body.answers } : {}),
+          ...(body.masseurNotes !== undefined ? { masseurNotes: body.masseurNotes } : {}),
         });
         return sendJson(res, 200, { ok: true, rider: saved });
       }
@@ -422,10 +444,26 @@ export function createApp({
             .filter((a) => a.status !== 'cancelled' && a.status !== 'completed' && Date.parse(a.endAt || a.startAt) >= nowMs - 15 * 60000)
             .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0] || null;
         const history = allAppointments
-          .filter((a) => a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs)
+          .filter(
+            (a) =>
+              a.status !== 'cancelled' &&
+              a.status !== 'no_show' &&
+              (a.status === 'completed' || Date.parse(a.endAt || a.startAt) < nowMs),
+          )
           .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
         const subscription = cid ? mvp.listSubscriptions().find((s) => s.clientId === cid) || null : null;
-        const certificate = cid ? mvp.listCertificates().find((c) => c.clientId === cid) || null : null;
+        const activeCertificates = cid
+          ? mvp
+              .listCertificates()
+              .filter(
+                (c) =>
+                  c.clientId === cid &&
+                  c.status !== 'used' &&
+                  !c.usedAt &&
+                  (c.kind === 'service' || Number(c.balanceRub ?? c.amountRub) > 0),
+              )
+          : [];
+        const certificate = activeCertificates[0] || null;
         const loyaltyAcc = cid ? mvp.getOrCreateLoyaltyAccount(cid) : null;
         const rider = cid ? mvp.getClientRider(cid) : null;
 
@@ -445,13 +483,14 @@ export function createApp({
           history,
           subscription,
           certificate,
+          certificates: activeCertificates,
           loyalty: {
             points: loyaltyAcc?.points ?? 0,
             visitsCount: loyaltyAcc?.visitsCount ?? history.length,
             cardNumber: loyaltyAcc?.cardNumber ?? '',
             tiers: settings.loyaltyTiers || [],
           },
-          reviewBonus: clientSession ? mvp.getClientReviewBonusState(clientSession.clientId) : null,
+          reviewBonus: cid ? mvp.getClientReviewBonusState(cid) : null,
           masters,
           services,
           rider,
@@ -528,9 +567,19 @@ export function createApp({
           return sendJson(res, 429, { error: 'Too many OAuth attempts. Try again later.' });
         }
 
+        const oauthError = url.searchParams.get('error') || '';
+        const clearStateCookie = yandexOAuth.clearOAuthStateCookie();
+        if (oauthError) {
+          res.writeHead(302, {
+            location: `/?stage=login&authError=${encodeURIComponent(oauthError === 'access_denied' ? 'вход отменён' : 'ошибка входа через Яндекс ID')}`,
+            'set-cookie': clearStateCookie,
+            'cache-control': 'no-store',
+          });
+          res.end();
+          return;
+        }
         const stateToken = url.searchParams.get('state') || '';
         const code = url.searchParams.get('code') || '';
-        const clearStateCookie = yandexOAuth.clearOAuthStateCookie();
         const stateData = yandexOAuth.verifyState(stateToken, req.headers);
         if (!stateData) {
           return sendJson(
@@ -544,7 +593,13 @@ export function createApp({
         const profile = await yandexOAuth.exchangeCodeForProfile(code);
         const { client, isNew } = await dataStore.upsertClientByYandexId(profile);
         const sessionCookie = yandexOAuth.createClientSessionCookie(client.id);
-        const target = isNew || !client.metadata?.onboardingCompletedAt ? '/?stage=intro' : stateData.returnTo || '/';
+        const safeReturn = stateData.returnTo || '/';
+        const needsOnboarding = isNew || !client.metadata?.onboardingCompletedAt;
+        const target = needsOnboarding
+          ? safeReturn.startsWith('/claim')
+            ? `/?stage=intro&next=${encodeURIComponent(safeReturn)}`
+            : '/?stage=intro'
+          : safeReturn;
 
         res.writeHead(302, {
           location: target,
@@ -610,7 +665,7 @@ export function createApp({
         const result = await dataStore.anonymizeClientById(clientSession.clientId);
         mvp.purgeClientCache(clientSession.clientId);
         pushService.removeByClientId(clientSession.clientId);
-        await dataStore.writeAuditLog({
+        await safeWriteAuditLog({
           actorEmail: `client:${clientSession.clientId}`,
           ip,
           userAgent,
@@ -831,7 +886,7 @@ export function createApp({
         }
         const session = auth.readSessionFromHeaders(req.headers);
         if (session) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1014,7 +1069,7 @@ export function createApp({
             label,
           });
 
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1035,7 +1090,7 @@ export function createApp({
           }
           const deleted = await dataStore.deletePasskey(Number(delMatch[1]), session.email);
           if (deleted) {
-            await dataStore.writeAuditLog({
+            await safeWriteAuditLog({
               actorEmail: session.email,
               sessionId: session.sessionId,
               ip,
@@ -1064,7 +1119,7 @@ export function createApp({
         }
 
         if (!auth.checkRbac({ method, path, role: session.role })) {
-          await dataStore.writeAuditLog({
+          await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1078,7 +1133,7 @@ export function createApp({
         }
 
         const audit = (action, entityType, entityId = null, fieldNames = [], status = 'ok') =>
-          dataStore.writeAuditLog({
+          safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
             ip,
@@ -1265,8 +1320,15 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/subscriptions') {
           const body = await readJsonBody(req);
           const created = mvp.createSubscription(body);
-          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
+          const clientOrigin = resolveClientOrigin();
+          const fullClaimUrl = clientOrigin ? `${clientOrigin}${created.claimUrl}` : created.claimUrl;
+          if (created.subscription.clientId) {
+            mvp.createClientNotification({
+              clientId: created.subscription.clientId,
+              title: 'вам выдан абонемент',
+              body: `${created.subscription.title} на ${created.subscription.totalVisits} визитов уже в вашем кабинете`,
+            });
+          }
           await audit('subscriptions.create', 'subscription', created.subscription.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
         }
@@ -1285,10 +1347,50 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/certificates') {
           const body = await readJsonBody(req);
           const created = mvp.createCertificate(body);
-          const appDomain = String(env.APP_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-          const fullClaimUrl = appDomain ? `https://${appDomain}${created.claimUrl}` : created.claimUrl;
+          const clientOrigin = resolveClientOrigin();
+          const fullClaimUrl = clientOrigin ? `${clientOrigin}${created.claimUrl}` : created.claimUrl;
+          if (created.certificate.clientId) {
+            const desc =
+              created.certificate.kind === 'service'
+                ? `на услугу «${created.certificate.serviceTitle}»`
+                : `номиналом ${Number(created.certificate.amountRub || 0).toLocaleString('ru-RU')} ₽`;
+            mvp.createClientNotification({
+              clientId: created.certificate.clientId,
+              title: 'вам выдан сертификат',
+              body: `сертификат ${desc} уже добавлен в ваш кабинет`,
+            });
+          }
           await audit('certificates.create', 'certificate', created.certificate.id, Object.keys(body));
           return sendJson(res, 201, { ...created, claimUrl: fullClaimUrl });
+        }
+        const certRedeemMatch = /^\/api\/istina\/certificates\/(\d+)\/redeem$/.exec(path);
+        if (method === 'POST' && certRedeemMatch) {
+          const body = await readJsonBody(req);
+          const result = mvp.redeemCertificate(Number(certRedeemMatch[1]), body);
+          if (!result) return sendJson(res, 404, { error: 'Сертификат не найден.' });
+          const c = result.certificate;
+          if (c.clientId) {
+            const msg =
+              c.kind === 'service'
+                ? `сертификат на услугу «${c.serviceTitle || 'ритуал истины'}» погашен`
+                : c.balanceRub > 0
+                  ? `с сертификата списано ${result.spentRub.toLocaleString('ru-RU')} ₽, остаток ${c.balanceRub.toLocaleString('ru-RU')} ₽`
+                  : `сертификат полностью использован (списано ${result.spentRub.toLocaleString('ru-RU')} ₽)`;
+            mvp.createClientNotification({
+              clientId: c.clientId,
+              title: 'списание по сертификату',
+              body: msg,
+            });
+          }
+          await audit('certificates.redeem', 'certificate', c.id, ['balanceRub', 'usedAt']);
+          return sendJson(res, 200, { ok: true, ...result });
+        }
+        const certDeleteMatch = /^\/api\/istina\/certificates\/(\d+)$/.exec(path);
+        if (method === 'DELETE' && certDeleteMatch) {
+          const ok = mvp.deleteCertificate(Number(certDeleteMatch[1]));
+          if (!ok) return sendJson(res, 404, { error: 'Сертификат не найден.' });
+          await audit('certificates.delete', 'certificate', certDeleteMatch[1], []);
+          return sendJson(res, 200, { ok: true });
         }
 
         if (method === 'GET' && path === '/api/istina/review-bonus') {
@@ -1314,7 +1416,7 @@ export function createApp({
           const result = mvp.resolveReviewBonusClaim(
             Number(reviewResolveMatch[1]),
             body.decision,
-            adminSession.email,
+            session.email,
           );
           await audit('review_bonus.resolve', 'review_bonus', reviewResolveMatch[1], [body.decision]);
           return sendJson(res, 200, { ok: true, ...result });
@@ -1451,6 +1553,10 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/privacy/delete') {
           const body = await readJsonBody(req);
           const result = await dataStore.anonymizeSubjectByPhone(body.phone);
+          if (result.found && result.clientId) {
+            mvp.purgeClientCache(result.clientId);
+            pushService.removeByClientId(result.clientId);
+          }
           await audit('privacy.delete', 'client', result.clientId || null);
           return sendJson(res, result.found ? 200 : 404, result);
         }
@@ -1482,10 +1588,16 @@ export function createApp({
     keyRing: ring,
     store: dataStore,
     auth,
+    vkBackupService,
+    vkHydratePromise,
+    readyPromise,
     createHttpServer() {
       const server = createServer(handleRequest);
       server.headersTimeout = 15_000;
-      server.requestTimeout = 30_000;
+      server.requestTimeout = 180_000;
+      server.on('close', () => {
+        vkBackupService.stopScheduler();
+      });
       return server;
     },
   });
@@ -1496,7 +1608,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = String(process.env.HOST || '127.0.0.1');
   const app = createApp();
   const server = app.createHttpServer();
-  server.listen(port, host, () => {
-    console.log(`Istina-Spa backend listening on http://${host}:${port}`);
+  app.readyPromise.finally(() => {
+    server.listen(port, host, () => {
+      console.log(`Istina-Spa backend listening on http://${host}:${port}`);
+      app.vkBackupService.startScheduler();
+    });
   });
 }

@@ -112,6 +112,7 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     const tokenRes = await fetchImpl(YANDEX_TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(10_000),
       body: new URLSearchParams({
         grant_type: 'authorization_code',
         code: cleanCode,
@@ -131,16 +132,21 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
 
     const infoRes = await fetchImpl(YANDEX_INFO_URL, {
       headers: { authorization: `OAuth ${accessToken}` },
+      signal: AbortSignal.timeout(10_000),
     });
     if (!infoRes.ok) {
       throw Object.assign(new Error('Yandex user info request failed.'), { statusCode: 502 });
     }
     const info = await infoRes.json();
+    const yandexId = String(info?.id || '').trim();
+    if (!yandexId) {
+      throw Object.assign(new Error('Yandex profile id is missing.'), { statusCode: 502 });
+    }
     const yandexFirstName = String(info?.first_name || '').trim();
     const yandexLastName = String(info?.last_name || '').trim();
     const yandexFullName = [yandexFirstName, yandexLastName].filter(Boolean).join(' ').trim();
     return {
-      yandexId: String(info?.id || '').trim(),
+      yandexId,
       fullName: String(yandexFullName || info?.real_name || info?.display_name || info?.login || '').trim(),
       yandexLogin: String(info?.login || '').trim() || null,
       yandexFirstName: yandexFirstName || null,

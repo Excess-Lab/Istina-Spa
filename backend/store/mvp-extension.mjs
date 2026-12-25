@@ -52,6 +52,19 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
   },
 ]);
 
+export const DEFAULT_CERTIFICATE_ONBOARDING = Object.freeze({
+  greetingTitle: 'вам подарили\nсертификат в истину',
+  greetingSubtitle: 'пространство восстановления, тишины и бережной заботы о себе',
+  slides: [
+    {
+      id: 'welcome_text',
+      title: 'тёплый повод\nзамедлиться',
+      body: 'выберите удобное время для визита, а мы подготовим всё для вашего полного расслабления',
+    },
+  ],
+  ctaLabel: 'забрать сертификат',
+});
+
 export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   siteTitle: 'Истина, студия спа и массажа',
   siteDescription:
@@ -61,6 +74,7 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   bookingUrl: 'https://dikidi.net/',
   bookingInternalRoute: 'programs',
   seasonalEffect: 'none',
+  riderFontScale: 100,
   address: 'ул. 40 лет Победы, 1, Волжский',
   addressHint: 'вход со стороны проспекта, домофон 1',
   coords: { lat: 48.7501298, lon: 44.7961445 },
@@ -80,6 +94,7 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
     { key: 'top', name: 'высокий уровень', percent: 7, minVisits: 16 },
   ],
   riderTemplate: DEFAULT_RIDER_TEMPLATE,
+  certificateOnboarding: DEFAULT_CERTIFICATE_ONBOARDING,
 });
 
 function hashToken(token) {
@@ -118,11 +133,36 @@ export function createMvpExtension({ keyRing, pool = null }) {
   const reviewBonusClaims = new Map();
 
   function persistReviewBonusClaims() {
+    // ПДн (имя, логин, email) не храним открытым текстом в JSONB: они подтягиваются из шифрованной таблицы clients при чтении
+    const sanitized = [...reviewBonusClaims.values()].map((c) => ({
+      clientId: c.clientId,
+      status: c.status,
+      points: c.points,
+      createdAt: c.createdAt,
+      moderationEndsAt: c.moderationEndsAt,
+      resolvedAt: c.resolvedAt,
+      resolvedBy: c.resolvedBy,
+    }));
     pgExec(
       `INSERT INTO studio_settings (key, value_json, updated_at)
        VALUES ('review_bonus_claims', $1::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
-      [JSON.stringify([...reviewBonusClaims.values()])],
+      [JSON.stringify(sanitized)],
+    );
+  }
+
+  function persistBroadcastReadBy() {
+    const serialized = {};
+    for (const [notifId, readers] of broadcastReadBy.entries()) {
+      if (readers && readers.size > 0) {
+        serialized[String(notifId)] = [...readers];
+      }
+    }
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('broadcast_read_by', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(serialized)],
     );
   }
 
@@ -188,6 +228,12 @@ export function createMvpExtension({ keyRing, pool = null }) {
         throw Object.assign(new Error('Некорректный сезонный эффект.'), { statusCode: 400 });
       }
       settings.seasonalEffect = fx;
+    }
+    if (patch.riderFontScale !== undefined) {
+      const scale = Math.round(Number(patch.riderFontScale));
+      if (Number.isFinite(scale)) {
+        settings.riderFontScale = Math.max(75, Math.min(125, scale));
+      }
     }
     if (typeof patch.address === 'string' && patch.address.trim()) {
       settings.address = patch.address.trim().slice(0, 180);
@@ -282,6 +328,38 @@ export function createMvpExtension({ keyRing, pool = null }) {
     if (Array.isArray(patch.riderTemplate) && patch.riderTemplate.length > 0) {
       settings.riderTemplate = patch.riderTemplate.slice(0, 12);
     }
+    if (patch.certificateOnboarding && typeof patch.certificateOnboarding === 'object') {
+      const co = patch.certificateOnboarding;
+      const cur = settings.certificateOnboarding || DEFAULT_CERTIFICATE_ONBOARDING;
+      const nextGreetingTitle =
+        typeof co.greetingTitle === 'string' && co.greetingTitle.trim()
+          ? co.greetingTitle.trim().slice(0, 160)
+          : cur.greetingTitle;
+      const nextGreetingSubtitle =
+        typeof co.greetingSubtitle === 'string'
+          ? co.greetingSubtitle.trim().slice(0, 300)
+          : cur.greetingSubtitle;
+      const nextCtaLabel =
+        typeof co.ctaLabel === 'string' && co.ctaLabel.trim()
+          ? co.ctaLabel.trim().slice(0, 60)
+          : cur.ctaLabel;
+      const nextSlides = Array.isArray(co.slides)
+        ? co.slides
+            .slice(0, 8)
+            .map((s, idx) => ({
+              id: String(s?.id || `slide_${idx + 1}`).trim().slice(0, 40) || `slide_${idx + 1}`,
+              title: String(s?.title || '').trim().slice(0, 160),
+              body: String(s?.body || '').trim().slice(0, 500),
+            }))
+            .filter((s) => s.title || s.body)
+        : cur.slides;
+      settings.certificateOnboarding = {
+        greetingTitle: nextGreetingTitle,
+        greetingSubtitle: nextGreetingSubtitle,
+        slides: nextSlides,
+        ctaLabel: nextCtaLabel,
+      };
+    }
     pgExec(
       `INSERT INTO studio_settings (key, value_json, updated_at)
        VALUES ('studio', $1::jsonb, NOW())
@@ -358,9 +436,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
     };
     rawHints.set(id, row);
     pgExec(
-      `INSERT INTO gift_hints (id, sender_client_id, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [row.id, row.senderClientId, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
+      `INSERT INTO gift_hints (id, sender_client_id, sender_name_enc, service_title, recipient_name_enc, recipient_phone_enc, recipient_phone_bidx, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [row.id, row.senderClientId, row.senderNameEnc, row.serviceTitle, row.recipientNameEnc, row.recipientPhoneEnc, row.recipientPhoneBidx, row.status, row.createdAt],
     );
     return decryptHintRow(row);
   }
@@ -446,26 +524,121 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const safeKind = kind === 'service' ? 'service' : 'deposit';
     const id = genId();
     const claimToken = crypto.randomBytes(16).toString('base64url');
-    const amount = Math.max(0, Number(amountRub) || 0);
+    const amount = Math.max(0, Math.round(Number(amountRub) || 0));
+    if (safeKind === 'deposit' && amount <= 0) {
+      throw Object.assign(new Error('Номинал депозитного сертификата должен быть больше 0 ₽.'), { statusCode: 400 });
+    }
+    const cleanService = safeKind === 'service' ? String(serviceTitle || 'ритуал истины').trim().slice(0, 120) : '';
     const cert = {
       id,
       clientId: clientId ? Number(clientId) : null,
       kind: safeKind,
       amountRub: safeKind === 'deposit' ? amount : 0,
       balanceRub: safeKind === 'deposit' ? amount : 0,
-      serviceTitle: safeKind === 'service' ? String(serviceTitle || 'ритуал истины').trim().slice(0, 120) : '',
+      serviceTitle: cleanService,
       status: 'active',
       claimTokenHash: hashToken(claimToken),
       claimedAt: clientId ? new Date().toISOString() : null,
+      usedAt: null,
       createdAt: new Date().toISOString(),
     };
     certificates.set(id, cert);
     pgExec(
-      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.createdAt],
+      `INSERT INTO certificates (id, client_id, kind, amount_rub, balance_rub, service_title, claim_token_hash, claimed_at, used_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [cert.id, cert.clientId, cert.kind, cert.amountRub, cert.balanceRub, cert.serviceTitle, cert.claimTokenHash, cert.claimedAt, cert.usedAt, cert.createdAt],
     );
     return { certificate: cert, claimUrl: `/claim?type=certificate&token=${claimToken}` };
+  }
+
+  function redeemCertificate(id, { amountRub } = {}) {
+    const cert = certificates.get(Number(id));
+    if (!cert) return null;
+    if (cert.status === 'used' || cert.usedAt) {
+      throw Object.assign(new Error('Сертификат уже полностью использован.'), { statusCode: 409 });
+    }
+    const nowIso = new Date().toISOString();
+    let spentRub = 0;
+    if (cert.kind === 'deposit') {
+      const currentBalance = Math.max(0, Number(cert.balanceRub ?? cert.amountRub) || 0);
+      if (currentBalance <= 0) {
+        cert.status = 'used';
+        cert.usedAt = nowIso;
+        throw Object.assign(new Error('Баланс сертификата уже равен 0 ₽.'), { statusCode: 409 });
+      }
+      const requested = amountRub === undefined || amountRub === null || amountRub === ''
+        ? currentBalance
+        : Math.round(Number(amountRub));
+      if (!Number.isFinite(requested) || requested <= 0) {
+        throw Object.assign(new Error('Сумма списания должна быть больше 0 ₽.'), { statusCode: 400 });
+      }
+      spentRub = Math.min(currentBalance, requested);
+      cert.balanceRub = currentBalance - spentRub;
+      if (cert.balanceRub <= 0) {
+        cert.balanceRub = 0;
+        cert.status = 'used';
+        cert.usedAt = nowIso;
+      }
+    } else {
+      cert.status = 'used';
+      cert.usedAt = nowIso;
+    }
+    pgExec('UPDATE certificates SET balance_rub = $2, used_at = $3 WHERE id = $1', [
+      cert.id,
+      cert.balanceRub,
+      cert.usedAt,
+    ]);
+    return { certificate: { ...cert }, spentRub };
+  }
+
+  function deleteCertificate(id) {
+    const numId = Number(id);
+    if (!certificates.has(numId)) return false;
+    certificates.delete(numId);
+    pgExec('DELETE FROM certificates WHERE id = $1', [numId]);
+    return true;
+  }
+
+  function getClaimPreview({ type, token }) {
+    const cleanToken = String(token || '').trim();
+    if (!cleanToken) {
+      throw Object.assign(new Error('Некорректная ссылка активации.'), { statusCode: 400 });
+    }
+    const tokenHash = hashToken(cleanToken);
+    const onboarding = structuredClone(settings.certificateOnboarding || DEFAULT_CERTIFICATE_ONBOARDING);
+
+    if (type === 'certificate') {
+      const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
+      if (!cert) {
+        throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      return {
+        type: 'certificate',
+        claimed: Boolean(cert.claimedAt || cert.clientId || cert.usedAt || cert.status === 'used'),
+        kind: cert.kind,
+        amountRub: cert.amountRub,
+        balanceRub: cert.balanceRub,
+        serviceTitle: cert.serviceTitle,
+        onboarding,
+      };
+    }
+
+    if (type === 'subscription') {
+      const sub = [...subscriptions.values()].find((s) => s.claimTokenHash === tokenHash);
+      if (!sub) {
+        throw Object.assign(new Error('Абонемент по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      return {
+        type: 'subscription',
+        claimed: Boolean(sub.claimedAt || sub.clientId),
+        title: sub.title,
+        totalVisits: sub.totalVisits,
+        usedVisits: sub.usedVisits,
+        onboarding,
+      };
+    }
+
+    throw Object.assign(new Error('Неизвестный тип ссылки.'), { statusCode: 400 });
   }
 
   function claimByToken({ type, token, clientId }) {
@@ -495,6 +668,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
       const cert = [...certificates.values()].find((c) => c.claimTokenHash === tokenHash);
       if (!cert) {
         throw Object.assign(new Error('Сертификат по этой ссылке не найден.'), { statusCode: 404 });
+      }
+      if (cert.usedAt || cert.status === 'used') {
+        throw Object.assign(new Error('Этот сертификат уже использован.'), { statusCode: 409 });
       }
       if (cert.claimedAt || (cert.clientId && cert.clientId !== cid)) {
         throw Object.assign(new Error('Этот сертификат уже активирован.'), { statusCode: 409 });
@@ -576,8 +752,14 @@ export function createMvpExtension({ keyRing, pool = null }) {
   }
 
   function issueLoyaltyCode(clientId, serviceTitle = 'визит истины') {
+    const nowMs = Date.now();
+    for (const [k, rec] of loyaltyCodes.entries()) {
+      if (rec.usedAt || nowMs > Date.parse(rec.expiresAt)) {
+        loyaltyCodes.delete(k);
+      }
+    }
     const rawCode = String(crypto.randomInt(100000, 999999));
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString();
     loyaltyCodes.set(rawCode, {
       clientId: Number(clientId),
       serviceTitle: String(serviceTitle || 'визит истины'),
@@ -671,11 +853,15 @@ export function createMvpExtension({ keyRing, pool = null }) {
   }
 
   // --- Client Rider Answers & Masseur Notes ---
-  function saveClientRider(clientId, { answers = {}, masseurNotes = '' }) {
+  function saveClientRider(clientId, { answers, masseurNotes } = {}) {
     const cid = Number(clientId);
+    const existing = getClientRider(cid);
     const payload = {
-      answers,
-      masseurNotes: String(masseurNotes || '').trim().slice(0, 500),
+      answers: answers !== undefined ? answers || {} : existing?.answers || {},
+      masseurNotes:
+        masseurNotes !== undefined
+          ? String(masseurNotes || '').trim().slice(0, 500)
+          : String(existing?.masseurNotes || '').trim().slice(0, 500),
       updatedAt: new Date().toISOString(),
     };
     const enc = encryptField(keyRing, JSON.stringify(payload), { aad: `riders:data:${cid}` });
@@ -744,6 +930,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
 
   function markClientNotificationsRead(clientId = 0, ids = null) {
     const cid = clientId == null ? 0 : Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) {
+      return { updated: 0, ...listClientNotifications(0) };
+    }
     const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => Number(x))) : null;
     const nowIso = new Date().toISOString();
     let updated = 0;
@@ -759,6 +948,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
         if (!readers.has(cid)) {
           readers.add(cid);
           updated += 1;
+          persistBroadcastReadBy();
         }
         continue;
       }
@@ -799,6 +989,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
     const cid = Number(clientId);
     if (!Number.isFinite(cid) || cid <= 0) {
       throw Object.assign(new Error('Invalid clientId.'), { statusCode: 400 });
+    }
+    if (!settings.reviewBonusEnabled) {
+      throw Object.assign(new Error('Акция бонусов за отзыв сейчас отключена.'), { statusCode: 403 });
     }
     const existing = reviewBonusClaims.get(cid);
     if (existing && (existing.status === 'pending' || existing.status === 'approved')) {
@@ -863,14 +1056,29 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const [id, n] of notifications.entries()) {
       if (n.clientId === cid) notifications.delete(id);
     }
-    for (const readers of broadcastReadBy.values()) {
-      readers.delete(cid);
+    for (const sub of subscriptions.values()) {
+      if (sub.clientId === cid) sub.clientId = null;
     }
+    for (const cert of certificates.values()) {
+      if (cert.clientId === cid) cert.clientId = null;
+    }
+    loyaltyAccounts.delete(cid);
+    let broadcastChanged = false;
+    for (const readers of broadcastReadBy.values()) {
+      if (readers.delete(cid)) broadcastChanged = true;
+    }
+    if (broadcastChanged) persistBroadcastReadBy();
   }
 
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
+      await pool.query('ALTER TABLE masters ADD COLUMN IF NOT EXISTS experience_years INTEGER NOT NULL DEFAULT 0').catch(() => {});
+      await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''").catch(() => {});
+      await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT ''").catch(() => {});
+      await pool.query('ALTER TABLE gift_hints ADD COLUMN IF NOT EXISTS sender_name_enc TEXT').catch(() => {});
+      await pool.query('ALTER TABLE certificates ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ').catch(() => {});
+      await pool.query('ALTER TABLE loyalty_accounts ADD COLUMN IF NOT EXISTS visits_count INTEGER NOT NULL DEFAULT 0').catch(() => {});
       const sRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'studio'");
       if (sRes.rows[0]?.value_json) {
         settings = { ...structuredClone(DEFAULT_STUDIO_SETTINGS), ...sRes.rows[0].value_json };
@@ -882,6 +1090,20 @@ export function createMvpExtension({ keyRing, pool = null }) {
         for (const c of rbRes.rows[0].value_json) {
           if (c && Number.isFinite(Number(c.clientId))) {
             reviewBonusClaims.set(Number(c.clientId), c);
+          }
+        }
+      }
+
+      const brRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'broadcast_read_by'");
+      if (brRes.rows[0]?.value_json && typeof brRes.rows[0].value_json === 'object') {
+        broadcastReadBy.clear();
+        for (const [k, arr] of Object.entries(brRes.rows[0].value_json)) {
+          const nid = Number(k);
+          if (Number.isFinite(nid) && Array.isArray(arr)) {
+            broadcastReadBy.set(
+              nid,
+              new Set(arr.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)),
+            );
           }
         }
       }
@@ -908,7 +1130,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
         rawHints.set(Number(r.id), {
           id: Number(r.id),
           senderClientId: r.sender_client_id ? Number(r.sender_client_id) : null,
-          senderNameEnc: null,
+          senderNameEnc: r.sender_name_enc || null,
           serviceTitle: r.service_title,
           recipientNameEnc: r.recipient_name_enc,
           recipientPhoneEnc: r.recipient_phone_enc,
@@ -936,15 +1158,20 @@ export function createMvpExtension({ keyRing, pool = null }) {
       const certRes = await pool.query('SELECT * FROM certificates ORDER BY id ASC');
       for (const r of certRes.rows) {
         bumpId(r.id);
+        const balanceRub = Number(r.balance_rub);
+        const usedAt = r.used_at ? new Date(r.used_at).toISOString() : null;
+        const isUsed = Boolean(usedAt) || (r.kind === 'deposit' && balanceRub <= 0);
         certificates.set(Number(r.id), {
           id: Number(r.id),
           clientId: r.client_id ? Number(r.client_id) : null,
           kind: r.kind,
           amountRub: Number(r.amount_rub),
-          balanceRub: Number(r.balance_rub),
+          balanceRub,
           serviceTitle: r.service_title || '',
+          status: isUsed ? 'used' : 'active',
           claimTokenHash: r.claim_token_hash,
           claimedAt: r.claimed_at ? new Date(r.claimed_at).toISOString() : null,
+          usedAt,
           createdAt: new Date(r.created_at).toISOString(),
         });
       }
@@ -1013,6 +1240,9 @@ export function createMvpExtension({ keyRing, pool = null }) {
     consumeSubscriptionVisit,
     listCertificates,
     createCertificate,
+    redeemCertificate,
+    deleteCertificate,
+    getClaimPreview,
     claimByToken,
     getOrCreateLoyaltyAccount,
     listLoyaltyAccounts,

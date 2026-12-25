@@ -471,3 +471,269 @@ test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/expor
     await srv.close();
   }
 });
+
+test('E2E Audit Regression: модерация бонуса за отзыв, слияние райдера и заметок, валидация статуса записи и 152-ФЗ очистка', async () => {
+  const { env, totpSecret } = makeAdminEnv();
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    const admin = await loginAdmin(srv.baseUrl, totpSecret);
+    const { client } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-audit-reg-1',
+      fullName: 'Ольга Аудит',
+      phone: '+79994445566',
+    });
+    const clientCookie = yandexOAuth.createClientSessionCookie(client.id).split(';')[0];
+
+    // 1. Сохранение ответов райдера и отдельной заметки массажисту не затирают друг друга
+    const r1 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { intensity: 3, zones: ['спина'] } }),
+    });
+    assert.equal(r1.status, 200);
+
+    const r2 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ masseurNotes: 'аккуратнее с левым плечом' }),
+    });
+    assert.equal(r2.status, 200);
+    const r2Data = await r2.json();
+    assert.deepEqual(r2Data.rider.answers, { intensity: 3, zones: ['спина'] });
+    assert.equal(r2Data.rider.masseurNotes, 'аккуратнее с левым плечом');
+
+    const r3 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { intensity: 4 } }),
+    });
+    assert.equal(r3.status, 200);
+    const r3Data = await r3.json();
+    assert.deepEqual(r3Data.rider.answers, { intensity: 4 });
+    assert.equal(r3Data.rider.masseurNotes, 'аккуратнее с левым плечом');
+
+    // 2. Модерация бонуса за отзыв работает (раньше падала с ReferenceError: adminSession)
+    const claimRes = await fetch(`${srv.baseUrl}/api/client/review-bonus/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: clientCookie, origin: srv.baseUrl },
+      body: JSON.stringify({}),
+    });
+    assert.equal(claimRes.status, 200);
+
+    const resolveRes = await fetch(`${srv.baseUrl}/api/istina/review-bonus/${client.id}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ decision: 'approve' }),
+    });
+    assert.equal(resolveRes.status, 200);
+    const resolved = await resolveRes.json();
+    assert.equal(resolved.claim.status, 'approved');
+    assert.equal(resolved.claim.resolvedBy, 'admin@istinaspa.ru');
+    assert.equal(resolved.account.points, 1000);
+
+    // При отключённой акции новая заявка отклоняется с 403
+    const offRes = await fetch(`${srv.baseUrl}/api/istina/settings`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ reviewBonusEnabled: false }),
+    });
+    assert.equal(offRes.status, 200);
+    const { client: client2 } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-audit-reg-2',
+      fullName: 'Ирина',
+    });
+    const c2Cookie = yandexOAuth.createClientSessionCookie(client2.id).split(';')[0];
+    const blockedClaim = await fetch(`${srv.baseUrl}/api/client/review-bonus/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: c2Cookie, origin: srv.baseUrl },
+      body: JSON.stringify({}),
+    });
+    assert.equal(blockedClaim.status, 403);
+
+    // 3. Некорректный статус записи возвращает 400
+    const appt = await srv.app.store.createAppointment({
+      clientId: client.id,
+      startAt: '2026-12-26T10:00:00.000Z',
+      endAt: '2026-12-26T11:00:00.000Z',
+    });
+    const badStatusRes = await fetch(`${srv.baseUrl}/api/istina/appointments/${appt.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ status: 'hacked_status' }),
+    });
+    assert.equal(badStatusRes.status, 400);
+
+    // 4. Админское удаление по 152-ФЗ чистит райдер и кэш клиента
+    const adminDel = await fetch(`${srv.baseUrl}/api/istina/privacy/delete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ phone: '+79994445566' }),
+    });
+    assert.equal(adminDel.status, 200);
+    const dashAfter = await (await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: clientCookie } })).json();
+    assert.equal(dashAfter.rider, null);
+    assert.equal(dashAfter.reviewBonus, null);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('E2E Certificate Issuance, Claim Preview & Certificate Onboarding Constructor', async () => {
+  const { env, totpSecret } = makeAdminEnv({ APP_DOMAIN: 'istina.makark.ru' });
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    const admin = await loginAdmin(srv.baseUrl, totpSecret);
+    const { client: existingClient } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-cert-existing',
+      fullName: 'Мария Клиент',
+    });
+    const { client: giftClient } = await srv.app.store.upsertClientByYandexId({
+      yandexId: 'ya-cert-gift',
+      fullName: 'Анна Подарок',
+    });
+    const existingCookie = yandexOAuth.createClientSessionCookie(existingClient.id).split(';')[0];
+    const giftCookie = yandexOAuth.createClientSessionCookie(giftClient.id).split(';')[0];
+
+    // 1. Сохраняем конструктор онбординга сертификата в настройках админки
+    const saveRes = await fetch(`${srv.baseUrl}/api/istina/settings`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({
+        certificateOnboarding: {
+          greetingTitle: 'с днём рождения!\nвам сертификат',
+          greetingSubtitle: 'тёплый подарок от близкого человека',
+          slides: [
+            { id: 's1', title: 'что вас ждёт', body: 'авторский ритуал и чайная церемония в тишине' },
+            { id: 's2', title: 'как записаться', body: 'нажмите кнопку ниже, и сертификат появится в кабинете' },
+          ],
+          ctaLabel: 'принять подарок',
+        },
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+    const savedCfg = await saveRes.json();
+    assert.equal(savedCfg.settings.certificateOnboarding.slides.length, 2);
+    assert.equal(savedCfg.settings.certificateOnboarding.ctaLabel, 'принять подарок');
+
+    // 2. Прямая выдача сертификата существующему клиенту
+    const directCertRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ clientId: existingClient.id, kind: 'deposit', amountRub: 7500 }),
+    });
+    assert.equal(directCertRes.status, 201);
+    const directCert = await directCertRes.json();
+    assert.equal(directCert.certificate.clientId, existingClient.id);
+    const existingDash = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: existingCookie } })
+    ).json();
+    assert.equal(existingDash.certificate.amountRub, 7500);
+
+    // 3. Выпуск подарочного сертификата по ссылке -> claimUrl ведёт на клиентский домен
+    const giftCertRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ kind: 'service', serviceTitle: 'тайга и тёплые камни' }),
+    });
+    assert.equal(giftCertRes.status, 201);
+    const giftCert = await giftCertRes.json();
+    assert.ok(giftCert.claimUrl.startsWith('https://istina.makark.ru/claim?type=certificate&token='));
+    const token = new URL(giftCert.claimUrl).searchParams.get('token');
+
+    // 4. Публичный claim-preview отдаёт данные подарка и экраны онбординга без ПДн
+    const prevRes = await fetch(`${srv.baseUrl}/api/public/claim-preview?type=certificate&token=${encodeURIComponent(token)}`);
+    assert.equal(prevRes.status, 200);
+    const prev = await prevRes.json();
+    assert.equal(prev.claimed, false);
+    assert.equal(prev.kind, 'service');
+    assert.equal(prev.serviceTitle, 'тайга и тёплые камни');
+    assert.equal(prev.onboarding.slides.length, 2);
+    assert.equal(prev.onboarding.ctaLabel, 'принять подарок');
+
+    // 5. Активация сертификата получателем
+    const claimRes = await fetch(`${srv.baseUrl}/api/client/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: giftCookie, origin: srv.baseUrl },
+      body: JSON.stringify({ type: 'certificate', token }),
+    });
+    assert.equal(claimRes.status, 200);
+
+    const prevAfter = await (
+      await fetch(`${srv.baseUrl}/api/public/claim-preview?type=certificate&token=${encodeURIComponent(token)}`)
+    ).json();
+    assert.equal(prevAfter.claimed, true);
+
+    const giftDash = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: giftCookie } })
+    ).json();
+    assert.equal(giftDash.certificate.serviceTitle, 'тайга и тёплые камни');
+    assert.equal(giftDash.certificates.length, 1);
+
+    // 6. Валидация: депозитный сертификат на 0 ₽ отклоняется
+    const zeroRes = await fetch(`${srv.baseUrl}/api/istina/certificates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ kind: 'deposit', amountRub: 0 }),
+    });
+    assert.equal(zeroRes.status, 400);
+
+    // 7. Частичное и полное списание депозитного сертификата + скрытие погашенного из кабинета
+    const partialRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 2500 }),
+    });
+    assert.equal(partialRes.status, 200);
+    const partialBody = await partialRes.json();
+    assert.equal(partialBody.spentRub, 2500);
+    assert.equal(partialBody.certificate.balanceRub, 5000);
+    assert.equal(partialBody.certificate.status, 'active');
+
+    const fullRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 5000 }),
+    });
+    assert.equal(fullRes.status, 200);
+    const fullBody = await fullRes.json();
+    assert.equal(fullBody.certificate.balanceRub, 0);
+    assert.equal(fullBody.certificate.status, 'used');
+
+    const doubleRedeemRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${directCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({ amountRub: 100 }),
+    });
+    assert.equal(doubleRedeemRes.status, 409);
+
+    const existingDashAfter = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: existingCookie } })
+    ).json();
+    assert.equal(existingDashAfter.certificate, null);
+    assert.equal(existingDashAfter.certificates.length, 0);
+
+    // 8. Погашение сертификата на услугу и удаление
+    const svcRedeemRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${giftCert.certificate.id}/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+      body: JSON.stringify({}),
+    });
+    assert.equal(svcRedeemRes.status, 200);
+    const giftDashAfter = await (
+      await fetch(`${srv.baseUrl}/api/client/dashboard`, { headers: { cookie: giftCookie } })
+    ).json();
+    assert.equal(giftDashAfter.certificate, null);
+
+    const delRes = await fetch(`${srv.baseUrl}/api/istina/certificates/${giftCert.certificate.id}`, {
+      method: 'DELETE',
+      headers: { cookie: admin.cookies, 'x-istina-csrf': admin.csrfToken },
+    });
+    assert.equal(delRes.status, 200);
+  } finally {
+    await srv.close();
+  }
+});
