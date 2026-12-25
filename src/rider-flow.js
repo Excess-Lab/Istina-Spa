@@ -76,7 +76,7 @@ export class IstinaRiderFlow extends LitElement {
     this._sliderReadoutEl = null;
     this._sliderLastIdx = null;
     this._readoutSwapCount = 0;
-    this._stepSwapCount = 0;
+    this._readoutDir = 1;
     this._boundSliderMove = (ev) => this._onGlobalSliderMove(ev);
     this._boundSliderEnd = (ev) => this._onGlobalSliderEnd(ev);
   }
@@ -178,13 +178,16 @@ export class IstinaRiderFlow extends LitElement {
     const maxIdx = Math.max(0, options.length - 1);
     const nextIdx = maxIdx > 0 ? Math.round(ratio * maxIdx) : 0;
     if (nextIdx !== this._sliderLastIdx || this.answers[step.id] === undefined) {
+      const prevIdx = typeof this._sliderLastIdx === 'number' ? this._sliderLastIdx : nextIdx;
+      this._readoutDir = nextIdx >= prevIdx ? 1 : -1;
       this._sliderLastIdx = nextIdx;
       this._readoutSwapCount += 1;
       if (this._sliderReadoutEl) {
         this._sliderReadoutEl.textContent = options[nextIdx] ?? '';
         const swapA = this._readoutSwapCount % 2 === 0;
-        this._sliderReadoutEl.classList.toggle('is-swap-a', swapA);
-        this._sliderReadoutEl.classList.toggle('is-swap-b', !swapA);
+        const dir = this._readoutDir >= 0 ? 'right' : 'left';
+        this._sliderReadoutEl.classList.remove('is-swap-right-a', 'is-swap-right-b', 'is-swap-left-a', 'is-swap-left-b');
+        this._sliderReadoutEl.classList.add(`is-swap-${dir}-${swapA ? 'a' : 'b'}`);
       }
       this._setAnswer(step.id, nextIdx);
     }
@@ -283,6 +286,7 @@ export class IstinaRiderFlow extends LitElement {
     else return;
     event.preventDefault();
     if (next !== clampedIdx) {
+      this._readoutDir = next > clampedIdx ? 1 : -1;
       this._readoutSwapCount += 1;
       this._setAnswer(step.id, next);
     }
@@ -456,8 +460,9 @@ export class IstinaRiderFlow extends LitElement {
             ${step.type === 'slider'
               ? (() => {
                   const s = this._getSliderState(step);
+                  const dir = this._readoutDir >= 0 ? 'right' : 'left';
                   const swapCls =
-                    this._readoutSwapCount > 0 ? (this._readoutSwapCount % 2 === 0 ? 'is-swap-a' : 'is-swap-b') : '';
+                    this._readoutSwapCount > 0 ? `is-swap-${dir}-${this._readoutSwapCount % 2 === 0 ? 'a' : 'b'}` : '';
                   return html`
                     <div class="rider-slider-wrap">
                       <div class="rider-slider-readout ${swapCls}">${s.label}</div>
@@ -475,6 +480,16 @@ export class IstinaRiderFlow extends LitElement {
                         @keydown=${(e) => this._onSliderKeyDown(step, e)}
                       >
                         <div class="rider-slider-rail">
+                          <div class="rider-slider-stops" aria-hidden="true">
+                            ${s.options.map(
+                              (_, i) => html`
+                                <span
+                                  class="rider-slider-dot ${i <= s.clampedIdx ? 'is-passed' : ''}"
+                                  style="left: ${s.maxIdx > 0 ? (i / s.maxIdx) * 100 : 50}%"
+                                ></span>
+                              `,
+                            )}
+                          </div>
                           <div class="rider-slider-fill" style="transform: scaleX(${(s.pct / 100).toFixed(4)})"></div>
                           <div class="rider-slider-thumb" style="left: ${s.pct}%"></div>
                         </div>
@@ -506,7 +521,6 @@ export class IstinaRiderFlow extends LitElement {
                             class="rider-pill-choice ${isSingle ? 'is-single' : 'is-multi'} ${active ? 'is-selected' : ''}"
                             @click=${() => this._toggleChoice(step, opt)}
                           >
-                            <span class="rider-pill-indicator ${isSingle ? 'is-single' : 'is-multi'}" aria-hidden="true"></span>
                             <span class="rider-pill-label">${opt}</span>
                           </button>
                         `;
