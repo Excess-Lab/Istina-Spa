@@ -1171,61 +1171,79 @@ export class IstinaHome extends LitElement {
     }, 320);
   }
 
-  // Нативный 120Hz свайп вниз для закрытия (прямой DOM transform, 0 ререндеров во время движения)
+  // Нативный 120Hz свайп вниз для закрытия (прямой DOM transform, без двойного срабатывания touch+pointer)
   _onSheetTouchStart(event) {
-    if (event.target.closest('input, button, .hint-deck-area')) return;
+    if (event.type?.startsWith('pointer') && event.pointerType === 'touch') return;
+    if (event.target.closest('input, textarea, select, button, .hint-deck-area, istina-studio-map-3d')) return;
     const sheetEl = event.currentTarget;
-    if (sheetEl.scrollTop > 4) return;
+    if (sheetEl.scrollTop > 2) return;
     const point = event.touches ? event.touches[0] : event;
+    if (!point) return;
     this._dragSheetEl = sheetEl;
     this._dragHandleEl = sheetEl.parentElement?.querySelector('.sheet-handle-outer') || null;
     this._dragStartY = point.clientY;
     this._dragStartX = point.clientX;
     this._dragStartTime = performance.now();
     this._dragCurrentY = 0;
+    this._dragLockedDown = false;
     this._isDraggingSheet = true;
     sheetEl.style.transition = 'none';
     if (this._dragHandleEl) this._dragHandleEl.style.transition = 'none';
   }
 
   _onSheetTouchMove(event) {
+    if (event.type?.startsWith('pointer') && event.pointerType === 'touch') return;
     if (!this._isDraggingSheet || !this._dragSheetEl) return;
     const point = event.touches ? event.touches[0] : event;
+    if (!point) return;
     const dy = point.clientY - this._dragStartY;
     const dx = point.clientX - this._dragStartX;
-    if (dy <= 0 && Math.abs(dx) < 10) {
-      this._dragCurrentY = 0;
+
+    // Если пользователь начал скроллить контент вверх — сразу отдаём жест нативному скроллу
+    if (!this._dragLockedDown && dy < -8) {
+      this._isDraggingSheet = false;
+      this._dragSheetEl.style.transform = '';
+      if (this._dragHandleEl) this._dragHandleEl.style.transform = '';
       return;
     }
-    if (dy > 0 && Math.abs(dy) > Math.abs(dx)) {
+
+    if (!this._dragLockedDown && dy > 6 && Math.abs(dy) > Math.abs(dx)) {
+      this._dragLockedDown = true;
+    }
+
+    if (this._dragLockedDown) {
       if (event.cancelable) event.preventDefault();
-      this._dragCurrentY = dy;
-      const tf = `translate3d(0, ${dy}px, 0)`;
+      const clampedDy = dy >= 0 ? dy : dy * 0.16;
+      this._dragCurrentY = clampedDy;
+      const tf = `translate3d(0, ${clampedDy.toFixed(1)}px, 0)`;
       this._dragSheetEl.style.transform = tf;
       if (this._dragHandleEl) this._dragHandleEl.style.transform = tf;
     }
   }
 
   _onSheetTouchEnd(event) {
+    if (event.type?.startsWith('pointer') && event.pointerType === 'touch') return;
     if (!this._isDraggingSheet || !this._dragSheetEl) return;
     const point = event.changedTouches ? event.changedTouches[0] : event;
-    const dy = point.clientY - this._dragStartY;
-    const dx = point.clientX - this._dragStartX;
+    const dy = point ? point.clientY - this._dragStartY : this._dragCurrentY;
+    const dx = point ? point.clientX - this._dragStartX : 0;
     const dt = Math.max(1, performance.now() - this._dragStartTime);
     const velocity = dy / dt;
 
     const sheetEl = this._dragSheetEl;
     const handleEl = this._dragHandleEl;
+    const wasDraggingDown = this._dragLockedDown;
     this._isDraggingSheet = false;
+    this._dragLockedDown = false;
 
-    // Быстрый свайп вниз или перетаскивание > 76px — плавно закрываем из текущей точки
-    if (dy > 76 || (dy > 32 && velocity > 0.45)) {
+    // Быстрый флик вниз или перетаскивание > 72px — плавно закрываем из текущей точки
+    if (wasDraggingDown && (dy > 72 || (dy > 28 && velocity > 0.38))) {
       this._closeSheet(true);
       return;
     }
 
     // В «Намекнуть» свайп вправо возвращает на предыдущий шаг
-    if (this.activeSheet === 'hint' && this.hintStep > 0 && this.hintStep < 4 && dx > 68 && Math.abs(dy) < 55) {
+    if (!wasDraggingDown && this.activeSheet === 'hint' && this.hintStep > 0 && this.hintStep < 4 && dx > 68 && Math.abs(dy) < 55) {
       sheetEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
       sheetEl.style.transform = 'translate3d(0, 0, 0)';
       triggerStepHaptic();
@@ -1234,10 +1252,10 @@ export class IstinaHome extends LitElement {
     }
 
     // Плавный пружинный возврат на место
-    sheetEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+    sheetEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
     sheetEl.style.transform = 'translate3d(0, 0, 0)';
     if (handleEl) {
-      handleEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+      handleEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
       handleEl.style.transform = 'translate3d(0, 0, 0)';
     }
   }

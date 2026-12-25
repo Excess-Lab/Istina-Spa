@@ -390,39 +390,59 @@ export class IstinaRiderFlow extends LitElement {
   }
 
   _onSwipeStart(event) {
+    if (event.type?.startsWith('pointer') && event.pointerType === 'touch') return;
     if (event.target.closest('input, textarea, button, .rider-slider-track-hit')) return;
     const el = event.currentTarget;
+    if (el.scrollTop > 2) return;
     const pt = event.touches ? event.touches[0] : event;
+    if (!pt) return;
     this._swipeEl = el;
     this._swipeStartY = pt.clientY;
+    this._swipeStartX = pt.clientX;
+    this._swipeStartTime = performance.now();
     this._swipeDy = 0;
+    this._swipeLockedDown = false;
     this._swiping = true;
     el.style.transition = 'none';
   }
 
   _onSwipeMove(event) {
+    if (event.type?.startsWith('pointer') && event.pointerType === 'touch') return;
     if (!this._swiping || !this._swipeEl) return;
     const pt = event.touches ? event.touches[0] : event;
+    if (!pt) return;
     const dy = pt.clientY - this._swipeStartY;
-    if (dy <= 0) {
-      this._swipeDy = 0;
+    const dx = pt.clientX - this._swipeStartX;
+    if (!this._swipeLockedDown && dy < -8) {
+      this._swiping = false;
       this._swipeEl.style.transform = '';
       return;
     }
-    this._swipeDy = dy;
-    this._swipeEl.style.transform = `translate3d(0, ${dy}px, 0)`;
+    if (!this._swipeLockedDown && dy > 6 && Math.abs(dy) > Math.abs(dx)) {
+      this._swipeLockedDown = true;
+    }
+    if (this._swipeLockedDown) {
+      if (event.cancelable) event.preventDefault();
+      const clampedDy = dy >= 0 ? dy : dy * 0.16;
+      this._swipeDy = clampedDy;
+      this._swipeEl.style.transform = `translate3d(0, ${clampedDy.toFixed(1)}px, 0)`;
+    }
   }
 
   _onSwipeEnd() {
     if (!this._swiping || !this._swipeEl) return;
     const el = this._swipeEl;
     const dy = this._swipeDy || 0;
+    const dt = Math.max(1, performance.now() - (this._swipeStartTime || 0));
+    const velocity = dy / dt;
+    const wasDown = this._swipeLockedDown;
     this._swiping = false;
+    this._swipeLockedDown = false;
     this._swipeEl = null;
-    if (dy > 85) {
-      el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+    if (wasDown && (dy > 76 || (dy > 28 && velocity > 0.38))) {
+      el.style.transition = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)';
       el.style.transform = 'translate3d(0, 100%, 0)';
-      setTimeout(() => this._close(), 220);
+      setTimeout(() => this._close(), 240);
       return;
     }
     el.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
