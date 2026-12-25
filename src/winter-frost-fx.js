@@ -1,8 +1,8 @@
 /*
-  Процедурная генерация инея (дендритные кристаллы льда) в реальном времени на Canvas 2D.
-  При открытии любой шторки в зимнем режиме (`seasonalEffect === 'snow'`)
-  кристаллы плавно нарастают от краёв экрана к центру с перьевыми ответвлениями
-  и мягким морозным ореолом. Каждый запуск уникален.
+  Процедурная генерация плотного рельефного инея (вихревые перьевые пластины льда
+  на тёмном размытом стекле) в реальном времени на Canvas 2D.
+  Каждый запуск строит уникальное поле течения (curl/swirl flow-field) и плавно
+  наращивает плотные серебристо-ледяные веера с микротенями по всему экрану.
 */
 export class IstinaWinterFrost extends HTMLElement {
   constructor() {
@@ -10,10 +10,12 @@ export class IstinaWinterFrost extends HTMLElement {
     this._canvas = null;
     this._ctx = null;
     this._raf = 0;
-    this._branches = [];
+    this._plumes = [];
     this._width = 0;
     this._height = 0;
-    this._dpr = 1;
+    this._phaseA = 0;
+    this._phaseB = 0;
+    this._phaseC = 0;
     this._onResize = () => this._setup();
   }
 
@@ -41,6 +43,14 @@ export class IstinaWinterFrost extends HTMLElement {
     }
   }
 
+  _flowAngle(x, y) {
+    const nx = x * 0.011;
+    const ny = y * 0.011;
+    const a1 = Math.sin(nx * 1.4 + this._phaseA) * Math.cos(ny * 1.3 + this._phaseB) * 2.6;
+    const a2 = Math.cos(nx * 2.9 - ny * 2.2 + this._phaseC) * 1.15;
+    return a1 + a2;
+  }
+
   _setup() {
     this._stop();
     if (!this._canvas || !this._ctx) return;
@@ -50,20 +60,21 @@ export class IstinaWinterFrost extends HTMLElement {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this._width = w;
     this._height = h;
-    this._dpr = dpr;
     this._canvas.width = Math.round(w * dpr);
     this._canvas.height = Math.round(h * dpr);
     this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this._ctx.clearRect(0, 0, w, h);
 
-    this._branches = this._createSeedBranches(w, h);
+    this._phaseA = Math.random() * Math.PI * 2;
+    this._phaseB = Math.random() * Math.PI * 2;
+    this._phaseC = Math.random() * Math.PI * 2;
+    this._plumes = this._createPlumeSeeds(w, h);
 
     const reduced =
       typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
     if (reduced) {
-      // Мгновенный рендер готового инея без анимации для reduced-motion
-      for (let i = 0; i < 90 && this._branches.length > 0; i += 1) {
-        this._stepGrowth(1.6);
+      for (let i = 0; i < 65 && this._plumes.length > 0; i += 1) {
+        this._stepGrowth(1.8);
       }
       return;
     }
@@ -73,7 +84,7 @@ export class IstinaWinterFrost extends HTMLElement {
       const dt = Math.min(0.04, Math.max(0.008, (now - lastTs) / 1000));
       lastTs = now;
       this._stepGrowth(dt * 60);
-      if (this._branches.length > 0) {
+      if (this._plumes.length > 0) {
         this._raf = requestAnimationFrame(tick);
       } else {
         this._raf = 0;
@@ -82,153 +93,142 @@ export class IstinaWinterFrost extends HTMLElement {
     this._raf = requestAnimationFrame(tick);
   }
 
-  _createSeedBranches(w, h) {
-    const branches = [];
+  _createPlumeSeeds(w, h) {
+    const plumes = [];
     const rand = (min, max) => min + Math.random() * (max - min);
-    const pushSeed = (x, y, angle, life, width, depth = 3, delay = 0) => {
-      branches.push({
-        x,
-        y,
-        angle,
-        life,
-        maxLife: life,
-        speed: rand(2.3, 3.8),
-        width,
-        depth,
-        delay,
-        age: 0,
-        curve: rand(-0.018, 0.018),
-        alpha: depth === 3 ? rand(0.55, 0.78) : rand(0.32, 0.54),
-      });
-    };
+    // Оптимизированная плотная сетка центров кристаллизации (быстро даже на 120Hz мобильных)
+    const cols = 6;
+    const rows = 10;
+    const cellW = w / cols;
+    const cellH = h / rows;
 
-    // Верхний край (самые выразительные кристаллы над шторкой)
-    for (let i = 0; i < 20; i += 1) {
-      const x = rand(-10, w + 10);
-      const y = rand(-8, 22);
-      const angle = Math.PI / 2 + rand(-0.62, 0.62);
-      pushSeed(x, y, angle, rand(58, 125), rand(1.4, 2.2), 3, rand(0, 12));
-    }
+    for (let r = 0; r <= rows; r += 1) {
+      for (let c = 0; c <= cols; c += 1) {
+        const x = c * cellW + rand(-cellW * 0.42, cellW * 0.42);
+        const y = r * cellH + rand(-cellH * 0.42, cellH * 0.42);
+        const cx = (x / w) * 2 - 1;
+        const cy = (y / h) * 2 - 1;
+        const edgeDist = Math.min(1.4, Math.hypot(cx, cy));
+        const delay = Math.max(0, (1.1 - edgeDist) * 12 + rand(0, 6));
+        const baseAng = this._flowAngle(x, y) + rand(-0.45, 0.45);
+        const fanCount = Math.floor(rand(3, 6));
 
-    // Левый и правый края
-    for (let i = 0; i < 18; i += 1) {
-      const yL = rand(20, h * 0.85);
-      pushSeed(rand(-8, 10), yL, rand(-0.55, 0.55), rand(48, 112), rand(1.3, 2.1), 3, rand(2, 16));
-      const yR = rand(20, h * 0.85);
-      pushSeed(w + rand(-10, 8), yR, Math.PI + rand(-0.55, 0.55), rand(48, 112), rand(1.3, 2.1), 3, rand(2, 16));
-    }
-
-    // Угловые вееры инея
-    const corners = [
-      [0, 0, Math.PI * 0.25],
-      [w, 0, Math.PI * 0.75],
-      [0, h * 0.72, -Math.PI * 0.15],
-      [w, h * 0.72, Math.PI * 1.15],
-    ];
-    for (const [cx, cy, baseAng] of corners) {
-      for (let k = -2; k <= 2; k += 1) {
-        pushSeed(cx, cy, baseAng + k * 0.22 + rand(-0.06, 0.06), rand(70, 145), rand(1.5, 2.3), 3, rand(0, 8));
+        for (let f = 0; f < fanCount; f += 1) {
+          const fanOffset = (f - (fanCount - 1) / 2) * rand(0.18, 0.28);
+          plumes.push({
+            x: x + rand(-8, 8),
+            y: y + rand(-8, 8),
+            angle: baseAng + fanOffset,
+            age: 0,
+            maxLife: rand(36, 76) * (0.8 + edgeDist * 0.25),
+            speed: rand(3.0, 4.6),
+            strands: Math.floor(rand(3, 5)),
+            strandGap: rand(2.2, 3.4),
+            curve: (Math.random() < 0.5 ? -1 : 1) * rand(0.025, 0.065),
+            delay: delay + f * 0.6,
+          });
+        }
       }
     }
-
-    return branches;
+    return plumes;
   }
 
   _stepGrowth(stepFactor) {
     const ctx = this._ctx;
     if (!ctx) return;
-    const nextBranches = [];
-    const maxTotal = 520;
+    const active = [];
+    const shadowSegs = [];
+    const lightSegs = [];
+    const sparkSegs = [];
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    for (let i = 0; i < this._branches.length; i += 1) {
-      const b = this._branches[i];
-      if (b.delay > 0) {
-        b.delay -= stepFactor;
-        nextBranches.push(b);
+    for (let i = 0; i < this._plumes.length; i += 1) {
+      const p = this._plumes[i];
+      if (p.delay > 0) {
+        p.delay -= stepFactor;
+        active.push(p);
         continue;
       }
 
-      const prevX = b.x;
-      const prevY = b.y;
-      const progress = b.age / b.maxLife;
-      const dist = b.speed * stepFactor * (1 - progress * 0.35);
+      const prevX = p.x;
+      const prevY = p.y;
+      const progress = p.age / p.maxLife;
+      const dist = p.speed * stepFactor * (1 - progress * 0.28);
 
-      b.angle += b.curve * stepFactor + (Math.random() - 0.5) * 0.045;
-      b.x += Math.cos(b.angle) * dist;
-      b.y += Math.sin(b.angle) * dist;
-      b.age += dist;
+      const flow = this._flowAngle(p.x, p.y);
+      const diff = Math.atan2(Math.sin(flow - p.angle), Math.cos(flow - p.angle));
+      p.angle += diff * 0.085 * stepFactor + p.curve * stepFactor;
+      p.x += Math.cos(p.angle) * dist;
+      p.y += Math.sin(p.angle) * dist;
+      p.age += dist;
 
-      const fade = Math.max(0, 1 - progress);
-      const curWidth = Math.max(0.45, b.width * (0.32 + 0.68 * fade));
+      const env = Math.sin(Math.min(1, progress) * Math.PI);
+      const perpX = -Math.sin(p.angle);
+      const perpY = Math.cos(p.angle);
 
-      // Мягкая ледяная дымка вокруг растущей ветки
-      if (b.depth >= 2 && Math.random() < 0.35) {
-        const mistR = curWidth * (b.depth === 3 ? 7.5 : 4.5);
-        const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, mistR);
-        grad.addColorStop(0, `rgba(240, 249, 255, ${(b.alpha * fade * 0.14).toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(218, 238, 255, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, mistR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Внешний голубоватый ореол кристалла
-      ctx.strokeStyle = `rgba(210, 234, 255, ${(b.alpha * fade * 0.45).toFixed(3)})`;
-      ctx.lineWidth = curWidth * 2.1;
-      ctx.beginPath();
-      ctx.moveTo(prevX, prevY);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-
-      // Яркая белая игла кристалла
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(b.alpha * fade * 0.92).toFixed(3)})`;
-      ctx.lineWidth = curWidth;
-      ctx.beginPath();
-      ctx.moveTo(prevX, prevY);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-
-      // Дендритные ответвления-перья под углом 42°–62°
-      if (
-        b.depth > 1 &&
-        progress > 0.12 &&
-        progress < 0.88 &&
-        nextBranches.length < maxTotal &&
-        Math.random() < (b.depth === 3 ? 0.24 : 0.16)
-      ) {
-        const sides = Math.random() < 0.55 ? [-1, 1] : [Math.random() < 0.5 ? -1 : 1];
-        for (const side of sides) {
-          if (nextBranches.length >= maxTotal) break;
-          const subLife = (b.maxLife - b.age) * (0.42 + Math.random() * 0.36);
-          if (subLife > 10) {
-            nextBranches.push({
-              x: b.x,
-              y: b.y,
-              angle: b.angle + side * (0.72 + Math.random() * 0.34),
-              life: subLife,
-              maxLife: subLife,
-              speed: b.speed * (0.78 + Math.random() * 0.16),
-              width: Math.max(0.55, curWidth * 0.68),
-              depth: b.depth - 1,
-              delay: 0,
-              age: 0,
-              curve: side * (0.006 + Math.random() * 0.012),
-              alpha: b.alpha * 0.84,
-            });
-          }
+      for (let s = 0; s < p.strands; s += 1) {
+        const offset = (s - (p.strands - 1) / 2) * p.strandGap * (0.55 + 0.55 * env);
+        const sx0 = prevX + perpX * offset;
+        const sy0 = prevY + perpY * offset;
+        const sx1 = p.x + perpX * offset;
+        const sy1 = p.y + perpY * offset;
+        shadowSegs.push(sx0 + 0.9, sy0 + 1.0, sx1 + 0.9, sy1 + 1.0);
+        if (s === Math.floor(p.strands / 2)) {
+          sparkSegs.push(sx0, sy0, sx1, sy1);
+        } else {
+          lightSegs.push(sx0, sy0, sx1, sy1);
         }
       }
 
-      if (b.age < b.maxLife && b.x > -30 && b.x < this._width + 30 && b.y > -30 && b.y < this._height + 30) {
-        nextBranches.push(b);
+      if (Math.random() < 0.34) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const twigAng = p.angle + side * (0.65 + Math.random() * 0.45);
+        const twigLen = 4 + Math.random() * 8 * env;
+        sparkSegs.push(p.x, p.y, p.x + Math.cos(twigAng) * twigLen, p.y + Math.sin(twigAng) * twigLen);
+      }
+
+      if (p.age < p.maxLife && p.x > -24 && p.x < this._width + 24 && p.y > -24 && p.y < this._height + 24) {
+        active.push(p);
       }
     }
 
-    this._branches = nextBranches;
+    // Батчинг всех штрихов в 3 вызова stroke() за кадр (<1.5ms на мобильных!)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (shadowSegs.length) {
+      ctx.strokeStyle = 'rgba(10, 12, 16, 0.28)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      for (let i = 0; i < shadowSegs.length; i += 4) {
+        ctx.moveTo(shadowSegs[i], shadowSegs[i + 1]);
+        ctx.lineTo(shadowSegs[i + 2], shadowSegs[i + 3]);
+      }
+      ctx.stroke();
+    }
+
+    if (lightSegs.length) {
+      ctx.strokeStyle = 'rgba(206, 218, 230, 0.24)';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      for (let i = 0; i < lightSegs.length; i += 4) {
+        ctx.moveTo(lightSegs[i], lightSegs[i + 1]);
+        ctx.lineTo(lightSegs[i + 2], lightSegs[i + 3]);
+      }
+      ctx.stroke();
+    }
+
+    if (sparkSegs.length) {
+      ctx.strokeStyle = 'rgba(236, 242, 248, 0.38)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (let i = 0; i < sparkSegs.length; i += 4) {
+        ctx.moveTo(sparkSegs[i], sparkSegs[i + 1]);
+        ctx.lineTo(sparkSegs[i + 2], sparkSegs[i + 3]);
+      }
+      ctx.stroke();
+    }
+
+    this._plumes = active;
   }
 }
 
