@@ -79,6 +79,8 @@ export class IstinaApp extends LitElement {
     claimToken: { type: String },
     claimPreview: { type: Object },
     claimStep: { type: Number },
+    claimStepLeaving: { type: Boolean },
+    claimStepAnimKey: { type: Number },
     claimBusy: { type: Boolean },
     claimError: { type: String },
     claimSuccess: { type: Boolean },
@@ -117,7 +119,10 @@ export class IstinaApp extends LitElement {
     this.claimToken = '';
     this.claimPreview = null;
     this.claimStep = 0;
+    this.claimStepLeaving = false;
+    this.claimStepAnimKey = 0;
     this.claimBusy = false;
+    this._claimStepTimer = null;
     this.claimError = '';
     this.claimSuccess = false;
     this._homeMorphTimer = null;
@@ -429,10 +434,25 @@ export class IstinaApp extends LitElement {
     }
   }
 
+  _goToClaimStep(nextStep) {
+    if (this.claimStepLeaving || nextStep === this.claimStep) return;
+    triggerStepHaptic();
+    clearTimeout(this._claimStepTimer);
+    this.claimStepLeaving = true;
+    this._claimStepTimer = setTimeout(() => {
+      this.claimStep = nextStep;
+      this.claimStepAnimKey += 1;
+      this.claimStepLeaving = false;
+    }, 280);
+  }
+
   async _initClaimFlow(type, token) {
+    clearTimeout(this._claimStepTimer);
     this.claimType = type;
     this.claimToken = token;
     this.claimStep = 0;
+    this.claimStepLeaving = false;
+    this.claimStepAnimKey = 0;
     this.claimError = '';
     this.claimSuccess = false;
     this.claimPreview = null;
@@ -626,6 +646,7 @@ export class IstinaApp extends LitElement {
     clearTimeout(this._notifCloseTimer);
     clearTimeout(this._homeMorphTimer);
     clearTimeout(this._metricsSaveTimer);
+    clearTimeout(this._claimStepTimer);
     this._stopHold();
   }
 
@@ -959,6 +980,11 @@ export class IstinaApp extends LitElement {
     const current = slides[safeIdx];
     const isLast = safeIdx >= slides.length - 1;
     const ctaLabel = isSub ? 'забрать абонемент' : co.ctaLabel || 'забрать сертификат';
+    const animClass = this.claimStepLeaving
+      ? 'is-leaving'
+      : this.claimStepAnimKey % 2 === 0
+        ? 'is-enter-a'
+        : 'is-enter-b';
 
     return html`
       <div class="stage-panel claim-stage-panel ${leaveClass}">
@@ -970,27 +996,28 @@ export class IstinaApp extends LitElement {
             `
           : nothing}
 
-        ${current.title
-          ? html`
-              <h1 class="stage-title ${current.isGreeting ? 'login-title' : 'question-title'}">
-                ${String(current.title)
-                  .split('\n')
-                  .map((line, i) => (i > 0 ? html`<br />${line}` : line))}
-              </h1>
-            `
-          : nothing}
-        ${current.body ? html`<p class="login-subtitle claim-slide-body">${current.body}</p>` : nothing}
-        ${this.claimError ? html`<p class="login-error">${this.claimError}</p>` : nothing}
-        <div class="sheet-actions">
+        <div class="claim-slide-content ${animClass}">
+          ${current.title
+            ? html`
+                <h1 class="stage-title claim-slide-title ${current.isGreeting ? 'login-title' : 'question-title'}">
+                  ${String(current.title)
+                    .split('\n')
+                    .map((line, i) => (i > 0 ? html`<br />${line}` : line))}
+                </h1>
+              `
+            : nothing}
+          ${current.body ? html`<p class="login-subtitle claim-slide-body">${current.body}</p>` : nothing}
+          ${this.claimError ? html`<p class="login-error">${this.claimError}</p>` : nothing}
+        </div>
+
+        <div class="sheet-actions claim-slide-actions">
           ${!isLast
             ? html`
                 <button
                   type="button"
                   class="btn-primary"
-                  @click=${() => {
-                    triggerStepHaptic();
-                    this.claimStep = safeIdx + 1;
-                  }}
+                  ?disabled=${this.claimStepLeaving}
+                  @click=${() => this._goToClaimStep(safeIdx + 1)}
                 >
                   далее
                 </button>
@@ -1000,7 +1027,7 @@ export class IstinaApp extends LitElement {
                   <button
                     type="button"
                     class="btn-primary"
-                    ?disabled=${this.claimBusy}
+                    ?disabled=${this.claimBusy || this.claimStepLeaving}
                     @click=${this._handleConfirmClaim}
                   >
                     ${this.claimBusy ? 'активируем' : ctaLabel}
@@ -1012,10 +1039,8 @@ export class IstinaApp extends LitElement {
                 <button
                   type="button"
                   class="btn-secondary"
-                  @click=${() => {
-                    triggerStepHaptic();
-                    this.claimStep = safeIdx - 1;
-                  }}
+                  ?disabled=${this.claimStepLeaving}
+                  @click=${() => this._goToClaimStep(safeIdx - 1)}
                 >
                   назад
                 </button>

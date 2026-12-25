@@ -4555,12 +4555,84 @@ input[type='range']:active::-moz-range-thumb {
   gap: 16px;
 }
 
-.claim-stage-panel .stage-title {
-  margin-top: auto;
+.claim-slide-content {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  will-change: transform, opacity, filter;
 }
 
-.claim-stage-panel .sheet-actions {
+.claim-slide-content .stage-title {
+  margin: 0;
+}
+
+.claim-slide-content.is-enter-a .claim-slide-title {
+  animation: claim-text-in-a 760ms var(--ease-spring) 40ms both;
+}
+
+.claim-slide-content.is-enter-a .claim-slide-body {
+  animation: claim-text-in-a 760ms var(--ease-spring) 150ms both;
+}
+
+.claim-slide-content.is-enter-b .claim-slide-title {
+  animation: claim-text-in-b 760ms var(--ease-spring) 40ms both;
+}
+
+.claim-slide-content.is-enter-b .claim-slide-body {
+  animation: claim-text-in-b 760ms var(--ease-spring) 150ms both;
+}
+
+.claim-slide-content.is-leaving {
+  animation: claim-text-out 280ms var(--ease-organic) both;
+}
+
+.claim-slide-actions {
   margin-top: auto;
+  animation: claim-text-in-a 720ms var(--ease-spring) 220ms both;
+}
+
+@keyframes claim-text-in-a {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes claim-text-in-b {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes claim-text-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.988);
+    filter: blur(6px);
+  }
 }
 
 .claim-step-dots {
@@ -4575,11 +4647,11 @@ input[type='range']:active::-moz-range-thumb {
   height: 6px;
   border-radius: 999px;
   background: rgba(81, 51, 46, 0.22);
-  transition: width 260ms var(--ease-organic), background-color 260ms ease;
+  transition: width 360ms var(--ease-spring), background-color 300ms ease;
 }
 
 .claim-step-dot.is-active {
-  width: 20px;
+  width: 22px;
   background: var(--accent-brown);
 }
 
