@@ -95,14 +95,28 @@ istina-app {
   user-select: none;
 }
 
-@media (max-width: 480px) {
-  html,
-  body {
-    background: var(--bg-page);
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html:not(.admin-document),
+  body:not(.admin-body),
+  istina-app {
+    height: 100vh;
+    min-height: 100vh;
   }
   .istina-viewport {
-    width: 100vw;
-    height: 100dvh;
+    height: 100vh;
+  }
+}
+
+@media (max-width: 480px) {
+  html:not(.admin-document),
+  body:not(.admin-body) {
+    background: #171210;
+  }
+  .istina-viewport {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     border-radius: 0;
   }
 }
