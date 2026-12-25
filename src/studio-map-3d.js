@@ -16,7 +16,14 @@ export function preloadStudioMap3d() {
   if (!quarterDataPromise) {
     quarterDataPromise = fetch('/assets/studio-quarter.geojson')
       .then((res) => (res.ok ? res.json() : null))
-      .catch(() => null);
+      .then((data) => {
+        if (!data) quarterDataPromise = null;
+        return data;
+      })
+      .catch(() => {
+        quarterDataPromise = null;
+        return null;
+      });
   }
   if (!mapLibrePromise) {
     mapLibrePromise = Promise.all([
@@ -24,7 +31,10 @@ export function preloadStudioMap3d() {
       import('maplibre-gl/dist/maplibre-gl.css'),
     ])
       .then(([ml]) => ml)
-      .catch(() => null);
+      .catch(() => {
+        mapLibrePromise = null;
+        return null;
+      });
   }
   return Promise.all([mapLibrePromise, quarterDataPromise]);
 }

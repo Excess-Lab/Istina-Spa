@@ -1153,7 +1153,7 @@ export class IstinaAdmin extends LitElement {
         method: 'POST',
         body: {
           clientId,
-          masterId: this.qbMasterId ? Number(this.qbMasterId) : this.masters[0]?.id || null,
+          masterId: this.qbMasterId ? Number(this.qbMasterId) : null,
           startAt: startIso,
           endAt: endIso,
           notes: notesParts.join(', ') || null,
@@ -1971,20 +1971,27 @@ export class IstinaAdmin extends LitElement {
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
                                       <div class="admin-row-actions">
-                                        <button
-                                          type="button"
-                                          class="admin-chip ${(step.type === 'single' || step.selectionMode === 'single') ? 'is-on' : ''}"
-                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
-                                        >
-                                          один вариант
-                                        </button>
-                                        <button
-                                          type="button"
-                                          class="admin-chip ${(step.type !== 'single' && step.selectionMode !== 'single') ? 'is-on' : ''}"
-                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
-                                        >
-                                          несколько
-                                        </button>
+                                        ${(() => {
+                                          const isSingle =
+                                            step.selectionMode === 'single' ||
+                                            (step.type === 'single' && step.selectionMode !== 'multi');
+                                          return html`
+                                            <button
+                                              type="button"
+                                              class="admin-chip ${isSingle ? 'is-on' : ''}"
+                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
+                                            >
+                                              один вариант
+                                            </button>
+                                            <button
+                                              type="button"
+                                              class="admin-chip ${!isSingle ? 'is-on' : ''}"
+                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
+                                            >
+                                              несколько
+                                            </button>
+                                          `;
+                                        })()}
                                         <button
                                           type="button"
                                           class="admin-chip ${step.required === true ? 'is-on' : ''}"
@@ -2943,20 +2950,27 @@ export class IstinaAdmin extends LitElement {
                                         @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
                                       />
                                       <div class="admin-row-actions">
-                                        <button
-                                          type="button"
-                                          class="admin-chip ${(step.type === 'single' || step.selectionMode === 'single') ? 'is-on' : ''}"
-                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
-                                        >
-                                          один вариант
-                                        </button>
-                                        <button
-                                          type="button"
-                                          class="admin-chip ${(step.type !== 'single' && step.selectionMode !== 'single') ? 'is-on' : ''}"
-                                          @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
-                                        >
-                                          несколько
-                                        </button>
+                                        ${(() => {
+                                          const isSingle =
+                                            step.selectionMode === 'single' ||
+                                            (step.type === 'single' && step.selectionMode !== 'multi');
+                                          return html`
+                                            <button
+                                              type="button"
+                                              class="admin-chip ${isSingle ? 'is-on' : ''}"
+                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
+                                            >
+                                              один вариант
+                                            </button>
+                                            <button
+                                              type="button"
+                                              class="admin-chip ${!isSingle ? 'is-on' : ''}"
+                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
+                                            >
+                                              несколько
+                                            </button>
+                                          `;
+                                        })()}
                                         <button
                                           type="button"
                                           class="admin-chip ${step.required === true ? 'is-on' : ''}"
@@ -3319,7 +3333,10 @@ export class IstinaAdmin extends LitElement {
                               <div class="admin-list-row">
                                 <div>
                                   <div class="admin-row-title">${log.action}</div>
-                                  <div class="admin-row-meta">${log.actorEmail}, статус: ${log.status}</div>
+                                  <div class="admin-row-meta">
+                                    ${log.entity_type || log.entityType || 'system'}${log.entity_id || log.entityId ? ` #${log.entity_id || log.entityId}` : ''},
+                                    статус: ${log.status}
+                                  </div>
                                 </div>
                               </div>
                             `,

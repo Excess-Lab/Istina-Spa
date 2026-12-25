@@ -143,6 +143,7 @@ export function createVkBackupService({
     const res = await httpFetch(`https://api.vk.com/method/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(20_000),
       body,
     });
     if (!res.ok) {
@@ -204,6 +205,7 @@ export function createVkBackupService({
       );
       const uploadRes = await httpFetch(uploadServer.upload_url, {
         method: 'POST',
+        signal: AbortSignal.timeout(30_000),
         body: form,
       });
       if (!uploadRes.ok) {

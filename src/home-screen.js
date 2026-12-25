@@ -249,7 +249,9 @@ export class IstinaHome extends LitElement {
     this._carouselTimer = null;
     this._loyaltyTimer = null;
     this._toastTimer = null;
+    this._copyTimer = null;
     this._closeTimer = null;
+    this._riderInitialAnswers = {};
     this._masterCloseTimer = null;
     this._pwaPromptTimer = null;
     this._pushPromptTimer = null;
@@ -387,6 +389,7 @@ export class IstinaHome extends LitElement {
     clearInterval(this._carouselTimer);
     clearInterval(this._loyaltyTimer);
     clearTimeout(this._toastTimer);
+    clearTimeout(this._copyTimer);
     clearTimeout(this._closeTimer);
     clearTimeout(this._masterCloseTimer);
     clearTimeout(this._metricHoldTimer);
@@ -846,6 +849,9 @@ export class IstinaHome extends LitElement {
     if (name === 'pwa-install') {
       this.pwaStep = 0;
     }
+    if (name === 'rider') {
+      this._riderInitialAnswers = { ...(this.dashboardData?.rider?.answers || {}) };
+    }
     if (name === 'review-bonus') {
       this._reviewPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.reviewBonusPendingView = this.dashboardData?.reviewBonus?.status === 'pending';
@@ -1090,6 +1096,10 @@ export class IstinaHome extends LitElement {
     if (this.activeSheet === 'push-optin') {
       this._markPushPromptSeen();
     }
+    if (this.activeSheet === 'health-practice') {
+      clearInterval(this._practiceTimer);
+      this.practiceRunning = false;
+    }
     if (this.activeSheet === 'review-bonus') {
       this._stopReviewShimmerEffects();
       const prev = this._reviewPrevFocus;
@@ -1259,6 +1269,7 @@ export class IstinaHome extends LitElement {
       }
     }
     const targetUrl = action.url;
+    if (this.activeSheet) this._closeSheet();
     if (/^(tel:|mailto:|tg:\/\/)/i.test(targetUrl)) {
       window.location.href = targetUrl;
       return;
@@ -1282,7 +1293,8 @@ export class IstinaHome extends LitElement {
     }
     this.addressCopied = true;
     this._showToast('адрес скопирован');
-    setTimeout(() => {
+    clearTimeout(this._copyTimer);
+    this._copyTimer = setTimeout(() => {
       this.addressCopied = false;
     }, 2200);
   }
@@ -1487,11 +1499,12 @@ export class IstinaHome extends LitElement {
   async _submitVisitRating() {
     triggerStepHaptic();
     try {
+      const lastVisitId = this.dashboardData?.history?.[0]?.id || null;
       const res = await fetch('/api/client/visit-rating', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ score: this.visitRatingScore }),
+        body: JSON.stringify({ score: this.visitRatingScore, appointmentId: lastVisitId }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -1663,7 +1676,6 @@ export class IstinaHome extends LitElement {
                 type="button"
                 class="btn-primary home-cta-btn sheet-full-cta"
                 @click=${() => {
-                  this._closeSheet();
                   this._handleBookClick({ type: 'visit' });
                 }}
               >
@@ -3114,7 +3126,14 @@ export class IstinaHome extends LitElement {
           this._closeSheet();
         }}
       >
-        <div class="sheet-handle-outer"></div>
+        <div
+          class="sheet-handle-outer"
+          @click=${() => {
+            clearInterval(this._practiceTimer);
+            this.practiceRunning = false;
+            this._closeSheet();
+          }}
+        ></div>
         <div
           class="home-bottom-sheet health-feeling-sheet"
           @click=${(e) => e.stopPropagation()}
@@ -3262,7 +3281,6 @@ export class IstinaHome extends LitElement {
               @click=${() => {
                 triggerStepHaptic();
                 this._handleBookClick({ type: 'appointment' });
-                this._closeSheet();
               }}
             >
               записаться
@@ -3522,6 +3540,7 @@ export class IstinaHome extends LitElement {
           aria-label="профиль"
           @click=${() => {
             triggerStepHaptic();
+            if (this.activeSheet) this._closeSheet();
             this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
           }}
         >
@@ -3549,11 +3568,46 @@ export class IstinaHome extends LitElement {
       ${this.activeSheet === 'pwa-install' ? this._renderPwaInstallSheet() : nothing}
       ${this.activeSheet === 'push-optin' ? this._renderPushOptInSheet() : nothing}
       ${this.activeSheet === 'review-bonus' ? this._renderReviewBonusSheet() : nothing}
+      ${this.masterCardOpen && this.activeSheet !== 'visit-details' && this.selectedMaster
+        ? html`
+            <div
+              class="home-sheet-backdrop ${this.masterCardClosing ? 'is-closing' : ''}"
+              @click=${this._closeMasterCard}
+            >
+              <div
+                class="master-spotlight-card ${this.masterCardClosing ? 'is-closing' : ''}"
+                @click=${(e) => e.stopPropagation()}
+              >
+                <video
+                  class="master-spotlight-video"
+                  src=${this.selectedMaster.videoUrl || '/assets/hero-flower.mp4'}
+                  autoplay
+                  loop
+                  muted
+                  playsinline
+                ></video>
+                <div class="master-spotlight-veil"></div>
+                <button
+                  type="button"
+                  class="master-spotlight-close"
+                  @click=${this._closeMasterCard}
+                >
+                  закрыть
+                </button>
+                <div class="master-spotlight-info">
+                  <div class="master-spotlight-name">${this.selectedMaster.name}</div>
+                  <div class="master-spotlight-exp">${this.selectedMaster.experience}</div>
+                </div>
+              </div>
+            </div>
+          `
+        : nothing}
+
       ${this.activeSheet === 'rider'
         ? html`
             <istina-rider-flow
               .steps=${this.studioConfig?.riderTemplate}
-              .answers=${{ ...(this.dashboardData?.rider?.answers || {}) }}
+              .answers=${this._riderInitialAnswers}
               @istina:rider-close=${this._closeSheet}
               @istina:rider-saved=${(event) => {
                 const savedAnswers = event?.detail?.answers || {};
