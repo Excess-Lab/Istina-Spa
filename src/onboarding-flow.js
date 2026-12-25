@@ -885,7 +885,7 @@ export class IstinaApp extends LitElement {
       const isSub = this.claimType === 'subscription';
       return html`
         <div class="stage-panel center-stage ${leaveClass}">
-          <h1 class="stage-title">${isSub ? 'абонемент\nдобавлен' : 'сертификат\nу вас'}</h1>
+          <h1 class="stage-title">${isSub ? html`абонемент<br />добавлен` : html`сертификат<br />у вас`}</h1>
           <p class="login-subtitle">уже ждёт вас на главном экране кабинета</p>
         </div>
       `;
