@@ -612,10 +612,14 @@ export function createApp({
 
       if (method === 'GET' && path === '/api/client/me') {
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
-        if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
+        if (!clientSession) {
+          return sendJson(res, 200, { authenticated: false, client: null });
+        }
         const client = await dataStore.getClientById(clientSession.clientId);
-        if (!client) return sendJson(res, 404, { error: 'Client not found.' });
-        return sendJson(res, 200, { client });
+        if (!client) {
+          return sendJson(res, 200, { authenticated: false, client: null });
+        }
+        return sendJson(res, 200, { authenticated: true, client });
       }
 
       if (method === 'POST' && path === '/api/client/logout') {
