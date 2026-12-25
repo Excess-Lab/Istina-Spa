@@ -1580,6 +1580,48 @@ istina-home {
   animation: backdrop-fade-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Зимний эффект инея на шторках при включённом снеге */
+istina-home.is-winter-frost .home-sheet-backdrop {
+  background: rgba(214, 232, 248, 0.24);
+  backdrop-filter: blur(22px) saturate(140%) brightness(1.06);
+  -webkit-backdrop-filter: blur(22px) saturate(140%) brightness(1.06);
+}
+
+istina-home.is-winter-frost .home-sheet-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 95% 42% at 50% 0%, rgba(255, 255, 255, 0.68) 0%, rgba(220, 238, 255, 0.22) 52%, transparent 82%),
+    radial-gradient(ellipse 46% 62% at 0% 18%, rgba(240, 248, 255, 0.62) 0%, transparent 72%),
+    radial-gradient(ellipse 46% 62% at 100% 22%, rgba(240, 248, 255, 0.62) 0%, transparent 72%),
+    radial-gradient(ellipse 60% 35% at 12% 88%, rgba(232, 245, 255, 0.48) 0%, transparent 74%),
+    radial-gradient(ellipse 60% 35% at 88% 88%, rgba(232, 245, 255, 0.48) 0%, transparent 74%),
+    repeating-linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+  box-shadow:
+    inset 0 0 46px rgba(255, 255, 255, 0.64),
+    inset 0 0 110px rgba(196, 224, 248, 0.36);
+}
+
+istina-home.is-winter-frost .home-sheet-backdrop > * {
+  position: relative;
+  z-index: 1;
+}
+
+istina-home.is-winter-frost .home-bottom-sheet {
+  box-shadow:
+    0 -10px 36px rgba(176, 212, 242, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+}
+
 .home-sheet-backdrop.is-closing .home-bottom-sheet,
 .home-sheet-backdrop.is-closing .sheet-handle-outer {
   animation: sheet-drop-down 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -3863,24 +3905,32 @@ istina-aura-wave,
   margin: 0;
   width: 100%;
   max-width: 100%;
-  padding: 0 4px;
+  padding: 0;
   box-sizing: border-box;
   font-family: var(--font-display);
-  font-size: clamp(20px, 6.2vw, 27px);
-  line-height: 1.12;
+  font-size: var(--rider-title-px, clamp(18px, 5.4vw, 24px));
+  letter-spacing: -0.02em;
+  line-height: 1.14;
   color: var(--ink);
   text-wrap: balance;
-  overflow-wrap: anywhere;
-  hyphens: auto;
-  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+  hyphens: none;
+  -webkit-hyphens: none;
 }
 
-.rider-question-title[data-size='md'] {
-  font-size: clamp(18px, 5.4vw, 23px);
+.rider-slider-readout {
+  min-height: 36px;
+  font-family: var(--font-display);
+  font-size: calc(clamp(20px, 5.8vw, 27px) * var(--rider-scale, 1));
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  color: var(--ink);
+  text-align: center;
 }
 
-.rider-question-title[data-size='sm'] {
-  font-size: clamp(16px, 4.4vw, 19px);
+.rider-pill-label {
+  font-size: calc(14px * var(--rider-scale, 1));
+  line-height: 1.2;
 }
 
 .rider-control-center {
@@ -3899,15 +3949,6 @@ istina-aura-wave,
   align-items: center;
   gap: 14px;
   overflow: visible;
-}
-
-.rider-slider-readout {
-  min-height: 36px;
-  font-family: var(--font-display);
-  font-size: clamp(22px, 6.4vw, 30px);
-  line-height: 1.15;
-  color: var(--ink);
-  text-align: center;
 }
 
 .rider-slider-track-hit {

@@ -184,6 +184,7 @@ export class IstinaHome extends LitElement {
       bookingMode: 'url',
       bookingInternalRoute: 'programs',
       seasonalEffect: 'none',
+      riderFontScale: 100,
       address: STUDIO_ADDRESS,
       addressHint: '',
       coords: STUDIO_COORDS,
@@ -943,52 +944,6 @@ export class IstinaHome extends LitElement {
     this._stopReviewShimmerEffects();
     if (typeof window === 'undefined') return;
     window.addEventListener('keydown', this._onReviewKeyGlobal);
-    if (this._isReducedMotion()) return;
-    window.addEventListener('deviceorientation', this._onReviewGyro);
-    // Match Spielwerk 1198365467: emerge from angled 3D pose (-26deg Y, 6deg X) and settle smoothly to 0deg
-    this._reviewSpring = { rx: 6, ry: -26, vrx: 0, vry: 0, tx: 0, ty: 0 };
-    const startTs = performance.now();
-    let prevTs = startTs;
-    const tick = (now) => {
-      if (this.activeSheet !== 'review-bonus') {
-        this._stopReviewShimmerEffects();
-        return;
-      }
-      const dt = Math.min(0.032, Math.max(0.004, (now - prevTs) / 1000));
-      prevTs = now;
-      const t = (now - startTs) / 1000;
-      const s = this._reviewSpring;
-
-      if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        s.tx = 0;
-        s.ty = 0;
-      }
-
-      // Critically damped spring (zero bounce/wobble, silky 120fps)
-      const stiffness = this.reviewCardTilting ? 135 : 54;
-      const damping = this.reviewCardTilting ? 21 : 15;
-      const ax = (s.tx - s.rx) * stiffness - s.vrx * damping;
-      const ay = (s.ty - s.ry) * stiffness - s.vry * damping;
-      s.vrx += ax * dt;
-      s.vry += ay * dt;
-      s.rx += s.vrx * dt;
-      s.ry += s.vry * dt;
-
-      this._applyReviewCardTilt(s.rx, s.ry);
-      if (!this.reviewCardTilting && !this._reviewGyroActive) {
-        const card = this.querySelector('.review-shimmer-card');
-        if (card) {
-          // Periodic subtle sheen after initial Spielwerk bloom reveal finishes (~1.2s)
-          if (t > 1.3) {
-            const cycle = ((t - 1.3) % 4.6) / 4.6;
-            const shimmerPos = cycle < 0.24 ? -45 + (cycle / 0.24) * 195 : 155;
-            card.style.setProperty('--shimmer-pos', `${shimmerPos.toFixed(1)}%`);
-          }
-        }
-      }
-      this._reviewIdleRaf = requestAnimationFrame(tick);
-    };
-    this._reviewIdleRaf = requestAnimationFrame(tick);
   }
 
   _stopReviewShimmerEffects() {
@@ -2293,35 +2248,6 @@ export class IstinaHome extends LitElement {
           @pointermove=${this._onSheetTouchMove}
           @pointerup=${this._onSheetTouchEnd}
         >
-          <div class="review-shimmer-stage">
-            <div
-              class="review-shimmer-card ${this.reviewCardTilting ? 'is-tilting' : ''}"
-              tabindex="0"
-              role="img"
-              aria-label="стикер Яндекс Карт за отзыв: +${pointsFormatted} бонусов"
-              @pointerdown=${(e) => this._onReviewCardPointerMove(e)}
-              @pointermove=${(e) => this._onReviewCardPointerMove(e)}
-              @pointerup=${(e) => this._onReviewCardPointerReset(e)}
-              @pointercancel=${(e) => this._onReviewCardPointerReset(e)}
-              @pointerleave=${(e) => this._onReviewCardPointerReset(e)}
-              @blur=${(e) => this._onReviewCardPointerReset(e)}
-              @keydown=${(e) => this._onReviewCardKeyDown(e)}
-            >
-              <div class="review-shimmer-glare" aria-hidden="true"></div>
-              <div class="review-shimmer-sweep" aria-hidden="true"></div>
-              <div class="review-shimmer-bloom" aria-hidden="true"></div>
-              <div class="review-ymaps-pin" aria-hidden="true">
-                <svg width="74" height="74" viewBox="0 0 28 28" fill="none">
-                  <path
-                    d="M14 2.2C8.6 2.2 4.2 6.6 4.2 12c0 6.75 8.15 12.95 9.3 13.82a.82.82 0 0 0 1 0C15.65 24.95 23.8 18.75 23.8 12c0-5.4-4.4-9.8-9.8-9.8Z"
-                    fill="#FC3F1D"
-                  />
-                  <circle cx="14" cy="11.8" r="4.05" fill="#FFFFFF" />
-                </svg>
-              </div>
-            </div>
-          </div>
-
           ${isPending
             ? html`
                 <div class="pwa-copy review-sheet-copy">
@@ -3362,6 +3288,9 @@ export class IstinaHome extends LitElement {
   }
 
   render() {
+    if (typeof this.classList !== 'undefined') {
+      this.classList.toggle('is-winter-frost', this.studioConfig?.seasonalEffect === 'snow');
+    }
     const data = this._getHomeData();
     const slides = this._getSlides(data);
     const safeSlideIdx = Math.min(this.activeSlide, Math.max(0, slides.length - 1));
@@ -3608,6 +3537,7 @@ export class IstinaHome extends LitElement {
             <istina-rider-flow
               .steps=${this.studioConfig?.riderTemplate}
               .answers=${this._riderInitialAnswers}
+              .fontScale=${this.studioConfig?.riderFontScale ?? 100}
               @istina:rider-close=${this._closeSheet}
               @istina:rider-saved=${(event) => {
                 const savedAnswers = event?.detail?.answers || {};

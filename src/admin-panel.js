@@ -186,6 +186,7 @@ export class IstinaAdmin extends LitElement {
       siteDescription:
         'Истина, студия спа и массажа в Волжском. Пространство восстановления, где забота о себе становится частью образа жизни: индивидуальный подход, высокий уровень сервиса, лёгкость и гармония.',
       bookingUrl: 'https://dikidi.net/',
+      riderFontScale: 100,
       address: 'ул. 40 лет Победы, 1, Волжский',
       addressHint: '',
       detailsNote: '',
@@ -923,11 +924,19 @@ export class IstinaAdmin extends LitElement {
       this._notify(check.error);
       return;
     }
+    const cleanRiderTemplate = Array.isArray(this.settings.riderTemplate)
+      ? this.settings.riderTemplate.map((s) => {
+          const copy = { ...s };
+          delete copy._optionsRaw;
+          return copy;
+        })
+      : this.settings.riderTemplate;
     try {
       const res = await this._api('/api/istina/settings', {
         method: 'PATCH',
         body: {
           ...this.settings,
+          riderTemplate: cleanRiderTemplate,
           bookingMode: check.value.mode,
           bookingUrl: check.value.mode === 'url' ? check.value.url : this.settings.bookingUrl,
           bookingInternalRoute: check.value.internalRoute,
@@ -1009,6 +1018,10 @@ export class IstinaAdmin extends LitElement {
   _updateRiderStep(index, field, value) {
     const list = (this.settings.riderTemplate || []).map((s, idx) => {
       if (idx !== index) return s;
+      if (field === 'selectionMode') {
+        const nextMode = value === 'single' ? 'single' : 'multi';
+        return { ...s, selectionMode: nextMode, type: nextMode };
+      }
       if (field === 'optionsText') {
         return {
           ...s,
@@ -1910,6 +1923,19 @@ export class IstinaAdmin extends LitElement {
                     <p class="admin-sub">
                       добавляйте вопросы, меняйте порядок и сохраняйте, изменения сразу появятся у клиентов
                     </p>
+                    <label class="admin-field">
+                      <span>масштаб текста в райдере: ${this.settings.riderFontScale ?? 100}%</span>
+                      <input
+                        type="range"
+                        min="75"
+                        max="125"
+                        step="5"
+                        .value=${String(this.settings.riderFontScale ?? 100)}
+                        @input=${(e) => {
+                          this.settings = { ...this.settings, riderFontScale: Number(e.target.value) || 100 };
+                        }}
+                      />
+                    </label>
                     <div class="admin-row-actions">
                       <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
                         + ползунок
@@ -2093,6 +2119,7 @@ export class IstinaAdmin extends LitElement {
                     <div class="admin-rider-phone">
                       <istina-rider-flow
                         .steps=${this.settings.riderTemplate?.length ? this.settings.riderTemplate : undefined}
+                        .fontScale=${this.settings.riderFontScale ?? 100}
                         @istina:rider-saved=${() => this._notify('предпросмотр райдера пройден до конца')}
                         @istina:rider-close=${() => {}}
                       ></istina-rider-flow>

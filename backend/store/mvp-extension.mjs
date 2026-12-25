@@ -61,6 +61,7 @@ export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
   bookingUrl: 'https://dikidi.net/',
   bookingInternalRoute: 'programs',
   seasonalEffect: 'none',
+  riderFontScale: 100,
   address: 'ул. 40 лет Победы, 1, Волжский',
   addressHint: 'вход со стороны проспекта, домофон 1',
   coords: { lat: 48.7501298, lon: 44.7961445 },
@@ -203,6 +204,12 @@ export function createMvpExtension({ keyRing, pool = null }) {
         throw Object.assign(new Error('Некорректный сезонный эффект.'), { statusCode: 400 });
       }
       settings.seasonalEffect = fx;
+    }
+    if (patch.riderFontScale !== undefined) {
+      const scale = Math.round(Number(patch.riderFontScale));
+      if (Number.isFinite(scale)) {
+        settings.riderFontScale = Math.max(75, Math.min(125, scale));
+      }
     }
     if (typeof patch.address === 'string' && patch.address.trim()) {
       settings.address = patch.address.trim().slice(0, 180);
