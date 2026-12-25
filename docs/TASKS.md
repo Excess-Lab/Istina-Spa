@@ -24,6 +24,9 @@
 
 ## Задачи
 
+- [готово] **Починка автоплея фонового видео и белой полосы внизу экрана в iOS Web App (standalone PWA)**
+  (25.12.2026, `228dc28`). В `src/styles.css` на мобильных `.istina-viewport` переведён с `100dvh` на `position: fixed; inset: 0` (плюс `@media (display-mode: standalone)` с `100vh` и тёмный `#171210` фон `html, body` вне админки), чтобы убрать нижний зазор WebKit под `viewport-fit=cover`. В `src/onboarding-flow.js` убран статический `src` из шаблона Lit до выставления `.muted = true`, убран `video.load()` перед `play()`, добавлен прогрев медиа-движка и fallback загрузки `hero-flower.mp4` через `fetch` + `blob:` URL; в `src/home-screen.js` видеовизиткам добавлены `.muted` и `webkit-playsinline`. `npm run test:unit` (53/53) и `vite build` зелёные; проверка на реальном iPhone PWA ждёт выкладки.
+
 - [готово] **Выдача сертификатов/абонементов существующему клиенту, починка claim-ссылок и конструктор онбординга сертификата в админке**
   (25.12.2026, `851359b`). В `src/admin-panel.js` добавлен выбор клиента для прямой выдачи абонемента и сертификата, список выпущенных сертификатов, кнопки копирования/открытия ссылки и конструктор онбординга сертификата (приветствие, произвольные экраны текста, текст кнопки + предпросмотр). В `backend/store/mvp-extension.mjs` и `backend/server.mjs` добавлены `certificateOnboarding` в `studio_settings`, `GET /api/public/claim-preview`, безопасный клиентский домен для `claimUrl` (без попадания на админский поддомен) и сохранение `/claim` через Яндекс ID OAuth (`returnTo` + `next`). В `src/onboarding-flow.js`, `src/home-screen.js` и `src/styles.css` реализован пошаговый экран онбординга подарочного сертификата с активацией через `POST /api/client/claim`. `npm run test:unit` (53/53) и `vite build` зелёные.
 
