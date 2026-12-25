@@ -78,6 +78,7 @@ export class IstinaRiderFlow extends LitElement {
     this._sliderLastIdx = null;
     this._readoutSwapCount = 0;
     this._readoutDir = 1;
+    this._stepDir = 1;
     this._boundSliderMove = (ev) => this._onGlobalSliderMove(ev);
     this._boundSliderEnd = (ev) => this._onGlobalSliderEnd(ev);
   }
@@ -310,6 +311,8 @@ export class IstinaRiderFlow extends LitElement {
     if (this.stepIndex <= 0) return;
     triggerStepHaptic();
     this.shakeError = false;
+    this._stepDir = -1;
+    this._readoutSwapCount = 0;
     this.stepIndex -= 1;
   }
 
@@ -329,6 +332,8 @@ export class IstinaRiderFlow extends LitElement {
     }
     this.shakeError = false;
     if (this.stepIndex < list.length - 1) {
+      this._stepDir = 1;
+      this._readoutSwapCount = 0;
       this.stepIndex += 1;
       return;
     }
@@ -462,7 +467,9 @@ export class IstinaRiderFlow extends LitElement {
       >
         <div class="sheet-handle hint-handle" @click=${this._close}></div>
 
-        <div class="rider-step-body ${this.stepIndex % 2 === 0 ? 'is-step-a' : 'is-step-b'}">
+        <div
+          class="rider-step-body ${this._stepDir >= 0 ? 'is-dir-next' : 'is-dir-prev'} ${this.stepIndex % 2 === 0 ? 'is-step-a' : 'is-step-b'}"
+        >
           <h2 class="rider-question-title">
             ${formattedTitle.split('\n').map((line, i) => (i > 0 ? html`<br />${line}` : line))}
           </h2>
@@ -514,7 +521,7 @@ export class IstinaRiderFlow extends LitElement {
                       ${isSingle ? 'выберите один вариант' : 'можно выбрать несколько'}
                     </div>
                     <div class="rider-pills-col" role=${isSingle ? 'radiogroup' : 'group'}>
-                      ${(step.options || []).map((opt) => {
+                      ${(step.options || []).map((opt, idx) => {
                         const active = this._isChoiceActive(step, opt);
                         return html`
                           <button
@@ -522,6 +529,7 @@ export class IstinaRiderFlow extends LitElement {
                             role=${isSingle ? 'radio' : 'checkbox'}
                             aria-checked=${active ? 'true' : 'false'}
                             class="rider-pill-choice ${isSingle ? 'is-single' : 'is-multi'} ${active ? 'is-selected' : ''}"
+                            style="--item-i: ${idx}"
                             @click=${() => this._toggleChoice(step, opt)}
                           >
                             <span class="rider-pill-label">${opt}</span>
@@ -536,12 +544,13 @@ export class IstinaRiderFlow extends LitElement {
             ${step.type === 'cards'
               ? html`
                   <div class="rider-cards-col">
-                    ${(step.options || []).map((opt) => {
+                    ${(step.options || []).map((opt, idx) => {
                       const active = this.answers[step.id] === opt.id;
                       return html`
                         <button
                           type="button"
                           class="rider-big-card ${active ? 'is-selected' : ''}"
+                          style="--item-i: ${idx}"
                           @click=${() => this._setAnswer(step.id, opt.id)}
                         >
                           <span class="rider-big-title">${opt.title}</span>

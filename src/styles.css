@@ -4038,12 +4038,50 @@ istina-aura-wave,
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-.rider-step-body.is-step-a {
-  animation: riderStepSilkA 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes riderStepNextA {
+  0% { opacity: 0; transform: translate3d(18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-.rider-step-body.is-step-b {
-  animation: riderStepSilkB 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes riderStepNextB {
+  0% { opacity: 0; transform: translate3d(18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderStepPrevA {
+  0% { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderStepPrevB {
+  0% { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes riderItemRise {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.rider-step-body.is-dir-next.is-step-a {
+  animation: riderStepNextA 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-next.is-step-b {
+  animation: riderStepNextB 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-prev.is-step-a {
+  animation: riderStepPrevA 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body.is-dir-prev.is-step-b {
+  animation: riderStepPrevB 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rider-step-body .rider-pill-choice,
+.rider-step-body .rider-big-card {
+  animation: riderItemRise 420ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--item-i, 0) * 42ms) both;
 }
 
 .rider-pill-label {
@@ -4250,7 +4288,7 @@ istina-aura-wave,
 
 /* Плавная реакция текстовых полей при фокусе и вводе */
 .name-field-input,
-.rider-textarea {
+.rider-free-textarea {
   transition:
     border-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 360ms ease,
@@ -4259,8 +4297,19 @@ istina-aura-wave,
 }
 
 .name-field-input:focus,
-.rider-textarea:focus {
+.rider-free-textarea:focus {
   letter-spacing: 0.01em;
+}
+
+.rider-free-wrap {
+  transition:
+    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rider-free-wrap:focus-within {
+  background: #fbf9f7;
+  transform: translate3d(0, -1px, 0);
 }
 
 .rider-pill-label {
