@@ -1,15 +1,15 @@
 /*
-  Интерактивная 3D-карта студии «Истина» на MapLibre GL JS (open-source, 0 ₽,
-  без API-ключей и чужих логотипов) с реальным 3D-кварталом OpenStreetMap вокруг
-  ул. 40 лет Победы, 1, Волжский (48.7501298, 44.7961445):
-  - 1-й этаж студии Истина со стороны дороги (< половины здания) + логотип ИСТИНА
-  - только 3 ближайших здания и реалистичный Аквапарк «XXI век» (без дальнего шума)
-  - мягкий падающий снежок поверх карты и жёсткие границы камеры (maxBounds)
-  - фоновая предзагрузка (preloadStudioMap3d) для быстрого открытия
+  Лёгкая интерактивная 2.5D-карта студии «Истина» на чистом Canvas 2D
+  (без 1.13 МБ MapLibre и без WebGL-контекста — мгновенно открывается на
+  любом iPhone и Android, не зависает и не конфликтует с зимним шейдером):
+  - рендерит реальный квартал из /assets/studio-quarter.geojson (13 КБ)
+  - изометрическая 2.5D-проекция с мягким облётом камеры, объёмными домами,
+    тенями, дорогами, аквапарком «XXI век», бассейнами и деревьями
+  - фирменный маркер «ИСТИНА» прямо над входом в студию
+  - плавное перетаскивание пальцем / мышью с инерцией и возвратом в границы
 */
 import { LitElement, html } from 'lit';
 
-let mapLibrePromise = null;
 let quarterDataPromise = null;
 
 export function preloadStudioMap3d() {
@@ -25,19 +25,21 @@ export function preloadStudioMap3d() {
         return null;
       });
   }
-  if (!mapLibrePromise) {
-    mapLibrePromise = Promise.all([
-      import('maplibre-gl'),
-      import('maplibre-gl/dist/maplibre-gl.css'),
-    ])
-      .then(([ml]) => ml)
-      .catch(() => {
-        mapLibrePromise = null;
-        return null;
-      });
-  }
-  return Promise.all([mapLibrePromise, quarterDataPromise]);
+  return quarterDataPromise;
 }
+
+const EXTRUSION_STYLES = {
+  'bldg-plinth': { top: '#dfd5cb', side: '#cfc2b5', stroke: 'rgba(130,112,96,0.22)' },
+  'bldg-body-main': { top: '#f1eae3', side: '#ddd2c7', stroke: 'rgba(120,100,84,0.24)' },
+  'bldg-body': { top: '#e7ddd3', side: '#d3c5b8', stroke: 'rgba(120,100,84,0.18)' },
+  'bldg-roof': { top: '#d8cbbf', side: '#c6b6a7', stroke: 'rgba(110,92,76,0.16)' },
+  'studio-volume': { top: '#6d4841', side: '#51332e', stroke: 'rgba(81,51,46,0.5)' },
+  'studio-canopy': { top: '#865b53', side: '#51332e', stroke: 'rgba(81,51,46,0.4)' },
+  'aqua-body': { top: '#e5e0db', side: '#d0c9c2', stroke: 'rgba(115,108,100,0.2)' },
+  'aqua-glass': { top: '#c4dae3', side: '#9cb8c4', stroke: 'rgba(92,126,142,0.26)' },
+  'aqua-roof': { top: '#8da5b5', side: '#728999', stroke: 'rgba(72,96,112,0.28)' },
+  tree: { top: '#cdd4c8', side: '#b4beae', stroke: 'rgba(125,138,118,0.22)' },
+};
 
 export class IstinaStudioMap3d extends LitElement {
   static properties = {
@@ -51,11 +53,21 @@ export class IstinaStudioMap3d extends LitElement {
     this.lat = 48.7501298;
     this.lon = 44.7961445;
     this.address = 'ул. 40 лет Победы, 1, Волжский';
-    this._map = null;
-    this._marker = null;
-    this._orbitRaf = 0;
-    this._snowRaf = 0;
+    this._quarterData = null;
+    this._raf = 0;
     this._resizeObserver = null;
+    this._panX = 0;
+    this._panY = 0;
+    this._velX = 0;
+    this._velY = 0;
+    this._dragging = false;
+    this._userInteracted = false;
+    this._lastPtrX = 0;
+    this._lastPtrY = 0;
+    this._startTime = 0;
+    this._width = 320;
+    this._height = 220;
+    this._markerEl = null;
   }
 
   createRenderRoot() {
@@ -63,398 +75,352 @@ export class IstinaStudioMap3d extends LitElement {
   }
 
   firstUpdated() {
-    this._initSnow();
-    this._initMap();
+    this._initCanvasMap();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    cancelAnimationFrame(this._orbitRaf);
-    cancelAnimationFrame(this._snowRaf);
+    cancelAnimationFrame(this._raf);
+    this._raf = 0;
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
     }
-    if (this._marker) {
-      this._marker.remove();
-      this._marker = null;
-    }
-    if (this._map) {
-      this._map.remove();
-      this._map = null;
-    }
+    this._unbindPointer?.();
   }
 
-  _initSnow() {
-    const canvas = this.querySelector('.studio-map-snow');
-    if (!canvas) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  async _initCanvasMap() {
+    const canvas = this.querySelector('.studio-map-canvas');
+    const wrap = this.querySelector('.studio-map-gl-wrap');
+    this._markerEl = this.querySelector('.studio-map-logo-marker');
+    if (!canvas || !wrap) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const flakes = [];
-    const count = 42;
-    let width = 300;
-    let height = 220;
-
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = Math.max(1, Math.round(rect.width));
-      height = Math.max(1, Math.round(rect.height));
+      const rect = wrap.getBoundingClientRect();
+      this._width = Math.max(1, Math.round(rect.width));
+      this._height = Math.max(1, Math.round(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      canvas.width = Math.round(this._width * dpr);
+      canvas.height = Math.round(this._height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
     resize();
-    for (let i = 0; i < count; i += 1) {
-      flakes.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: 1.1 + Math.random() * 2.1,
-        vy: 0.28 + Math.random() * 0.52,
-        vx: -0.15 + Math.random() * 0.3,
-        phase: Math.random() * Math.PI * 2,
-        alpha: 0.35 + Math.random() * 0.5,
-      });
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver(() => resize());
+      this._resizeObserver.observe(wrap);
     }
 
-    let last = performance.now();
-    const tick = (now) => {
-      const dt = Math.min(40, now - last) / 16.67;
-      last = now;
-      const rect = canvas.getBoundingClientRect();
-      if (Math.round(rect.width) !== width || Math.round(rect.height) !== height) {
-        resize();
+    // Интерактивное перетаскивание пальцем / мышью
+    const onPointerDown = (e) => {
+      this._dragging = true;
+      this._userInteracted = true;
+      this._velX = 0;
+      this._velY = 0;
+      this._lastPtrX = e.clientX;
+      this._lastPtrY = e.clientY;
+      wrap.setPointerCapture?.(e.pointerId);
+    };
+    const onPointerMove = (e) => {
+      if (!this._dragging) return;
+      const dx = e.clientX - this._lastPtrX;
+      const dy = e.clientY - this._lastPtrY;
+      this._lastPtrX = e.clientX;
+      this._lastPtrY = e.clientY;
+      this._panX = Math.max(-110, Math.min(110, this._panX + dx));
+      this._panY = Math.max(-80, Math.min(80, this._panY + dy));
+      this._velX = dx;
+      this._velY = dy;
+    };
+    const onPointerUp = () => {
+      this._dragging = false;
+    };
+
+    wrap.addEventListener('pointerdown', onPointerDown);
+    wrap.addEventListener('pointermove', onPointerMove);
+    wrap.addEventListener('pointerup', onPointerUp);
+    wrap.addEventListener('pointercancel', onPointerUp);
+    this._unbindPointer = () => {
+      wrap.removeEventListener('pointerdown', onPointerDown);
+      wrap.removeEventListener('pointermove', onPointerMove);
+      wrap.removeEventListener('pointerup', onPointerUp);
+      wrap.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    const data = await preloadStudioMap3d();
+    if (!this.isConnected || !data) return;
+    this._quarterData = this._prepareScene(data);
+    this._startTime = performance.now();
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const renderLoop = (now) => {
+      if (!this.isConnected) return;
+      if (!this._dragging && (Math.abs(this._velX) > 0.08 || Math.abs(this._velY) > 0.08)) {
+        this._panX = Math.max(-110, Math.min(110, this._panX + this._velX));
+        this._panY = Math.max(-80, Math.min(80, this._panY + this._velY));
+        this._velX *= 0.9;
+        this._velY *= 0.9;
       }
 
-      ctx.clearRect(0, 0, width, height);
-      for (let i = 0; i < flakes.length; i += 1) {
-        const f = flakes[i];
-        f.phase += 0.018 * dt;
-        f.x += (f.vx + Math.sin(f.phase) * 0.25) * dt;
-        f.y += f.vy * dt;
+      const elapsed = (now - this._startTime) / 1000;
+      const swayAngle = reducedMotion || this._userInteracted
+        ? -0.46
+        : -0.46 + Math.sin(elapsed * 0.24) * 0.12;
 
-        if (f.y > height + 6) {
-          f.y = -6;
-          f.x = Math.random() * width;
+      this._drawScene(ctx, swayAngle, elapsed);
+      this._raf = requestAnimationFrame(renderLoop);
+    };
+    this._raf = requestAnimationFrame(renderLoop);
+  }
+
+  _prepareScene(data) {
+    const center = Array.isArray(data.center) ? data.center : [this.lon, this.lat];
+    const entrance = Array.isArray(data.studioEntrance) ? data.studioEntrance : center;
+    const cosLat = Math.cos((center[1] * Math.PI) / 180);
+    const metersPerDegLat = 111320;
+    const metersPerDegLon = 111320 * cosLat;
+
+    const toMeters = ([lon, lat]) => [
+      (lon - center[0]) * metersPerDegLon,
+      (lat - center[1]) * metersPerDegLat,
+    ];
+
+    const grounds = [];
+    const pools = [];
+    const roads = [];
+    const extrusions = [];
+
+    for (const feature of data.features || []) {
+      const props = feature.properties || {};
+      const kind = props.kind || '';
+      const geom = feature.geometry || {};
+
+      if (geom.type === 'LineString') {
+        roads.push({ kind, pts: geom.coordinates.map(toMeters) });
+      } else if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
+        const ring = geom.coordinates[0].map(toMeters);
+        if (kind === 'aquapark-ground') {
+          grounds.push({ ring });
+        } else if (kind === 'pool') {
+          pools.push({ ring });
+        } else {
+          let cx = 0;
+          let cy = 0;
+          for (let i = 0; i < ring.length; i += 1) {
+            cx += ring[i][0];
+            cy += ring[i][1];
+          }
+          cx /= Math.max(1, ring.length);
+          cy /= Math.max(1, ring.length);
+
+          const styleKey = kind === 'bldg-body' && props.isMain ? 'bldg-body-main' : kind;
+          const style = EXTRUSION_STYLES[styleKey] || EXTRUSION_STYLES['bldg-body'];
+          extrusions.push({
+            kind,
+            ring,
+            cx,
+            cy,
+            base: Number(props.base || 0),
+            height: Number(props.height || 6),
+            style,
+          });
         }
-        if (f.x < -6) f.x = width + 6;
-        if (f.x > width + 6) f.x = -6;
+      }
+    }
 
+    return {
+      entrance: toMeters(entrance),
+      grounds,
+      pools,
+      roads,
+      extrusions,
+    };
+  }
+
+  _drawScene(ctx, angleRad, elapsed) {
+    const scene = this._quarterData;
+    if (!scene) return;
+
+    const w = this._width;
+    const h = this._height;
+    const scale = Math.min(w, h) / 175;
+    const tilt = 0.62; // Изометрическое сжатие по Y
+    const zScale = scale * 0.56; // Масштаб высоты зданий
+    const cosA = Math.cos(angleRad);
+    const sinA = Math.sin(angleRad);
+    const ox = w * 0.44 + this._panX;
+    const oy = h * 0.56 + this._panY;
+
+    const project = (mx, my, mz = 0) => {
+      const rx = mx * cosA - my * sinA;
+      const ry = mx * sinA + my * cosA;
+      return [ox + rx * scale, oy - ry * scale * tilt - mz * zScale, ry];
+    };
+
+    // Тёплый фон квартала
+    ctx.fillStyle = '#f4eee8';
+    ctx.fillRect(0, 0, w, h);
+
+    // Мягкий радиальный свет вокруг студии
+    const glow = ctx.createRadialGradient(ox, oy, 10, ox, oy, Math.max(w, h) * 0.65);
+    glow.addColorStop(0, 'rgba(255, 252, 248, 0.72)');
+    glow.addColorStop(1, 'rgba(235, 226, 217, 0.35)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Территория аквапарка
+    for (const g of scene.grounds) {
+      this._tracePolygon(ctx, g.ring, project, 0);
+      ctx.fillStyle = '#ebe4dd';
+      ctx.fill();
+    }
+
+    // Бассейны аквапарка
+    for (const p of scene.pools) {
+      this._tracePolygon(ctx, p.ring, project, 0);
+      ctx.fillStyle = '#bad6df';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // Дороги и тропинки
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const road of scene.roads) {
+      if (road.pts.length < 2) continue;
+      ctx.beginPath();
+      for (let i = 0; i < road.pts.length; i += 1) {
+        const [px, py] = project(road.pts[i][0], road.pts[i][1], 0);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      if (road.kind === 'road-major') {
+        ctx.strokeStyle = '#dfd5cc';
+        ctx.lineWidth = 13;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+      } else if (road.kind === 'road') {
+        ctx.strokeStyle = '#e2d9d0';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.strokeStyle = '#fdfbf9';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#faf7f4';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+    }
+
+    // Сортировка 2.5D-зданий по глубине (дальние -> ближние, нижние -> верхние)
+    const sorted = scene.extrusions
+      .map((item) => {
+        const depth = item.cx * sinA + item.cy * cosA;
+        return { item, depth };
+      })
+      .sort((a, b) => {
+        if (Math.abs(a.depth - b.depth) > 3) return b.depth - a.depth;
+        return a.item.base - b.item.base;
+      });
+
+    for (const { item } of sorted) {
+      const ring = item.ring;
+      const basePts = ring.map(([x, y]) => project(x, y, item.base));
+      const topPts = ring.map(([x, y]) => project(x, y, item.height));
+
+      // Мягкая тень на земле от основания
+      if (item.base < 1 && item.kind !== 'tree') {
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+        for (let i = 0; i < basePts.length; i += 1) {
+          const sx = basePts[i][0] + 6;
+          const sy = basePts[i][1] + 5;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(81, 51, 46, 0.07)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Боковые стены
+      ctx.fillStyle = item.style.side;
+      ctx.strokeStyle = item.style.stroke;
+      ctx.lineWidth = 0.7;
+      for (let i = 0; i < ring.length - 1; i += 1) {
+        const b1 = basePts[i];
+        const b2 = basePts[i + 1];
+        const t1 = topPts[i];
+        const t2 = topPts[i + 1];
+        ctx.beginPath();
+        ctx.moveTo(b1[0], b1[1]);
+        ctx.lineTo(b2[0], b2[1]);
+        ctx.lineTo(t2[0], t2[1]);
+        ctx.lineTo(t1[0], t1[1]);
+        ctx.closePath();
         ctx.fill();
       }
 
-      this._snowRaf = requestAnimationFrame(tick);
-    };
-    this._snowRaf = requestAnimationFrame(tick);
+      // Крыша
+      ctx.beginPath();
+      for (let i = 0; i < topPts.length; i += 1) {
+        if (i === 0) ctx.moveTo(topPts[i][0], topPts[i][1]);
+        else ctx.lineTo(topPts[i][0], topPts[i][1]);
+      }
+      ctx.closePath();
+      ctx.fillStyle = item.style.top;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Пульсирующая точка у входа в студию
+    const [ex, ey] = project(scene.entrance[0], scene.entrance[1], 5.2);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
+    ctx.beginPath();
+    ctx.arc(ex, ey, 7 + pulse * 6, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(81, 51, 46, ${(0.22 - pulse * 0.14).toFixed(3)})`;
+    ctx.fill();
+
+    // Позиционируем фирменный маркер «ИСТИНА» прямо над входом
+    if (this._markerEl) {
+      this._markerEl.style.transform = `translate3d(${ex.toFixed(1)}px, ${ey.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      this._markerEl.style.opacity = '1';
+    }
   }
 
-  async _initMap() {
-    const container = this.querySelector('.studio-map-gl');
-    if (!container || this._map) return;
-
-    const [ml, quarterData] = await preloadStudioMap3d();
-    if (!ml || !quarterData || !this.isConnected) return;
-
-    try {
-      const { Map: MapLibreMap, Marker } = ml;
-
-      const center = Array.isArray(quarterData.center)
-        ? quarterData.center
-        : [this.lon, this.lat];
-      const entrance = Array.isArray(quarterData.studioEntrance)
-        ? quarterData.studioEntrance
-        : center;
-      const maxBounds = Array.isArray(quarterData.bounds)
-        ? quarterData.bounds
-        : [
-            [this.lon - 0.0022, this.lat - 0.0016],
-            [this.lon + 0.0036, this.lat + 0.0018],
-          ];
-
-      const map = new MapLibreMap({
-        container,
-        attributionControl: false,
-        interactive: true,
-        center,
-        zoom: 16.55,
-        minZoom: 15.8,
-        maxZoom: 18.2,
-        pitch: 56,
-        minPitch: 32,
-        maxPitch: 66,
-        bearing: -32,
-        maxBounds,
-        style: {
-          version: 8,
-          light: {
-            anchor: 'viewport',
-            color: '#fff8f2',
-            intensity: 0.52,
-            position: [1.4, 200, 36],
-          },
-          sources: {
-            quarter: {
-              type: 'geojson',
-              data: quarterData,
-            },
-          },
-          layers: [
-            {
-              id: 'bg',
-              type: 'background',
-              paint: { 'background-color': '#f4eee8' },
-            },
-            {
-              id: 'aquapark-ground',
-              type: 'fill',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'aquapark-ground'],
-              paint: {
-                'fill-color': '#ebe4dd',
-                'fill-opacity': 0.92,
-              },
-            },
-            {
-              id: 'pools-rim',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'pool'],
-              paint: {
-                'line-color': '#ffffff',
-                'line-width': 2.2,
-              },
-            },
-            {
-              id: 'pools-water',
-              type: 'fill',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'pool'],
-              paint: {
-                'fill-color': '#bad6df',
-                'fill-opacity': 0.92,
-              },
-            },
-            {
-              id: 'roads-major-casing',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'road-major'],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: {
-                'line-color': '#dfd5cc',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 26],
-              },
-            },
-            {
-              id: 'roads-major',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'road-major'],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: {
-                'line-color': '#ffffff',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 8, 18, 21],
-              },
-            },
-            {
-              id: 'roads-casing',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'road'],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: {
-                'line-color': '#e2d9d0',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 5.5, 18, 14],
-              },
-            },
-            {
-              id: 'roads',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'road'],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: {
-                'line-color': '#fdfbf9',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 4, 18, 11],
-              },
-            },
-            {
-              id: 'paths',
-              type: 'line',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'path'],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: {
-                'line-color': '#faf7f4',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.5, 18, 4],
-                'line-opacity': 0.9,
-              },
-            },
-            // 1-й этаж жилых домов (цоколь)
-            {
-              id: 'bldg-plinth',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'bldg-plinth'],
-              paint: {
-                'fill-extrusion-color': '#dad0c6',
-                'fill-extrusion-base': 0,
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 4.5],
-                'fill-extrusion-opacity': 0.98,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Основной объём жилых домов (дом №1 + 3 ближайших)
-            {
-              id: 'bldg-body',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'bldg-body'],
-              paint: {
-                'fill-extrusion-color': [
-                  'case',
-                  ['boolean', ['get', 'isMain'], false],
-                  '#ece4dc',
-                  '#e4dad0',
-                ],
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 4.5],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 36],
-                'fill-extrusion-opacity': 0.96,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Парапет и техэтаж крыши
-            {
-              id: 'bldg-roof',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'bldg-roof'],
-              paint: {
-                'fill-extrusion-color': '#d6c9bd',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 36],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 38.4],
-                'fill-extrusion-opacity': 0.96,
-              },
-            },
-            // Корпуса Аквапарка «XXI век»
-            {
-              id: 'aqua-body',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'aqua-body'],
-              paint: {
-                'fill-extrusion-color': '#e2ddd8',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 0],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 9],
-                'fill-extrusion-opacity': 0.96,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Стеклянный купол/атриум главного корпуса аквапарка
-            {
-              id: 'aqua-glass',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'aqua-glass'],
-              paint: {
-                'fill-extrusion-color': '#b8cfd9',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 9],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 13.5],
-                'fill-extrusion-opacity': 0.92,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Пирамидальная крыша гостиницы Аквапарка
-            {
-              id: 'aqua-roof',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'aqua-roof'],
-              paint: {
-                'fill-extrusion-color': '#7f97a8',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 15],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 22],
-                'fill-extrusion-opacity': 0.96,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-            // Мягкие 3D-деревья
-            {
-              id: 'trees',
-              type: 'fill-extrusion',
-              source: 'quarter',
-              filter: ['==', ['get', 'kind'], 'tree'],
-              paint: {
-                'fill-extrusion-color': '#c7cec2',
-                'fill-extrusion-base': ['coalesce', ['get', 'base'], 1.5],
-                'fill-extrusion-height': ['coalesce', ['get', 'height'], 6.5],
-                'fill-extrusion-opacity': 0.88,
-                'fill-extrusion-vertical-gradient': true,
-              },
-            },
-          ],
-        },
-      });
-
-      this._map = map;
-
-      // Фирменный логотип «ИСТИНА» прямо над входом в студию на 1 этаже
-      const logoEl = document.createElement('div');
-      logoEl.className = 'studio-map-logo-marker';
-      logoEl.innerHTML = `
-        <div class="studio-map-logo-pill">
-          <img src="/assets/logo-istina.svg" alt="Истина" class="studio-map-logo-img" />
-        </div>
-        <span class="studio-map-logo-stem" aria-hidden="true"></span>
-        <span class="studio-map-logo-dot" aria-hidden="true"></span>
-      `;
-      this._marker = new Marker({ element: logoEl, anchor: 'bottom' })
-        .setLngLat(entrance)
-        .addTo(map);
-
-      if (typeof ResizeObserver !== 'undefined') {
-        this._resizeObserver = new ResizeObserver(() => {
-          this._map?.resize();
-        });
-        this._resizeObserver.observe(container);
-      }
-
-      // Мягкий медленный облёт камеры вокруг входа студии (останавливается при касании)
-      let userTouched = false;
-      map.on('mousedown', () => {
-        userTouched = true;
-      });
-      map.on('touchstart', () => {
-        userTouched = true;
-      });
-      map.on('load', () => {
-        map.resize();
-        const start = performance.now();
-        const animate = (now) => {
-          if (!this._map || userTouched) return;
-          const t = (now - start) / 1000;
-          map.setBearing(-32 + Math.sin(t * 0.22) * 14);
-          this._orbitRaf = requestAnimationFrame(animate);
-        };
-        this._orbitRaf = requestAnimationFrame(animate);
-      });
-    } catch (err) {
-      console.warn('[istina-studio-map-3d] MapLibre init failed:', err);
+  _tracePolygon(ctx, ring, project, z) {
+    ctx.beginPath();
+    for (let i = 0; i < ring.length; i += 1) {
+      const [px, py] = project(ring[i][0], ring[i][1], z);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     }
+    ctx.closePath();
   }
 
   render() {
     return html`
-      <div class="studio-map-gl-wrap">
-        <div class="studio-map-gl"></div>
-        <canvas class="studio-map-snow" aria-hidden="true"></canvas>
+      <div class="studio-map-gl-wrap" style="touch-action: none; cursor: grab;">
+        <canvas class="studio-map-canvas" style="width: 100%; height: 100%; display: block;"></canvas>
+        <div
+          class="studio-map-logo-marker"
+          style="position: absolute; top: 0; left: 0; opacity: 0; transition: opacity 320ms ease; pointer-events: none; z-index: 4;"
+        >
+          <div class="studio-map-logo-pill">
+            <img src="/assets/logo-istina.svg" alt="Истина" class="studio-map-logo-img" />
+          </div>
+          <span class="studio-map-logo-stem" aria-hidden="true"></span>
+          <span class="studio-map-logo-dot" aria-hidden="true"></span>
+        </div>
       </div>
     `;
   }

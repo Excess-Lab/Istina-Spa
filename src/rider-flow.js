@@ -161,7 +161,7 @@ export class IstinaRiderFlow extends LitElement {
       this._sliderThumbEl.style.left = `${pct.toFixed(3)}%`;
     }
     if (this._sliderFillEl) {
-      this._sliderFillEl.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
+      this._sliderFillEl.style.width = `${pct.toFixed(3)}%`;
     }
   }
 
@@ -480,17 +480,9 @@ export class IstinaRiderFlow extends LitElement {
                         @keydown=${(e) => this._onSliderKeyDown(step, e)}
                       >
                         <div class="rider-slider-rail">
-                          <div class="rider-slider-stops" aria-hidden="true">
-                            ${s.options.map(
-                              (_, i) => html`
-                                <span
-                                  class="rider-slider-dot ${i <= s.clampedIdx ? 'is-passed' : ''}"
-                                  style="left: ${s.maxIdx > 0 ? (i / s.maxIdx) * 100 : 50}%"
-                                ></span>
-                              `,
-                            )}
+                          <div class="rider-slider-rail-clip">
+                            <div class="rider-slider-fill" style="width: ${s.pct}%"></div>
                           </div>
-                          <div class="rider-slider-fill" style="transform: scaleX(${(s.pct / 100).toFixed(4)})"></div>
                           <div class="rider-slider-thumb" style="left: ${s.pct}%"></div>
                         </div>
                       </div>

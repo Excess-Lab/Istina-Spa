@@ -3157,32 +3157,34 @@ export class IstinaHome extends LitElement {
               <div class="programs-section-title">
                 ${mastersWithVideo.length === 1 ? 'наш мастер' : 'наши мастера'}
               </div>
-              ${mastersWithVideo.map(
-                (master) => html`
-                  <button
-                    type="button"
-                    class="program-visual-card"
-                    @click=${() => {
-                      triggerStepHaptic();
-                      this._openMasterCard(master);
-                    }}
-                  >
-                    <video
-                      class="program-visual-video"
-                      .src=${master.videoUrl}
-                      autoplay
-                      loop
-                      muted
-                      playsinline
-                    ></video>
-                    <div class="program-visual-scrim" aria-hidden="true"></div>
-                    <div class="program-visual-info">
-                      <div class="program-visual-title">${master.name}</div>
-                      <div class="program-visual-sub">${master.experience}</div>
-                    </div>
-                  </button>
-                `,
-              )}
+              <div class="programs-masters-scroller ${mastersWithVideo.length === 1 ? 'is-single' : ''}">
+                ${mastersWithVideo.map(
+                  (master) => html`
+                    <button
+                      type="button"
+                      class="program-visual-card"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        this._openMasterCard(master);
+                      }}
+                    >
+                      <video
+                        class="program-visual-video"
+                        .src=${master.videoUrl}
+                        autoplay
+                        loop
+                        muted
+                        playsinline
+                      ></video>
+                      <div class="program-visual-scrim" aria-hidden="true"></div>
+                      <div class="program-visual-info">
+                        <div class="program-visual-title">${master.name}</div>
+                        <div class="program-visual-sub">${master.experience}</div>
+                      </div>
+                    </button>
+                  `,
+                )}
+              </div>
             `
           : nothing}
 
@@ -3482,37 +3484,54 @@ export class IstinaHome extends LitElement {
         </div>
       </section>
 
-      <!-- Нижний таббар: все свёрстанные разделы и Профиль -->
-      <div class="home-bottom-fade" aria-hidden="true"></div>
+      <!-- Нижний таббар: выровнен по карточкам, размытие только на капсуле, плавный индикатор -->
       <nav class="home-nav-wrap" aria-label="разделы приложения">
-        <div class="home-nav-pill">
-          <div class="home-nav-scroll">
-            ${TABS.map((tab) => {
-              const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
-              const isActive = isInlineTab
-                ? this.activeTab === tab.id && !this.activeSheet
-                : this.activeSheet === tab.id;
-              return html`
-                <button
-                  type="button"
-                  class="home-nav-tab ${isActive ? 'is-active' : ''}"
-                  @click=${() => {
-                    triggerStepHaptic();
-                    if (isInlineTab) {
-                      if (this.activeSheet) this._closeSheet();
-                      this.activeTab = tab.id;
-                    } else {
-                      this.activeTab = 'home';
-                      this._openSheet(tab.id);
-                    }
-                  }}
-                >
-                  ${tab.label}
-                </button>
-              `;
-            })}
-          </div>
-        </div>
+        ${(() => {
+          const activeTabIdx = TABS.findIndex((tab) => {
+            const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
+            return isInlineTab
+              ? this.activeTab === tab.id && !this.activeSheet
+              : this.activeSheet === tab.id;
+          });
+          return html`
+            <div
+              class="home-nav-pill"
+              style=${`--tab-count: ${TABS.length}; --active-tab-idx: ${Math.max(0, activeTabIdx)};`}
+            >
+              <div class="home-nav-scroll">
+                <span
+                  class="home-nav-indicator"
+                  aria-hidden="true"
+                  style=${`opacity: ${activeTabIdx < 0 ? 0 : 1};`}
+                ></span>
+                ${TABS.map((tab) => {
+                  const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
+                  const isActive = isInlineTab
+                    ? this.activeTab === tab.id && !this.activeSheet
+                    : this.activeSheet === tab.id;
+                  return html`
+                    <button
+                      type="button"
+                      class="home-nav-tab ${isActive ? 'is-active' : ''}"
+                      @click=${() => {
+                        triggerStepHaptic();
+                        if (isInlineTab) {
+                          if (this.activeSheet) this._closeSheet();
+                          this.activeTab = tab.id;
+                        } else {
+                          this.activeTab = 'home';
+                          this._openSheet(tab.id);
+                        }
+                      }}
+                    >
+                      ${tab.label}
+                    </button>
+                  `;
+                })}
+              </div>
+            </div>
+          `;
+        })()}
 
         <button
           type="button"
