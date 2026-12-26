@@ -106,19 +106,29 @@ function getClientIp(req) {
 
 function isSameOriginRequest(req) {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-  if (secFetchSite && !['same-origin', 'same-site', 'none'].includes(secFetchSite)) {
+  if (secFetchSite && !['same-origin', 'none'].includes(secFetchSite)) {
     return false;
   }
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim().toLowerCase();
   const origin = String(req.headers.origin || '').trim();
-  if (!origin) return true;
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
-  if (!host) return false;
-  try {
-    const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === host.toLowerCase();
-  } catch {
-    return false;
+  if (origin) {
+    if (!host) return false;
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
   }
+  const referer = String(req.headers.referer || '').trim();
+  if (referer) {
+    if (!host) return false;
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 const BIRTH_DATE_RE = /^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])$/;
@@ -151,6 +161,7 @@ export function createApp({
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const hintLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
+  const claimLimiter = createRateLimiter({ maxAttempts: 20, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
   const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
@@ -222,6 +233,7 @@ export function createApp({
       certificates: mvp.listCertificates(),
       loyalty: mvp.listLoyaltyAccounts(),
       ratings: mvp.listVisitRatings(),
+      inventory: mvp.listInventory(),
       pushCampaigns: pushService.listCampaigns(),
     }),
   });
@@ -264,6 +276,10 @@ export function createApp({
       }
 
       if (method === 'GET' && path === '/api/public/claim-preview') {
+        const rate = claimLimiter.consume(`claim-preview:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много проверок. Попробуйте чуть позже.' });
+        }
         const type = url.searchParams.get('type') || '';
         const token = url.searchParams.get('token') || '';
         const preview = mvp.getClaimPreview({ type, token });
@@ -339,6 +355,8 @@ export function createApp({
               'accept-ranges': 'bytes',
               'content-length': end - start + 1,
               'cache-control': 'public, max-age=86400',
+              'x-content-type-options': 'nosniff',
+              'content-security-policy': "default-src 'none'; sandbox",
             });
             const stream = createReadStream(fullPath, { start, end });
             stream.on('error', () => {
@@ -353,6 +371,8 @@ export function createApp({
             'accept-ranges': 'bytes',
             'content-length': st.size,
             'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'; sandbox",
           });
           const stream = createReadStream(fullPath);
           stream.on('error', () => {
@@ -539,6 +559,10 @@ export function createApp({
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
+        const rate = hintLimiter.consume(`loyalty-code:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много запросов. Попробуйте позже.' });
+        }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession?.clientId) {
           return sendJson(res, 401, { error: 'Client login is required.' });
@@ -709,6 +733,10 @@ export function createApp({
       if (method === 'POST' && path === '/api/client/claim') {
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = claimLimiter.consume(`claim:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много попыток активации. Попробуйте позже.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
@@ -1214,11 +1242,33 @@ export function createApp({
           const prevAppt = (await dataStore.listAppointments()).find((a) => a.id === apptId) || null;
           const appointment = await dataStore.updateAppointment(apptId, body);
           if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
-          if (body.status === 'completed' && prevAppt?.status !== 'completed' && appointment.clientId) {
-            mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+          let autoDeducted = [];
+          if (body.status === 'completed' && prevAppt?.status !== 'completed') {
+            if (appointment.clientId) {
+              mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+            }
+            const servicesList = await dataStore.listServices();
+            const matchedService =
+              servicesList.find((s) => Number(s.id) === Number(appointment.serviceId)) ||
+              servicesList.find(
+                (s) =>
+                  appointment.serviceName &&
+                  String(s.name || '').trim().toLowerCase() === String(appointment.serviceName).trim().toLowerCase(),
+              ) ||
+              null;
+            if (matchedService) {
+              const ded = mvp.deductInventoryForService({
+                serviceId: matchedService.id,
+                serviceName: matchedService.name,
+                actorEmail: session.email,
+                silentIfEmpty: true,
+                reasonPrefix: 'автосписание после процедуры',
+              });
+              autoDeducted = ded.deducted || [];
+            }
           }
           await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));
-          return sendJson(res, 200, { appointment });
+          return sendJson(res, 200, { appointment, autoDeducted });
         }
 
         // Masters (расширенные: имя, стаж, описание, видеовизитка)
@@ -1515,6 +1565,53 @@ export function createApp({
           });
         }
 
+        // Inventory / Consumables CRM
+        if (method === 'GET' && path === '/api/istina/inventory') {
+          return sendJson(res, 200, mvp.listInventory());
+        }
+        if (method === 'POST' && path === '/api/istina/inventory') {
+          const body = await readJsonBody(req);
+          const item = mvp.upsertInventoryItem(body, { actorEmail: session.email });
+          await audit('inventory.create', 'inventory_item', item.id, ['name', 'category', 'quantity', 'unit']);
+          return sendJson(res, 201, { item, inventory: mvp.listInventory() });
+        }
+        if (method === 'POST' && path === '/api/istina/inventory/deduct-service') {
+          const body = await readJsonBody(req);
+          const servicesList = await dataStore.listServices();
+          const svc = servicesList.find((s) => Number(s.id) === Number(body.serviceId));
+          const result = mvp.deductInventoryForService({
+            serviceId: body.serviceId,
+            serviceName: body.serviceName || svc?.name || '',
+            actorEmail: session.email,
+          });
+          await audit('inventory.deduct_service', 'service', body.serviceId, ['serviceId']);
+          return sendJson(res, 200, result);
+        }
+        const invAdjustMatch = /^\/api\/istina\/inventory\/(\d+)\/adjust$/.exec(path);
+        if (method === 'POST' && invAdjustMatch) {
+          const body = await readJsonBody(req);
+          const result = mvp.adjustInventoryItem({
+            id: Number(invAdjustMatch[1]),
+            delta: body.delta,
+            reason: body.reason || '',
+            actorEmail: session.email,
+          });
+          await audit('inventory.adjust', 'inventory_item', invAdjustMatch[1], ['delta', 'reason']);
+          return sendJson(res, 200, { ...result, inventory: mvp.listInventory() });
+        }
+        const invItemMatch = /^\/api\/istina\/inventory\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && invItemMatch) {
+          const body = await readJsonBody(req);
+          const item = mvp.upsertInventoryItem({ ...body, id: Number(invItemMatch[1]) }, { actorEmail: session.email });
+          await audit('inventory.update', 'inventory_item', item.id, Object.keys(body));
+          return sendJson(res, 200, { item, inventory: mvp.listInventory() });
+        }
+        if (method === 'DELETE' && invItemMatch) {
+          const deleted = mvp.deleteInventoryItem(Number(invItemMatch[1]));
+          await audit('inventory.delete', 'inventory_item', invItemMatch[1]);
+          return sendJson(res, deleted ? 200 : 404, { deleted, inventory: mvp.listInventory() });
+        }
+
         // Services
         if (method === 'GET' && path === '/api/istina/services') {
           return sendJson(res, 200, { services: await dataStore.listServices() });
@@ -1522,16 +1619,22 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/services') {
           const body = await readJsonBody(req);
           const service = await dataStore.createService(body);
+          if (Array.isArray(body.consumables)) {
+            mvp.setServiceInventoryRecipe(service.id, body.consumables);
+          }
           await audit('services.create', 'service', service.id, Object.keys(body));
-          return sendJson(res, 201, { service });
+          return sendJson(res, 201, { service, inventory: mvp.listInventory() });
         }
         const serviceMatch = /^\/api\/istina\/services\/(\d+)$/.exec(path);
         if (method === 'PUT' && serviceMatch) {
           const body = await readJsonBody(req);
           const service = await dataStore.updateService(Number(serviceMatch[1]), body);
           if (!service) return sendJson(res, 404, { error: 'Service not found.' });
+          if (Array.isArray(body.consumables)) {
+            mvp.setServiceInventoryRecipe(service.id, body.consumables);
+          }
           await audit('services.update', 'service', service.id, Object.keys(body));
-          return sendJson(res, 200, { service });
+          return sendJson(res, 200, { service, inventory: mvp.listInventory() });
         }
         if (method === 'DELETE' && serviceMatch) {
           const deleted = await dataStore.deleteService(Number(serviceMatch[1]));

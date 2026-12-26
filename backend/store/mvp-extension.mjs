@@ -22,7 +22,7 @@ export const DEFAULT_RIDER_TEMPLATE = Object.freeze([
     title: 'какая сила\nмассажа?',
     leftLabel: 'мягко',
     rightLabel: 'глубоко',
-    options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+    options: ['очень мягко', 'мягко', 'средняя', 'умеренная', 'глубокая'],
     defaultValue: 2,
     skippable: true,
   },
@@ -131,6 +131,26 @@ export function createMvpExtension({ keyRing, pool = null }) {
   const notifications = new Map();
   const broadcastReadBy = new Map();
   const reviewBonusClaims = new Map();
+  const inventoryItems = new Map();
+  const inventoryLogs = [];
+
+  function persistInventoryItems() {
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('inventory_items', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify([...inventoryItems.values()])],
+    );
+  }
+
+  function persistInventoryLogs() {
+    pgExec(
+      `INSERT INTO studio_settings (key, value_json, updated_at)
+       VALUES ('inventory_logs', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(inventoryLogs.slice(0, 200))],
+    );
+  }
 
   function persistReviewBonusClaims() {
     // ПДн (имя, логин, email) не храним открытым текстом в JSONB: они подтягиваются из шифрованной таблицы clients при чтении
@@ -1117,6 +1137,49 @@ export function createMvpExtension({ keyRing, pool = null }) {
         }
       }
 
+      const invItemsRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'inventory_items'");
+      if (Array.isArray(invItemsRes.rows[0]?.value_json)) {
+        inventoryItems.clear();
+        for (const item of invItemsRes.rows[0].value_json) {
+          const id = Number(item?.id);
+          if (Number.isFinite(id) && id > 0 && item?.name) {
+            bumpId(id);
+            inventoryItems.set(id, {
+              id,
+              name: String(item.name).trim(),
+              category: String(item.category || 'расходники').trim() || 'расходники',
+              unit: String(item.unit || 'шт').trim() || 'шт',
+              quantity: Math.max(0, Number(item.quantity) || 0),
+              minQuantity: Math.max(0, Number(item.minQuantity) || 0),
+              defaultStep: Math.max(0.1, Number(item.defaultStep) || 1),
+              costPerUnitRub: Math.max(0, Number(item.costPerUnitRub) || 0),
+              supplier: String(item.supplier || '').trim(),
+              notes: String(item.notes || '').trim(),
+              serviceLinks: Array.isArray(item.serviceLinks)
+                ? item.serviceLinks
+                    .map((l) => ({
+                      serviceId: Number(l?.serviceId),
+                      amount: Math.max(0.1, Number(l?.amount) || 1),
+                    }))
+                    .filter((l) => Number.isFinite(l.serviceId) && l.serviceId > 0)
+                : [],
+              updatedAt: item.updatedAt || new Date().toISOString(),
+            });
+          }
+        }
+      }
+
+      const invLogsRes = await pool.query("SELECT value_json FROM studio_settings WHERE key = 'inventory_logs'");
+      if (Array.isArray(invLogsRes.rows[0]?.value_json)) {
+        inventoryLogs.length = 0;
+        for (const log of invLogsRes.rows[0].value_json.slice(0, 200)) {
+          if (log && log.itemName) {
+            bumpId(log.id);
+            inventoryLogs.push(log);
+          }
+        }
+      }
+
       const mRes = await pool.query('SELECT * FROM masters ORDER BY id ASC');
       masters.clear();
       for (const r of mRes.rows) {
@@ -1234,6 +1297,223 @@ export function createMvpExtension({ keyRing, pool = null }) {
     }
   }
 
+  function roundQty(val) {
+    return Math.round((Number(val) || 0) * 100) / 100;
+  }
+
+  function listInventory() {
+    const items = [...inventoryItems.values()].sort((a, b) => {
+      const aLow = a.quantity <= a.minQuantity ? 0 : 1;
+      const bLow = b.quantity <= b.minQuantity ? 0 : 1;
+      if (aLow !== bLow) return aLow - bLow;
+      return a.name.localeCompare(b.name, 'ru');
+    });
+    const categories = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) =>
+      a.localeCompare(b, 'ru'),
+    );
+    let lowStockCount = 0;
+    let outOfStockCount = 0;
+    let totalValueRub = 0;
+    for (const item of items) {
+      if (item.quantity <= 0) outOfStockCount += 1;
+      if (item.quantity <= item.minQuantity) lowStockCount += 1;
+      totalValueRub += item.quantity * (item.costPerUnitRub || 0);
+    }
+    return {
+      items,
+      logs: inventoryLogs.slice(0, 120),
+      summary: {
+        totalItems: items.length,
+        lowStockCount,
+        outOfStockCount,
+        totalValueRub: Math.round(totalValueRub),
+        categories,
+      },
+    };
+  }
+
+  function upsertInventoryItem(payload = {}, { actorEmail = 'admin' } = {}) {
+    const name = String(payload.name || '').trim().slice(0, 140);
+    if (!name) {
+      throw Object.assign(new Error('Укажите название расходника.'), { statusCode: 400 });
+    }
+    const existingId = Number(payload.id);
+    const existing = Number.isFinite(existingId) && existingId > 0 ? inventoryItems.get(existingId) : null;
+    const id = existing ? existing.id : genId();
+    const category = String(payload.category || existing?.category || 'расходники').trim().slice(0, 60) || 'расходники';
+    const unit = String(payload.unit || existing?.unit || 'шт').trim().slice(0, 24) || 'шт';
+    const quantity = payload.quantity !== undefined ? Math.max(0, roundQty(payload.quantity)) : existing?.quantity ?? 0;
+    const minQuantity =
+      payload.minQuantity !== undefined ? Math.max(0, roundQty(payload.minQuantity)) : existing?.minQuantity ?? 0;
+    const defaultStep =
+      payload.defaultStep !== undefined ? Math.max(0.1, roundQty(payload.defaultStep)) : existing?.defaultStep ?? 1;
+    const costPerUnitRub =
+      payload.costPerUnitRub !== undefined
+        ? Math.max(0, roundQty(payload.costPerUnitRub))
+        : existing?.costPerUnitRub ?? 0;
+    const supplier =
+      payload.supplier !== undefined ? String(payload.supplier || '').trim().slice(0, 160) : existing?.supplier || '';
+    const notes =
+      payload.notes !== undefined ? String(payload.notes || '').trim().slice(0, 300) : existing?.notes || '';
+    const serviceLinks = Array.isArray(payload.serviceLinks)
+      ? payload.serviceLinks
+          .map((l) => ({
+            serviceId: Number(l?.serviceId),
+            amount: Math.max(0.1, roundQty(l?.amount || 1)),
+          }))
+          .filter((l) => Number.isFinite(l.serviceId) && l.serviceId > 0)
+      : existing?.serviceLinks || [];
+
+    const prevQty = existing ? existing.quantity : 0;
+    const item = {
+      id,
+      name,
+      category,
+      unit,
+      quantity,
+      minQuantity,
+      defaultStep,
+      costPerUnitRub,
+      supplier,
+      notes,
+      serviceLinks,
+      updatedAt: new Date().toISOString(),
+    };
+    inventoryItems.set(id, item);
+    persistInventoryItems();
+
+    if (!existing && quantity > 0) {
+      inventoryLogs.unshift({
+        id: genId(),
+        itemId: id,
+        itemName: name,
+        unit,
+        delta: quantity,
+        quantityAfter: quantity,
+        reason: 'начальный остаток',
+        actorEmail,
+        createdAt: item.updatedAt,
+      });
+      if (inventoryLogs.length > 200) inventoryLogs.length = 200;
+      persistInventoryLogs();
+    } else if (existing && quantity !== prevQty) {
+      inventoryLogs.unshift({
+        id: genId(),
+        itemId: id,
+        itemName: name,
+        unit,
+        delta: roundQty(quantity - prevQty),
+        quantityAfter: quantity,
+        reason: 'корректировка остатка',
+        actorEmail,
+        createdAt: item.updatedAt,
+      });
+      if (inventoryLogs.length > 200) inventoryLogs.length = 200;
+      persistInventoryLogs();
+    }
+    return item;
+  }
+
+  function adjustInventoryItem({ id, delta, reason = '', actorEmail = 'admin' }) {
+    const item = inventoryItems.get(Number(id));
+    if (!item) {
+      throw Object.assign(new Error('Расходник не найден.'), { statusCode: 404 });
+    }
+    const numDelta = roundQty(delta);
+    if (!Number.isFinite(numDelta) || numDelta === 0) {
+      throw Object.assign(new Error('Укажите ненулевое изменение количества.'), { statusCode: 400 });
+    }
+    const nextQty = Math.max(0, roundQty(item.quantity + numDelta));
+    const appliedDelta = roundQty(nextQty - item.quantity);
+    item.quantity = nextQty;
+    item.updatedAt = new Date().toISOString();
+    persistInventoryItems();
+
+    const log = {
+      id: genId(),
+      itemId: item.id,
+      itemName: item.name,
+      unit: item.unit,
+      delta: appliedDelta,
+      quantityAfter: nextQty,
+      reason: String(reason || (appliedDelta > 0 ? 'приход' : 'списание')).trim().slice(0, 140),
+      actorEmail,
+      createdAt: item.updatedAt,
+    };
+    inventoryLogs.unshift(log);
+    if (inventoryLogs.length > 200) inventoryLogs.length = 200;
+    persistInventoryLogs();
+    return { item, log };
+  }
+
+  function setServiceInventoryRecipe(serviceId, recipeEntries = []) {
+    const sid = Number(serviceId);
+    if (!Number.isFinite(sid) || sid <= 0) return listInventory();
+    const byItem = new Map();
+    if (Array.isArray(recipeEntries)) {
+      for (const entry of recipeEntries) {
+        const iid = Number(entry?.itemId);
+        const amt = roundQty(entry?.amount);
+        if (Number.isFinite(iid) && iid > 0 && amt > 0) {
+          byItem.set(iid, amt);
+        }
+      }
+    }
+    let changed = false;
+    for (const item of inventoryItems.values()) {
+      const prev = Array.isArray(item.serviceLinks) ? item.serviceLinks : [];
+      const without = prev.filter((l) => Number(l.serviceId) !== sid);
+      const nextAmt = byItem.get(item.id);
+      const next = nextAmt ? [...without, { serviceId: sid, amount: nextAmt }] : without;
+      if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        item.serviceLinks = next;
+        item.updatedAt = new Date().toISOString();
+        changed = true;
+      }
+    }
+    if (changed) persistInventoryItems();
+    return listInventory();
+  }
+
+  function deductInventoryForService({
+    serviceId,
+    serviceName = '',
+    actorEmail = 'admin',
+    silentIfEmpty = false,
+    reasonPrefix = 'списание на услугу',
+  }) {
+    const sid = Number(serviceId);
+    if (!Number.isFinite(sid) || sid <= 0) {
+      if (silentIfEmpty) return { deducted: [], inventory: listInventory() };
+      throw Object.assign(new Error('Выберите услугу для списания по техкарте.'), { statusCode: 400 });
+    }
+    const deducted = [];
+    const reason = serviceName ? `${reasonPrefix}: ${String(serviceName).trim()}` : reasonPrefix;
+    for (const item of inventoryItems.values()) {
+      const link = (item.serviceLinks || []).find((l) => Number(l.serviceId) === sid);
+      if (!link || !(link.amount > 0)) continue;
+      const { item: updated, log } = adjustInventoryItem({
+        id: item.id,
+        delta: -Math.abs(link.amount),
+        reason,
+        actorEmail,
+      });
+      deducted.push({ item: updated, log });
+    }
+    if (!deducted.length && !silentIfEmpty) {
+      throw Object.assign(new Error('К этой услуге пока не привязано ни одного расходника.'), { statusCode: 400 });
+    }
+    return { deducted, inventory: listInventory() };
+  }
+
+  function deleteInventoryItem(id) {
+    const numId = Number(id);
+    if (!inventoryItems.has(numId)) return false;
+    inventoryItems.delete(numId);
+    persistInventoryItems();
+    return true;
+  }
+
   return {
     hydrateFromPostgres,
     getSettings,
@@ -1270,5 +1550,11 @@ export function createMvpExtension({ keyRing, pool = null }) {
     submitReviewBonusClaim,
     resolveReviewBonusClaim,
     purgeClientCache,
+    listInventory,
+    upsertInventoryItem,
+    adjustInventoryItem,
+    setServiceInventoryRecipe,
+    deductInventoryForService,
+    deleteInventoryItem,
   };
 }

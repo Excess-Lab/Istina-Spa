@@ -22,6 +22,7 @@ const ADMIN_TABS = Object.freeze([
   { id: 'loyalty', label: 'лояльность' },
   { id: 'passes', label: 'абонементы и серт.' },
   { id: 'masters', label: 'мастера' },
+  { id: 'inventory', label: 'расходники' },
   { id: 'push', label: 'пуши' },
   { id: 'backups', label: 'бэкапы и аудит' },
   { id: 'settings', label: 'настройки' },
@@ -136,6 +137,7 @@ export class IstinaAdmin extends LitElement {
     newServiceMinutes: { type: Number },
     newServicePrice: { type: Number },
     newServiceDescription: { type: String },
+    newServiceConsumables: { type: Array },
     privacyPhone: { type: String },
     adjustClientId: { type: Number },
     adjustPoints: { type: Number },
@@ -163,6 +165,30 @@ export class IstinaAdmin extends LitElement {
     qbNotes: { type: String },
     qbSubmitting: { type: Boolean },
     qbError: { type: String },
+    inventoryItems: { type: Array },
+    inventoryLogs: { type: Array },
+    inventorySummary: { type: Object },
+    invSearch: { type: String },
+    invCategoryFilter: { type: String },
+    invOnlyLow: { type: Boolean },
+    invEditId: { type: Number },
+    invName: { type: String },
+    invCategory: { type: String },
+    invUnit: { type: String },
+    invQuantity: { type: Number },
+    invMinQuantity: { type: Number },
+    invDefaultStep: { type: Number },
+    invCostPerUnit: { type: Number },
+    invSupplier: { type: String },
+    invNotes: { type: String },
+    invServiceLinks: { type: Array },
+    invAdjustItemId: { type: Number },
+    invAdjustDelta: { type: Number },
+    invAdjustReason: { type: String },
+    invDeductServiceId: { type: String },
+    invConfirmDeleteId: { type: Number },
+    spotlightOpen: { type: Boolean },
+    spotlightQuery: { type: String },
   };
 
   constructor() {
@@ -255,6 +281,7 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = 60;
     this.newServicePrice = 4500;
     this.newServiceDescription = '';
+    this.newServiceConsumables = [];
     this.privacyPhone = '';
     this.adjustClientId = 1;
     this.adjustPoints = 100;
@@ -282,6 +309,31 @@ export class IstinaAdmin extends LitElement {
     this.qbNotes = '';
     this.qbSubmitting = false;
     this.qbError = '';
+    this.inventoryItems = [];
+    this.inventoryLogs = [];
+    this.inventorySummary = { totalItems: 0, lowStockCount: 0, outOfStockCount: 0, totalValueRub: 0, categories: [] };
+    this.invSearch = '';
+    this.invCategoryFilter = 'all';
+    this.invOnlyLow = false;
+    this.invEditId = 0;
+    this.invName = '';
+    this.invCategory = 'расходники';
+    this.invUnit = 'шт';
+    this.invQuantity = 0;
+    this.invMinQuantity = 5;
+    this.invDefaultStep = 1;
+    this.invCostPerUnit = 0;
+    this.invSupplier = '';
+    this.invNotes = '';
+    this.invServiceLinks = [];
+    this.invAdjustItemId = 0;
+    this.invAdjustDelta = 0;
+    this.invAdjustReason = '';
+    this.invDeductServiceId = '';
+    this.invConfirmDeleteId = 0;
+    this.spotlightOpen = false;
+    this.spotlightQuery = '';
+    this._onGlobalKeydown = this._handleGlobalKeydown.bind(this);
     this._toastTimer = null;
   }
 
@@ -291,7 +343,37 @@ export class IstinaAdmin extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('keydown', this._onGlobalKeydown);
     this._checkSession();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('keydown', this._onGlobalKeydown);
+    super.disconnectedCallback();
+  }
+
+  _handleGlobalKeydown(e) {
+    if (!this.authenticated) return;
+    if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
+      e.preventDefault();
+      this.spotlightOpen = !this.spotlightOpen;
+      this.spotlightQuery = '';
+      if (this.spotlightOpen) {
+        this.updateComplete.then(() => {
+          this.querySelector('.admin-spotlight-input')?.focus();
+        });
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (this.spotlightOpen) {
+        this.spotlightOpen = false;
+      } else if (this.invAdjustItemId) {
+        this.invAdjustItemId = 0;
+      } else if (this.editingApptId) {
+        this.editingApptId = null;
+      }
+    }
   }
 
   _notify(msg) {
@@ -370,6 +452,7 @@ export class IstinaAdmin extends LitElement {
         servicesRes,
         passkeysRes,
         reviewBonusRes,
+        inventoryRes,
       ] = await Promise.all([
         this._api('/api/istina/calendar'),
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: '' } }),
@@ -386,6 +469,7 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/istina/services'),
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
         this._api('/api/istina/review-bonus').catch(() => ({ claims: [] })),
+        this._api('/api/istina/inventory').catch(() => ({ items: [], logs: [], summary: {} })),
       ]);
       this.appointments = calendarRes?.appointments || [];
       this.clients = clientsRes.clients || [];
@@ -404,12 +488,196 @@ export class IstinaAdmin extends LitElement {
       this.services = servicesRes?.services || [];
       this.passkeys = passkeysRes?.passkeys || [];
       this.reviewBonusClaims = reviewBonusRes?.claims || [];
+      this._applyInventoryPayload(inventoryRes);
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
       }
     } catch (err) {
       this._notify(err.message);
     }
+  }
+
+  _applyInventoryPayload(data) {
+    if (!data) return;
+    this.inventoryItems = Array.isArray(data.items) ? data.items : [];
+    this.inventoryLogs = Array.isArray(data.logs) ? data.logs : [];
+    this.inventorySummary = data.summary || {
+      totalItems: this.inventoryItems.length,
+      lowStockCount: 0,
+      outOfStockCount: 0,
+      totalValueRub: 0,
+      categories: [],
+    };
+  }
+
+  _resetInventoryForm() {
+    this.invEditId = 0;
+    this.invName = '';
+    this.invCategory = 'расходники';
+    this.invUnit = 'шт';
+    this.invQuantity = 0;
+    this.invMinQuantity = 5;
+    this.invDefaultStep = 1;
+    this.invCostPerUnit = 0;
+    this.invSupplier = '';
+    this.invNotes = '';
+    this.invServiceLinks = [];
+  }
+
+  _editInventoryItem(item) {
+    this.invEditId = Number(item.id);
+    this.invName = item.name || '';
+    this.invCategory = item.category || 'расходники';
+    this.invUnit = item.unit || 'шт';
+    this.invQuantity = Number(item.quantity ?? 0);
+    this.invMinQuantity = Number(item.minQuantity ?? 0);
+    this.invDefaultStep = Number(item.defaultStep ?? 1);
+    this.invCostPerUnit = Number(item.costPerUnitRub ?? 0);
+    this.invSupplier = item.supplier || '';
+    this.invNotes = item.notes || '';
+    this.invServiceLinks = Array.isArray(item.serviceLinks) ? item.serviceLinks.map((l) => ({ ...l })) : [];
+  }
+
+  _toggleInvServiceLink(serviceId, checked) {
+    const sid = Number(serviceId);
+    const list = (this.invServiceLinks || []).filter((l) => Number(l.serviceId) !== sid);
+    if (checked) {
+      list.push({ serviceId: sid, amount: Math.max(0.1, Number(this.invDefaultStep) || 1) });
+    }
+    this.invServiceLinks = list;
+  }
+
+  _updateInvServiceLinkAmount(serviceId, amount) {
+    const sid = Number(serviceId);
+    this.invServiceLinks = (this.invServiceLinks || []).map((l) =>
+      Number(l.serviceId) === sid ? { ...l, amount: Math.max(0.1, Number(amount) || 1) } : l,
+    );
+  }
+
+  async _handleSaveInventoryItem(e) {
+    e.preventDefault();
+    if (!this.invName.trim()) {
+      this._notify('укажите название расходника');
+      return;
+    }
+    try {
+      const payload = {
+        name: this.invName.trim(),
+        category: this.invCategory.trim() || 'расходники',
+        unit: this.invUnit.trim() || 'шт',
+        quantity: Number(this.invQuantity) || 0,
+        minQuantity: Number(this.invMinQuantity) || 0,
+        defaultStep: Math.max(0.1, Number(this.invDefaultStep) || 1),
+        costPerUnitRub: Math.max(0, Number(this.invCostPerUnit) || 0),
+        supplier: this.invSupplier.trim(),
+        notes: this.invNotes.trim(),
+        serviceLinks: this.invServiceLinks || [],
+      };
+      const isEdit = this.invEditId > 0;
+      const res = await this._api(isEdit ? `/api/istina/inventory/${this.invEditId}` : '/api/istina/inventory', {
+        method: isEdit ? 'PATCH' : 'POST',
+        body: payload,
+      });
+      this._applyInventoryPayload(res.inventory);
+      this._notify(isEdit ? 'позиция обновлена' : 'расходник добавлен на склад');
+      this._resetInventoryForm();
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleQuickAdjustInventory(item, delta, reason = '') {
+    try {
+      const res = await this._api(`/api/istina/inventory/${item.id}/adjust`, {
+        method: 'POST',
+        body: { delta, reason },
+      });
+      this._applyInventoryPayload(res.inventory);
+      this._notify(`${item.name}: ${res.item.quantity} ${item.unit}`);
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleCustomAdjustInventory(e) {
+    e.preventDefault();
+    if (!this.invAdjustItemId || !Number(this.invAdjustDelta)) {
+      this._notify('укажите количество изменения');
+      return;
+    }
+    try {
+      const res = await this._api(`/api/istina/inventory/${this.invAdjustItemId}/adjust`, {
+        method: 'POST',
+        body: {
+          delta: Number(this.invAdjustDelta),
+          reason: this.invAdjustReason.trim(),
+        },
+      });
+      this._applyInventoryPayload(res.inventory);
+      this._notify(`остаток обновлён: ${res.item.quantity} ${res.item.unit}`);
+      this.invAdjustItemId = 0;
+      this.invAdjustDelta = 0;
+      this.invAdjustReason = '';
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeductServiceInventory() {
+    const sid = Number(this.invDeductServiceId);
+    if (!sid) {
+      this._notify('выберите услугу для списания');
+      return;
+    }
+    try {
+      const svc = (this.services || []).find((s) => Number(s.id) === sid);
+      const res = await this._api('/api/istina/inventory/deduct-service', {
+        method: 'POST',
+        body: { serviceId: sid, serviceName: svc?.name || '' },
+      });
+      this._applyInventoryPayload(res.inventory);
+      this._notify(`списано позиций по услуге: ${res.deducted?.length || 0}`);
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  async _handleDeleteInventoryItem(item) {
+    if (this.invConfirmDeleteId !== item.id) {
+      this.invConfirmDeleteId = item.id;
+      clearTimeout(this._invDeleteConfirmTimer);
+      this._invDeleteConfirmTimer = setTimeout(() => {
+        if (this.invConfirmDeleteId === item.id) this.invConfirmDeleteId = 0;
+      }, 4000);
+      return;
+    }
+    this.invConfirmDeleteId = 0;
+    try {
+      const res = await this._api(`/api/istina/inventory/${item.id}`, { method: 'DELETE' });
+      this._applyInventoryPayload(res.inventory);
+      if (this.invEditId === item.id) this._resetInventoryForm();
+      this._notify(`позиция «${item.name}» удалена`);
+    } catch (err) {
+      this._notify(err.message);
+    }
+  }
+
+  _copyRestockList() {
+    const low = (this.inventoryItems || []).filter((i) => i.quantity <= i.minQuantity);
+    if (!low.length) {
+      this._notify('все позиции в норме');
+      return;
+    }
+    const lines = low.map((i) => {
+      const need = Math.max(i.defaultStep || 1, Math.ceil((i.minQuantity * 2 - i.quantity) * 10) / 10);
+      const sup = i.supplier ? ` (${i.supplier})` : '';
+      return `- ${i.name}: осталось ${i.quantity} ${i.unit}, докупить ~${need} ${i.unit}${sup}`;
+    });
+    const text = `Закупка расходников Истина:\n${lines.join('\n')}`;
+    navigator.clipboard?.writeText(text).then(
+      () => this._notify('список закупки скопирован'),
+      () => this._notify('не удалось скопировать'),
+    );
   }
 
   _applyPushPreset(preset) {
@@ -614,6 +882,7 @@ export class IstinaAdmin extends LitElement {
         durationMinutes: Number(this.newServiceMinutes) || 60,
         priceRub: Number(this.newServicePrice) || 0,
         description: String(this.newServiceDescription || '').trim(),
+        consumables: this.newServiceConsumables || [],
       };
       if (this.editServiceId) {
         await this._api(`/api/istina/services/${this.editServiceId}`, {
@@ -641,6 +910,14 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = Number(svc.durationMinutes) || 60;
     this.newServicePrice = Number(svc.priceRub) || 0;
     this.newServiceDescription = svc.description || '';
+    const linked = [];
+    for (const item of this.inventoryItems || []) {
+      const link = (item.serviceLinks || []).find((l) => Number(l.serviceId) === Number(svc.id));
+      if (link && link.amount > 0) {
+        linked.push({ itemId: Number(item.id), amount: Number(link.amount) });
+      }
+    }
+    this.newServiceConsumables = linked;
   }
 
   _resetServiceForm() {
@@ -649,6 +926,23 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = 60;
     this.newServicePrice = 4500;
     this.newServiceDescription = '';
+    this.newServiceConsumables = [];
+  }
+
+  _toggleServiceConsumable(item, checked) {
+    const iid = Number(item.id);
+    const list = (this.newServiceConsumables || []).filter((c) => Number(c.itemId) !== iid);
+    if (checked) {
+      list.push({ itemId: iid, amount: Math.max(0.1, Number(item.defaultStep) || 1) });
+    }
+    this.newServiceConsumables = list;
+  }
+
+  _updateServiceConsumableAmount(itemId, amount) {
+    const iid = Number(itemId);
+    this.newServiceConsumables = (this.newServiceConsumables || []).map((c) =>
+      Number(c.itemId) === iid ? { ...c, amount: Math.max(0.1, Number(amount) || 1) } : c,
+    );
   }
 
   async _handleDeleteService(id) {
@@ -1207,7 +1501,7 @@ export class IstinaAdmin extends LitElement {
               title: 'насколько комфортно?',
               leftLabel: 'мягко',
               rightLabel: 'глубоко',
-              options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+              options: ['очень мягко', 'мягко', 'средняя', 'умеренная', 'глубокая'],
               defaultValue: 2,
               required: false,
               skippable: true,
@@ -1428,9 +1722,13 @@ export class IstinaAdmin extends LitElement {
 
   async _handleApptStatus(id, status) {
     try {
-      await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
+      const res = await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
       await this._loadAll();
-      this._notify('статус записи обновлён');
+      if (res?.autoDeducted?.length) {
+        this._notify(`визит завершён, автосписано расходников: ${res.autoDeducted.length}`);
+      } else {
+        this._notify('статус записи обновлён');
+      }
     } catch (err) {
       this._notify(err.message);
     }
@@ -1542,6 +1840,7 @@ export class IstinaAdmin extends LitElement {
       loyalty: this.loyaltyAccounts.length,
       passes: this.subscriptions.length + this.certificates.length,
       masters: this.masters.length,
+      inventory: this.inventorySummary?.lowStockCount || this.inventoryItems.length,
       push: this.pushStatus?.subscribersCount ?? 0,
       backups: this.backupRuns.length,
       settings: this.services.length,
@@ -1552,6 +1851,7 @@ export class IstinaAdmin extends LitElement {
       { tab: 'clients', value: this.clients.length, label: 'клиенты' },
       { tab: 'hints', value: this.hints.length, label: 'намёки' },
       { tab: 'passes', value: this.subscriptions.length + this.certificates.length, label: 'абон. и серт.' },
+      { tab: 'inventory', value: this.inventorySummary?.lowStockCount ?? 0, label: 'к закупке' },
       { tab: 'push', value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
       { tab: 'backups', value: this.backupRuns.length, label: 'бэкапы' },
     ];
@@ -1599,6 +1899,17 @@ export class IstinaAdmin extends LitElement {
               <h1 class="admin-hero-title">рабочее пространство</h1>
             </div>
             <div class="admin-head-actions">
+              <button
+                type="button"
+                class="admin-pill-btn"
+                @click=${() => {
+                  this.spotlightOpen = true;
+                  this.spotlightQuery = '';
+                  this.updateComplete.then(() => this.querySelector('.admin-spotlight-input')?.focus());
+                }}
+              >
+                поиск <span class="admin-kbd">⌘K</span>
+              </button>
               <button type="button" class="admin-pill-btn" @click=${this._toggleTheme}>
                 ${this.isNight ? 'светлая тема' : 'тёмная тема'}
               </button>
@@ -3567,6 +3878,49 @@ export class IstinaAdmin extends LitElement {
                         this.newServiceDescription = e.target.value;
                       }}
                     ></textarea>
+                    ${(this.inventoryItems || []).length
+                      ? html`
+                          <div class="admin-subcard">
+                            <div class="admin-row-title">автосписание расходников после процедуры</div>
+                            <div class="admin-row-meta" style="margin-bottom:8px;">
+                              отметьте, сколько тратится за 1 визит, спишется автоматически при завершении записи
+                            </div>
+                            <div class="admin-list">
+                              ${this.inventoryItems.map((item) => {
+                                const entry = (this.newServiceConsumables || []).find(
+                                  (c) => Number(c.itemId) === Number(item.id),
+                                );
+                                return html`
+                                  <div class="admin-list-row" style="gap: 8px;">
+                                    <label style="display:flex;align-items:center;gap:8px;flex:1;margin:0;cursor:pointer;">
+                                      <input
+                                        type="checkbox"
+                                        ?checked=${Boolean(entry)}
+                                        @change=${(e) => this._toggleServiceConsumable(item, e.target.checked)}
+                                      />
+                                      <span>${item.name}</span>
+                                    </label>
+                                    ${entry
+                                      ? html`
+                                          <input
+                                            type="number"
+                                            class="admin-input admin-input-narrow"
+                                            step="any"
+                                            min="0.1"
+                                            style="width: 84px;"
+                                            .value=${String(entry.amount)}
+                                            @input=${(e) => this._updateServiceConsumableAmount(item.id, e.target.value)}
+                                          />
+                                          <span class="admin-row-meta">${item.unit}</span>
+                                        `
+                                      : nothing}
+                                  </div>
+                                `;
+                              })}
+                            </div>
+                          </div>
+                        `
+                      : nothing}
                     <div class="admin-row-actions">
                       <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">
                         ${this.editServiceId ? 'сохранить' : 'добавить'}
@@ -3589,6 +3943,17 @@ export class IstinaAdmin extends LitElement {
                                 <div class="admin-row-title">${s.name}</div>
                                 <div class="admin-row-meta">${s.durationMinutes} мин, ${s.priceRub} ₽</div>
                                 ${s.description ? html`<div class="admin-row-meta">${s.description}</div>` : nothing}
+                                ${(() => {
+                                  const used = (this.inventoryItems || [])
+                                    .map((it) => {
+                                      const l = (it.serviceLinks || []).find((x) => Number(x.serviceId) === Number(s.id));
+                                      return l ? `${it.name} ${l.amount} ${it.unit}` : null;
+                                    })
+                                    .filter(Boolean);
+                                  return used.length
+                                    ? html`<div class="admin-row-meta">автосписание: ${used.join(', ')}</div>`
+                                    : nothing;
+                                })()}
                               </div>
                               <div class="admin-row-actions">
                                 <button
@@ -3926,11 +4291,557 @@ export class IstinaAdmin extends LitElement {
                 </div>
               `
             : nothing}
+
+          ${this.activeTab === 'inventory' ? this._renderInventoryTab() : nothing}
             </main>
           </div>
         </section>
 
+        ${this.spotlightOpen ? this._renderSpotlight() : nothing}
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
+      </div>
+    `;
+  }
+
+  _renderSpotlight() {
+    const q = (this.spotlightQuery || '').trim().toLowerCase();
+    const tabMatches = ADMIN_TABS.filter((t) => !q || t.label.toLowerCase().includes(q)).map((t) => ({
+      kind: 'раздел',
+      label: t.label,
+      run: () => {
+        this.activeTab = t.id;
+        this.spotlightOpen = false;
+      },
+    }));
+    const clientMatches = (this.clients || [])
+      .filter((c) => q && `${c.fullName || ''} ${c.phone || ''}`.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((c) => ({
+        kind: 'клиент',
+        label: `${c.fullName || 'гость'} ${c.phone || ''}`.trim(),
+        run: () => {
+          this.activeTab = 'clients';
+          this.clientSearch = c.fullName || c.phone || '';
+          this.spotlightOpen = false;
+        },
+      }));
+    const invMatches = (this.inventoryItems || [])
+      .filter((i) => q && `${i.name} ${i.category} ${i.supplier}`.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((i) => ({
+        kind: `${i.quantity} ${i.unit}`,
+        label: i.name,
+        run: () => {
+          this.activeTab = 'inventory';
+          this.invSearch = i.name;
+          this.spotlightOpen = false;
+        },
+      }));
+    const results = [...tabMatches, ...clientMatches, ...invMatches];
+
+    return html`
+      <div
+        class="admin-spotlight-backdrop"
+        @click=${() => {
+          this.spotlightOpen = false;
+        }}
+      >
+        <div class="admin-spotlight" @click=${(e) => e.stopPropagation()}>
+          <input
+            type="text"
+            class="admin-spotlight-input"
+            placeholder="быстрый переход: раздел, клиент или расходник"
+            .value=${this.spotlightQuery}
+            @input=${(e) => {
+              this.spotlightQuery = e.target.value;
+            }}
+          />
+          <div class="admin-spotlight-list">
+            ${results.length
+              ? results.map(
+                  (r) => html`
+                    <button type="button" class="admin-spotlight-item" @click=${r.run}>
+                      <span>${r.label}</span>
+                      <span class="admin-kbd">${r.kind}</span>
+                    </button>
+                  `,
+                )
+              : html`<div class="admin-empty">ничего не найдено</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderInventoryTab() {
+    const items = this.inventoryItems || [];
+    const summary = this.inventorySummary || {};
+    const categories = summary.categories || [];
+    const q = (this.invSearch || '').trim().toLowerCase();
+    const filtered = items.filter((item) => {
+      if (this.invOnlyLow && item.quantity > item.minQuantity) return false;
+      if (this.invCategoryFilter !== 'all' && item.category !== this.invCategoryFilter) return false;
+      if (q) {
+        const hay = `${item.name} ${item.category} ${item.supplier} ${item.notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const lowItems = items.filter((i) => i.quantity <= i.minQuantity);
+    const categoryHints = ['масла', 'текстиль', 'маски', 'уход', 'одноразовое', 'прочее'];
+    const unitHints = ['шт', 'мл', 'г', 'пар', 'уп', 'л', 'рулон'];
+    const servicesWithLinks = (this.services || []).filter((s) =>
+      items.some((item) => (item.serviceLinks || []).some((l) => Number(l.serviceId) === Number(s.id))),
+    );
+
+    return html`
+      <div class="admin-grid">
+        <div class="admin-card">
+          <h2 class="admin-h2">
+            ${this.invEditId ? 'редактировать расходник' : 'новый расходник на склад'}
+          </h2>
+          <p class="admin-sub">
+            универсальный учёт любых расходников: масла, простыни, скрабы, обёртывания, маски, кремы, тапочки и прочее.
+          </p>
+          <form class="admin-stack" @submit=${this._handleSaveInventoryItem}>
+            <label class="admin-field">
+              <span>название</span>
+              <input
+                type="text"
+                class="admin-input"
+                required
+                placeholder="например: масло кедровое или тапочки одноразовые"
+                .value=${this.invName}
+                @input=${(e) => {
+                  this.invName = e.target.value;
+                }}
+              />
+            </label>
+
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>категория (любая)</span>
+                <input
+                  type="text"
+                  class="admin-input"
+                  placeholder="масла, текстиль, маски, одноразовое"
+                  .value=${this.invCategory}
+                  @input=${(e) => {
+                    this.invCategory = e.target.value;
+                  }}
+                />
+              </label>
+              <label class="admin-field">
+                <span>единица измерения</span>
+                <input
+                  type="text"
+                  class="admin-input"
+                  placeholder="шт, мл, г, пар, уп"
+                  .value=${this.invUnit}
+                  @input=${(e) => {
+                    this.invUnit = e.target.value;
+                  }}
+                />
+              </label>
+            </div>
+
+            <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
+              ${categoryHints.map(
+                (cat) => html`
+                  <button
+                    type="button"
+                    class="admin-chip ${this.invCategory === cat ? 'is-on' : ''}"
+                    @click=${() => {
+                      this.invCategory = cat;
+                    }}
+                  >
+                    ${cat}
+                  </button>
+                `,
+              )}
+            </div>
+
+            <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
+              ${unitHints.map(
+                (u) => html`
+                  <button
+                    type="button"
+                    class="admin-chip ${this.invUnit === u ? 'is-on' : ''}"
+                    @click=${() => {
+                      this.invUnit = u;
+                    }}
+                  >
+                    ${u}
+                  </button>
+                `,
+              )}
+            </div>
+
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>текущий остаток</span>
+                <input
+                  type="number"
+                  class="admin-input"
+                  step="any"
+                  min="0"
+                  .value=${String(this.invQuantity)}
+                  @input=${(e) => {
+                    this.invQuantity = Number(e.target.value);
+                  }}
+                />
+              </label>
+              <label class="admin-field">
+                <span>минимум (напомнить докупить)</span>
+                <input
+                  type="number"
+                  class="admin-input"
+                  step="any"
+                  min="0"
+                  .value=${String(this.invMinQuantity)}
+                  @input=${(e) => {
+                    this.invMinQuantity = Number(e.target.value);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>шаг быстрого списания (+/-)</span>
+                <input
+                  type="number"
+                  class="admin-input"
+                  step="any"
+                  min="0.1"
+                  .value=${String(this.invDefaultStep)}
+                  @input=${(e) => {
+                    this.invDefaultStep = Number(e.target.value);
+                  }}
+                />
+              </label>
+              <label class="admin-field">
+                <span>цена закупки за 1 ${this.invUnit || 'ед.'} (₽)</span>
+                <input
+                  type="number"
+                  class="admin-input"
+                  step="any"
+                  min="0"
+                  .value=${String(this.invCostPerUnit)}
+                  @input=${(e) => {
+                    this.invCostPerUnit = Number(e.target.value);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>поставщик или ссылка</span>
+                <input
+                  type="text"
+                  class="admin-input"
+                  placeholder="где заказываем"
+                  .value=${this.invSupplier}
+                  @input=${(e) => {
+                    this.invSupplier = e.target.value;
+                  }}
+                />
+              </label>
+              <label class="admin-field">
+                <span>заметка</span>
+                <input
+                  type="text"
+                  class="admin-input"
+                  placeholder="объём упаковки, аромат, размер"
+                  .value=${this.invNotes}
+                  @input=${(e) => {
+                    this.invNotes = e.target.value;
+                  }}
+                />
+              </label>
+            </div>
+
+            ${(this.services || []).length
+              ? html`
+                  <div class="admin-subcard">
+                    <div class="admin-row-title">техкарта: расход на услуги (опционально)</div>
+                    <p class="admin-row-meta">отметьте услуги, чтобы списывать этот расходник за 1 клик по ритуалу.</p>
+                    <div class="admin-list">
+                      ${this.services.map((svc) => {
+                        const link = (this.invServiceLinks || []).find((l) => Number(l.serviceId) === Number(svc.id));
+                        return html`
+                          <div class="admin-list-row" style="gap: 8px;">
+                            <label style="display:flex;align-items:center;gap:8px;flex:1;margin:0;cursor:pointer;">
+                              <input
+                                type="checkbox"
+                                ?checked=${Boolean(link)}
+                                @change=${(e) => this._toggleInvServiceLink(svc.id, e.target.checked)}
+                              />
+                              <span>${svc.name}</span>
+                            </label>
+                            ${link
+                              ? html`
+                                  <input
+                                    type="number"
+                                    class="admin-input admin-input-narrow"
+                                    step="any"
+                                    min="0.1"
+                                    style="width: 84px;"
+                                    .value=${String(link.amount)}
+                                    @input=${(e) => this._updateInvServiceLinkAmount(svc.id, e.target.value)}
+                                  />
+                                  <span class="admin-row-meta">${this.invUnit || 'шт'}</span>
+                                `
+                              : nothing}
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  </div>
+                `
+              : nothing}
+
+            <div class="admin-row-actions">
+              <button type="submit" class="btn-primary">
+                ${this.invEditId ? 'сохранить изменения' : 'добавить расходник'}
+              </button>
+              ${this.invEditId
+                ? html`
+                    <button type="button" class="admin-chip" @click=${this._resetInventoryForm}>
+                      отмена
+                    </button>
+                  `
+                : nothing}
+            </div>
+          </form>
+
+          ${servicesWithLinks.length
+            ? html`
+                <div class="admin-subcard" style="margin-top: 16px;">
+                  <div class="admin-row-title">быстрое списание по услуге</div>
+                  <p class="admin-row-meta">списывает все расходники из техкарты выбранного ритуала за один визит.</p>
+                  <div class="admin-inline-form">
+                    <select
+                      class="admin-input"
+                      .value=${this.invDeductServiceId}
+                      @change=${(e) => {
+                        this.invDeductServiceId = e.target.value;
+                      }}
+                    >
+                      <option value="">выберите услугу</option>
+                      ${servicesWithLinks.map(
+                        (s) => html`<option value=${String(s.id)}>${s.name}</option>`,
+                      )}
+                    </select>
+                    <button type="button" class="btn-primary admin-btn-sm" @click=${this._handleDeductServiceInventory}>
+                      списать за визит
+                    </button>
+                  </div>
+                </div>
+              `
+            : nothing}
+        </div>
+
+        <div class="admin-card">
+          <h2 class="admin-h2">
+            склад расходников (${summary.totalItems || 0})
+          </h2>
+          <div class="admin-row-actions" style="flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+            <span class="admin-chip">позиций: ${summary.totalItems || 0}</span>
+            <button
+              type="button"
+              class="admin-chip ${this.invOnlyLow ? 'is-on' : ''}"
+              @click=${() => {
+                this.invOnlyLow = !this.invOnlyLow;
+              }}
+            >
+              к закупке: ${summary.lowStockCount || 0}
+            </button>
+            ${summary.totalValueRub > 0
+              ? html`<span class="admin-chip">стоимость: ${summary.totalValueRub} ₽</span>`
+              : nothing}
+            ${lowItems.length
+              ? html`
+                  <button type="button" class="admin-chip" @click=${this._copyRestockList}>
+                    скопировать список закупки
+                  </button>
+                `
+              : nothing}
+          </div>
+
+          <div class="admin-grid-2" style="margin-bottom: 10px;">
+            <input
+              type="text"
+              class="admin-input"
+              placeholder="поиск по названию или поставщику"
+              .value=${this.invSearch}
+              @input=${(e) => {
+                this.invSearch = e.target.value;
+              }}
+            />
+            <select
+              class="admin-input"
+              .value=${this.invCategoryFilter}
+              @change=${(e) => {
+                this.invCategoryFilter = e.target.value;
+              }}
+            >
+              <option value="all">все категории</option>
+              ${categories.map((cat) => html`<option value=${cat}>${cat}</option>`)}
+            </select>
+          </div>
+
+          ${this.invAdjustItemId
+            ? html`
+                <form class="admin-subcard admin-stack" style="margin-bottom: 12px;" @submit=${this._handleCustomAdjustInventory}>
+                  <div class="admin-row-title">
+                    движение: ${(items.find((i) => i.id === this.invAdjustItemId)?.name) || ''}
+                  </div>
+                  <div class="admin-grid-2">
+                    <label class="admin-field">
+                      <span>изменение (+ приход, - списание)</span>
+                      <input
+                        type="number"
+                        class="admin-input"
+                        step="any"
+                        .value=${String(this.invAdjustDelta)}
+                        @input=${(e) => {
+                          this.invAdjustDelta = Number(e.target.value);
+                        }}
+                      />
+                    </label>
+                    <label class="admin-field">
+                      <span>причина</span>
+                      <input
+                        type="text"
+                        class="admin-input"
+                        placeholder="закупка, визит, инвентаризация"
+                        .value=${this.invAdjustReason}
+                        @input=${(e) => {
+                          this.invAdjustReason = e.target.value;
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div class="admin-row-actions">
+                    <button type="submit" class="btn-primary admin-btn-sm">провести</button>
+                    <button
+                      type="button"
+                      class="admin-chip"
+                      @click=${() => {
+                        this.invAdjustItemId = 0;
+                      }}
+                    >
+                      отмена
+                    </button>
+                  </div>
+                </form>
+              `
+            : nothing}
+
+          <div class="admin-list">
+            ${filtered.length
+              ? filtered.map((item) => {
+                  const isOut = item.quantity <= 0;
+                  const isLow = item.quantity <= item.minQuantity;
+                  const statusLabel = isOut ? 'закончилось' : isLow ? 'нужно докупить' : 'в норме';
+                  const step = item.defaultStep || 1;
+                  return html`
+                    <div class="admin-list-row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+                      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                        <div>
+                          <div class="admin-row-title">${item.name}</div>
+                          <div class="admin-row-meta">
+                            ${item.category}, мин. ${item.minQuantity} ${item.unit}${item.supplier ? `, ${item.supplier}` : ''}${item.notes ? `, ${item.notes}` : ''}
+                          </div>
+                        </div>
+                        <div style="text-align:right;white-space:nowrap;">
+                          <div class="admin-row-title">${item.quantity} ${item.unit}</div>
+                          <div class="admin-row-meta" style=${isLow ? 'color:#b4432c;font-weight:600;' : ''}>
+                            ${statusLabel}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
+                        <button
+                          type="button"
+                          class="admin-chip"
+                          @click=${() => this._handleQuickAdjustInventory(item, -step, 'быстрое списание')}
+                        >
+                          -${step} ${item.unit}
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip"
+                          @click=${() => this._handleQuickAdjustInventory(item, step, 'быстрый приход')}
+                        >
+                          +${step} ${item.unit}
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip"
+                          @click=${() => {
+                            this.invAdjustItemId = item.id;
+                            this.invAdjustDelta = step;
+                            this.invAdjustReason = '';
+                          }}
+                        >
+                          движение
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-chip"
+                          @click=${() => this._editInventoryItem(item)}
+                        >
+                          изменить
+                        </button>
+                        <button
+                          type="button"
+                          class="admin-mini-btn is-danger"
+                          @click=${() => this._handleDeleteInventoryItem(item)}
+                        >
+                          ${this.invConfirmDeleteId === item.id ? 'точно удалить?' : 'удалить'}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                })
+              : html`<div class="admin-empty">расходников пока нет, добавьте первую позицию слева</div>`}
+          </div>
+
+          ${(this.inventoryLogs || []).length
+            ? html`
+                <div class="admin-subcard" style="margin-top: 16px;">
+                  <div class="admin-row-title">журнал движений</div>
+                  <div class="admin-list">
+                    ${this.inventoryLogs.slice(0, 15).map(
+                      (log) => html`
+                        <div class="admin-list-row">
+                          <div>
+                            <div class="admin-row-title">
+                              ${log.itemName}: ${log.delta > 0 ? `+${log.delta}` : log.delta} ${log.unit || ''}
+                            </div>
+                            <div class="admin-row-meta">
+                              ${log.reason}, остаток ${log.quantityAfter} ${log.unit || ''}
+                            </div>
+                          </div>
+                          <div class="admin-row-meta" style="white-space:nowrap;">
+                            ${new Date(log.createdAt).toLocaleString('ru-RU', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </div>
+                        </div>
+                      `,
+                    )}
+                  </div>
+                </div>
+              `
+            : nothing}
+        </div>
       </div>
     `;
   }
