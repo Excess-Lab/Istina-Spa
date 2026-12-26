@@ -1242,11 +1242,33 @@ export function createApp({
           const prevAppt = (await dataStore.listAppointments()).find((a) => a.id === apptId) || null;
           const appointment = await dataStore.updateAppointment(apptId, body);
           if (!appointment) return sendJson(res, 404, { error: 'Appointment not found.' });
-          if (body.status === 'completed' && prevAppt?.status !== 'completed' && appointment.clientId) {
-            mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+          let autoDeducted = [];
+          if (body.status === 'completed' && prevAppt?.status !== 'completed') {
+            if (appointment.clientId) {
+              mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
+            }
+            const servicesList = await dataStore.listServices();
+            const matchedService =
+              servicesList.find((s) => Number(s.id) === Number(appointment.serviceId)) ||
+              servicesList.find(
+                (s) =>
+                  appointment.serviceName &&
+                  String(s.name || '').trim().toLowerCase() === String(appointment.serviceName).trim().toLowerCase(),
+              ) ||
+              null;
+            if (matchedService) {
+              const ded = mvp.deductInventoryForService({
+                serviceId: matchedService.id,
+                serviceName: matchedService.name,
+                actorEmail: session.email,
+                silentIfEmpty: true,
+                reasonPrefix: 'автосписание после процедуры',
+              });
+              autoDeducted = ded.deducted || [];
+            }
           }
           await audit('appointments.update', 'appointment', appointment.id, Object.keys(body));
-          return sendJson(res, 200, { appointment });
+          return sendJson(res, 200, { appointment, autoDeducted });
         }
 
         // Masters (расширенные: имя, стаж, описание, видеовизитка)
@@ -1597,16 +1619,22 @@ export function createApp({
         if (method === 'POST' && path === '/api/istina/services') {
           const body = await readJsonBody(req);
           const service = await dataStore.createService(body);
+          if (Array.isArray(body.consumables)) {
+            mvp.setServiceInventoryRecipe(service.id, body.consumables);
+          }
           await audit('services.create', 'service', service.id, Object.keys(body));
-          return sendJson(res, 201, { service });
+          return sendJson(res, 201, { service, inventory: mvp.listInventory() });
         }
         const serviceMatch = /^\/api\/istina\/services\/(\d+)$/.exec(path);
         if (method === 'PUT' && serviceMatch) {
           const body = await readJsonBody(req);
           const service = await dataStore.updateService(Number(serviceMatch[1]), body);
           if (!service) return sendJson(res, 404, { error: 'Service not found.' });
+          if (Array.isArray(body.consumables)) {
+            mvp.setServiceInventoryRecipe(service.id, body.consumables);
+          }
           await audit('services.update', 'service', service.id, Object.keys(body));
-          return sendJson(res, 200, { service });
+          return sendJson(res, 200, { service, inventory: mvp.listInventory() });
         }
         if (method === 'DELETE' && serviceMatch) {
           const deleted = await dataStore.deleteService(Number(serviceMatch[1]));

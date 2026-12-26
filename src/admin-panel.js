@@ -137,6 +137,7 @@ export class IstinaAdmin extends LitElement {
     newServiceMinutes: { type: Number },
     newServicePrice: { type: Number },
     newServiceDescription: { type: String },
+    newServiceConsumables: { type: Array },
     privacyPhone: { type: String },
     adjustClientId: { type: Number },
     adjustPoints: { type: Number },
@@ -277,6 +278,7 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = 60;
     this.newServicePrice = 4500;
     this.newServiceDescription = '';
+    this.newServiceConsumables = [];
     this.privacyPhone = '';
     this.adjustClientId = 1;
     this.adjustPoints = 100;
@@ -834,6 +836,7 @@ export class IstinaAdmin extends LitElement {
         durationMinutes: Number(this.newServiceMinutes) || 60,
         priceRub: Number(this.newServicePrice) || 0,
         description: String(this.newServiceDescription || '').trim(),
+        consumables: this.newServiceConsumables || [],
       };
       if (this.editServiceId) {
         await this._api(`/api/istina/services/${this.editServiceId}`, {
@@ -861,6 +864,14 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = Number(svc.durationMinutes) || 60;
     this.newServicePrice = Number(svc.priceRub) || 0;
     this.newServiceDescription = svc.description || '';
+    const linked = [];
+    for (const item of this.inventoryItems || []) {
+      const link = (item.serviceLinks || []).find((l) => Number(l.serviceId) === Number(svc.id));
+      if (link && link.amount > 0) {
+        linked.push({ itemId: Number(item.id), amount: Number(link.amount) });
+      }
+    }
+    this.newServiceConsumables = linked;
   }
 
   _resetServiceForm() {
@@ -869,6 +880,23 @@ export class IstinaAdmin extends LitElement {
     this.newServiceMinutes = 60;
     this.newServicePrice = 4500;
     this.newServiceDescription = '';
+    this.newServiceConsumables = [];
+  }
+
+  _toggleServiceConsumable(item, checked) {
+    const iid = Number(item.id);
+    const list = (this.newServiceConsumables || []).filter((c) => Number(c.itemId) !== iid);
+    if (checked) {
+      list.push({ itemId: iid, amount: Math.max(0.1, Number(item.defaultStep) || 1) });
+    }
+    this.newServiceConsumables = list;
+  }
+
+  _updateServiceConsumableAmount(itemId, amount) {
+    const iid = Number(itemId);
+    this.newServiceConsumables = (this.newServiceConsumables || []).map((c) =>
+      Number(c.itemId) === iid ? { ...c, amount: Math.max(0.1, Number(amount) || 1) } : c,
+    );
   }
 
   async _handleDeleteService(id) {
@@ -1648,9 +1676,13 @@ export class IstinaAdmin extends LitElement {
 
   async _handleApptStatus(id, status) {
     try {
-      await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
+      const res = await this._api(`/api/istina/appointments/${id}`, { method: 'PATCH', body: { status } });
       await this._loadAll();
-      this._notify('статус записи обновлён');
+      if (res?.autoDeducted?.length) {
+        this._notify(`визит завершён, автосписано расходников: ${res.autoDeducted.length}`);
+      } else {
+        this._notify('статус записи обновлён');
+      }
     } catch (err) {
       this._notify(err.message);
     }
@@ -3789,6 +3821,49 @@ export class IstinaAdmin extends LitElement {
                         this.newServiceDescription = e.target.value;
                       }}
                     ></textarea>
+                    ${(this.inventoryItems || []).length
+                      ? html`
+                          <div class="admin-subcard">
+                            <div class="admin-row-title">автосписание расходников после процедуры</div>
+                            <div class="admin-row-meta" style="margin-bottom:8px;">
+                              отметьте, сколько тратится за 1 визит, спишется автоматически при завершении записи
+                            </div>
+                            <div class="admin-list">
+                              ${this.inventoryItems.map((item) => {
+                                const entry = (this.newServiceConsumables || []).find(
+                                  (c) => Number(c.itemId) === Number(item.id),
+                                );
+                                return html`
+                                  <div class="admin-list-row" style="gap: 8px;">
+                                    <label style="display:flex;align-items:center;gap:8px;flex:1;margin:0;cursor:pointer;">
+                                      <input
+                                        type="checkbox"
+                                        ?checked=${Boolean(entry)}
+                                        @change=${(e) => this._toggleServiceConsumable(item, e.target.checked)}
+                                      />
+                                      <span>${item.name}</span>
+                                    </label>
+                                    ${entry
+                                      ? html`
+                                          <input
+                                            type="number"
+                                            class="admin-input admin-input-narrow"
+                                            step="any"
+                                            min="0.1"
+                                            style="width: 84px;"
+                                            .value=${String(entry.amount)}
+                                            @input=${(e) => this._updateServiceConsumableAmount(item.id, e.target.value)}
+                                          />
+                                          <span class="admin-row-meta">${item.unit}</span>
+                                        `
+                                      : nothing}
+                                  </div>
+                                `;
+                              })}
+                            </div>
+                          </div>
+                        `
+                      : nothing}
                     <div class="admin-row-actions">
                       <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">
                         ${this.editServiceId ? 'сохранить' : 'добавить'}
@@ -3811,6 +3886,17 @@ export class IstinaAdmin extends LitElement {
                                 <div class="admin-row-title">${s.name}</div>
                                 <div class="admin-row-meta">${s.durationMinutes} мин, ${s.priceRub} ₽</div>
                                 ${s.description ? html`<div class="admin-row-meta">${s.description}</div>` : nothing}
+                                ${(() => {
+                                  const used = (this.inventoryItems || [])
+                                    .map((it) => {
+                                      const l = (it.serviceLinks || []).find((x) => Number(x.serviceId) === Number(s.id));
+                                      return l ? `${it.name} ${l.amount} ${it.unit}` : null;
+                                    })
+                                    .filter(Boolean);
+                                  return used.length
+                                    ? html`<div class="admin-row-meta">автосписание: ${used.join(', ')}</div>`
+                                    : nothing;
+                                })()}
                               </div>
                               <div class="admin-row-actions">
                                 <button

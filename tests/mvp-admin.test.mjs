@@ -118,6 +118,19 @@ test('MVP extension: универсальная CRM расходников (ос
   assert.equal(after.summary.lowStockCount, 2);
   assert.ok(after.logs.length >= 4);
 
+  // Редактирование техкарты прямо со стороны программы + тихое автосписание если пусто
+  mvp.setServiceInventoryRecipe(20, [{ itemId: oil.id, amount: 15 }]);
+  const ded20 = mvp.deductInventoryForService({
+    serviceId: 20,
+    serviceName: 'ритуал тишины',
+    silentIfEmpty: true,
+    reasonPrefix: 'автосписание после процедуры',
+  });
+  assert.equal(ded20.deducted.length, 1);
+  assert.equal(mvp.listInventory().items.find((i) => i.id === oil.id).quantity, 35);
+  const emptyDed = mvp.deductInventoryForService({ serviceId: 999, silentIfEmpty: true });
+  assert.equal(emptyDed.deducted.length, 0);
+
   assert.equal(mvp.deleteInventoryItem(slippers.id), true);
   assert.equal(mvp.listInventory().summary.totalItems, 1);
 });

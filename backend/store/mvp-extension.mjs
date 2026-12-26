@@ -1446,13 +1446,49 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return { item, log };
   }
 
-  function deductInventoryForService({ serviceId, serviceName = '', actorEmail = 'admin' }) {
+  function setServiceInventoryRecipe(serviceId, recipeEntries = []) {
+    const sid = Number(serviceId);
+    if (!Number.isFinite(sid) || sid <= 0) return listInventory();
+    const byItem = new Map();
+    if (Array.isArray(recipeEntries)) {
+      for (const entry of recipeEntries) {
+        const iid = Number(entry?.itemId);
+        const amt = roundQty(entry?.amount);
+        if (Number.isFinite(iid) && iid > 0 && amt > 0) {
+          byItem.set(iid, amt);
+        }
+      }
+    }
+    let changed = false;
+    for (const item of inventoryItems.values()) {
+      const prev = Array.isArray(item.serviceLinks) ? item.serviceLinks : [];
+      const without = prev.filter((l) => Number(l.serviceId) !== sid);
+      const nextAmt = byItem.get(item.id);
+      const next = nextAmt ? [...without, { serviceId: sid, amount: nextAmt }] : without;
+      if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        item.serviceLinks = next;
+        item.updatedAt = new Date().toISOString();
+        changed = true;
+      }
+    }
+    if (changed) persistInventoryItems();
+    return listInventory();
+  }
+
+  function deductInventoryForService({
+    serviceId,
+    serviceName = '',
+    actorEmail = 'admin',
+    silentIfEmpty = false,
+    reasonPrefix = 'списание на услугу',
+  }) {
     const sid = Number(serviceId);
     if (!Number.isFinite(sid) || sid <= 0) {
+      if (silentIfEmpty) return { deducted: [], inventory: listInventory() };
       throw Object.assign(new Error('Выберите услугу для списания по техкарте.'), { statusCode: 400 });
     }
     const deducted = [];
-    const reason = serviceName ? `списание на услугу: ${String(serviceName).trim()}` : 'списание на услугу';
+    const reason = serviceName ? `${reasonPrefix}: ${String(serviceName).trim()}` : reasonPrefix;
     for (const item of inventoryItems.values()) {
       const link = (item.serviceLinks || []).find((l) => Number(l.serviceId) === sid);
       if (!link || !(link.amount > 0)) continue;
@@ -1464,7 +1500,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
       });
       deducted.push({ item: updated, log });
     }
-    if (!deducted.length) {
+    if (!deducted.length && !silentIfEmpty) {
       throw Object.assign(new Error('К этой услуге пока не привязано ни одного расходника.'), { statusCode: 400 });
     }
     return { deducted, inventory: listInventory() };
@@ -1517,6 +1553,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     listInventory,
     upsertInventoryItem,
     adjustInventoryItem,
+    setServiceInventoryRecipe,
     deductInventoryForService,
     deleteInventoryItem,
   };
