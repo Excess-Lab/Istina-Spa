@@ -1207,7 +1207,7 @@ export class IstinaAdmin extends LitElement {
               title: 'насколько комфортно?',
               leftLabel: 'мягко',
               rightLabel: 'глубоко',
-              options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+              options: ['очень мягко', 'мягко', 'средняя', 'умеренная', 'глубокая'],
               defaultValue: 2,
               required: false,
               skippable: true,

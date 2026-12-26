@@ -106,19 +106,29 @@ function getClientIp(req) {
 
 function isSameOriginRequest(req) {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-  if (secFetchSite && !['same-origin', 'same-site', 'none'].includes(secFetchSite)) {
+  if (secFetchSite && !['same-origin', 'none'].includes(secFetchSite)) {
     return false;
   }
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim().toLowerCase();
   const origin = String(req.headers.origin || '').trim();
-  if (!origin) return true;
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
-  if (!host) return false;
-  try {
-    const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === host.toLowerCase();
-  } catch {
-    return false;
+  if (origin) {
+    if (!host) return false;
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
   }
+  const referer = String(req.headers.referer || '').trim();
+  if (referer) {
+    if (!host) return false;
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 const BIRTH_DATE_RE = /^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])$/;
@@ -151,6 +161,7 @@ export function createApp({
   const limiter = loginLimiter || createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const hintLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
+  const claimLimiter = createRateLimiter({ maxAttempts: 20, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
   const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
@@ -264,6 +275,10 @@ export function createApp({
       }
 
       if (method === 'GET' && path === '/api/public/claim-preview') {
+        const rate = claimLimiter.consume(`claim-preview:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много проверок. Попробуйте чуть позже.' });
+        }
         const type = url.searchParams.get('type') || '';
         const token = url.searchParams.get('token') || '';
         const preview = mvp.getClaimPreview({ type, token });
@@ -339,6 +354,8 @@ export function createApp({
               'accept-ranges': 'bytes',
               'content-length': end - start + 1,
               'cache-control': 'public, max-age=86400',
+              'x-content-type-options': 'nosniff',
+              'content-security-policy': "default-src 'none'; sandbox",
             });
             const stream = createReadStream(fullPath, { start, end });
             stream.on('error', () => {
@@ -353,6 +370,8 @@ export function createApp({
             'accept-ranges': 'bytes',
             'content-length': st.size,
             'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'; sandbox",
           });
           const stream = createReadStream(fullPath);
           stream.on('error', () => {
@@ -539,6 +558,10 @@ export function createApp({
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
+        const rate = hintLimiter.consume(`loyalty-code:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много запросов. Попробуйте позже.' });
+        }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession?.clientId) {
           return sendJson(res, 401, { error: 'Client login is required.' });
@@ -709,6 +732,10 @@ export function createApp({
       if (method === 'POST' && path === '/api/client/claim') {
         if (!isSameOriginRequest(req)) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = claimLimiter.consume(`claim:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Слишком много попыток активации. Попробуйте позже.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });

@@ -17,7 +17,7 @@ export const FALLBACK_RIDER_TEMPLATE = Object.freeze([
     title: 'какая сила\nмассажа?',
     leftLabel: 'мягко',
     rightLabel: 'глубоко',
-    options: ['очень мягко', 'мягко', 'средняя', 'уверенная', 'глубокая'],
+    options: ['очень мягко', 'мягко', 'средняя', 'умеренная', 'глубокая'],
     defaultValue: 2,
     skippable: true,
   },
