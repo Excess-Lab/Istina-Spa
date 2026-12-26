@@ -918,6 +918,7 @@ export function createApp({
         }
         const session = auth.readSessionFromHeaders(req.headers);
         if (session) {
+          auth.revokeSession(session);
           await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
@@ -1146,7 +1147,7 @@ export function createApp({
         }
 
         const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
-        if (isMutation && !auth.verifyCsrfFromHeaders(req.headers)) {
+        if (isMutation && (!isSameOriginRequest(req) || !auth.verifyCsrfFromHeaders(req.headers))) {
           return sendJson(res, 403, { error: 'CSRF token is required.' });
         }
 
@@ -1248,12 +1249,19 @@ export function createApp({
               mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
             }
             const servicesList = await dataStore.listServices();
+            const apptNotesLower = String(appointment.notes || '').trim().toLowerCase();
             const matchedService =
               servicesList.find((s) => Number(s.id) === Number(appointment.serviceId)) ||
               servicesList.find(
                 (s) =>
                   appointment.serviceName &&
                   String(s.name || '').trim().toLowerCase() === String(appointment.serviceName).trim().toLowerCase(),
+              ) ||
+              servicesList.find(
+                (s) =>
+                  apptNotesLower &&
+                  String(s.name || '').trim().length > 2 &&
+                  apptNotesLower.startsWith(String(s.name || '').trim().toLowerCase()),
               ) ||
               null;
             if (matchedService) {

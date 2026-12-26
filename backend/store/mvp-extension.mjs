@@ -1102,6 +1102,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
   async function hydrateFromPostgres() {
     if (!pool) return;
     try {
+      await pool.query("ALTER TABLE services ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''").catch(() => {});
       await pool.query('ALTER TABLE masters ADD COLUMN IF NOT EXISTS experience_years INTEGER NOT NULL DEFAULT 0').catch(() => {});
       await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''").catch(() => {});
       await pool.query("ALTER TABLE masters ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT ''").catch(() => {});

@@ -14,19 +14,36 @@ import { LitElement, html, nothing } from 'lit';
 import { INTERNAL_BOOKING_ROUTES, validateBookingTarget } from './core/home-state.js';
 import './rider-flow.js';
 
-const ADMIN_TABS = Object.freeze([
-  { id: 'calendar', label: 'календарь' },
-  { id: 'clients', label: 'клиенты' },
-  { id: 'rider', label: 'райдер' },
-  { id: 'hints', label: 'намёки' },
-  { id: 'loyalty', label: 'лояльность' },
-  { id: 'passes', label: 'абонементы и серт.' },
-  { id: 'masters', label: 'мастера' },
-  { id: 'inventory', label: 'расходники' },
-  { id: 'push', label: 'пуши' },
-  { id: 'backups', label: 'бэкапы и аудит' },
-  { id: 'settings', label: 'настройки' },
+const ADMIN_TAB_GROUPS = Object.freeze([
+  {
+    label: 'работа',
+    tabs: [
+      { id: 'calendar', label: 'календарь' },
+      { id: 'clients', label: 'клиенты' },
+      { id: 'inventory', label: 'расходники' },
+      { id: 'passes', label: 'абонементы' },
+    ],
+  },
+  {
+    label: 'гости',
+    tabs: [
+      { id: 'rider', label: 'райдер' },
+      { id: 'hints', label: 'намёки' },
+      { id: 'loyalty', label: 'лояльность' },
+      { id: 'push', label: 'пуши' },
+    ],
+  },
+  {
+    label: 'студия',
+    tabs: [
+      { id: 'masters', label: 'мастера' },
+      { id: 'settings', label: 'настройки' },
+      { id: 'backups', label: 'бэкапы и аудит' },
+    ],
+  },
 ]);
+
+const ADMIN_TABS = Object.freeze(ADMIN_TAB_GROUPS.flatMap((g) => g.tabs));
 
 const QUICK_SLOTS = Object.freeze(['10:00', '11:30', '13:00', '15:00', '17:00', '19:00', '20:30']);
 
@@ -1694,11 +1711,16 @@ export class IstinaAdmin extends LitElement {
       if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
       if (this.qbNotes.trim()) notesParts.push(this.qbNotes.trim());
 
+      const cleanSvcName = String(this.qbServiceName || '').trim().toLowerCase();
+      const matchedService = cleanSvcName
+        ? (this.services || []).find((s) => String(s.name || '').trim().toLowerCase() === cleanSvcName)
+        : null;
       await this._api('/api/istina/appointments/create', {
         method: 'POST',
         body: {
           clientId,
           masterId: this.qbMasterId ? Number(this.qbMasterId) : null,
+          serviceId: matchedService ? Number(matchedService.id) : null,
           startAt: startIso,
           endAt: endIso,
           notes: notesParts.join(', ') || null,
@@ -1832,28 +1854,19 @@ export class IstinaAdmin extends LitElement {
     const todayKey = toLocalDateKey(new Date());
     const todayApptsCount = this.appointments.filter((a) => a.startAt && toLocalDateKey(new Date(a.startAt)) === todayKey).length;
 
-    const tabCounts = {
-      calendar: todayApptsCount || this.appointments.length,
-      clients: this.clients.length,
-      rider: (this.settings.riderTemplate || []).length,
-      hints: this.hints.filter((h) => h.status === 'new').length || this.hints.length,
-      loyalty: this.loyaltyAccounts.length,
-      passes: this.subscriptions.length + this.certificates.length,
-      masters: this.masters.length,
-      inventory: this.inventorySummary?.lowStockCount || this.inventoryItems.length,
-      push: this.pushStatus?.subscribersCount ?? 0,
-      backups: this.backupRuns.length,
-      settings: this.services.length,
+    const currentTabObj = ADMIN_TABS.find((t) => t.id === this.activeTab) || ADMIN_TABS[0];
+
+    const tabBadges = {
+      calendar: todayApptsCount,
+      hints: this.hints.filter((h) => h.status === 'new').length,
+      inventory: this.inventorySummary?.lowStockCount || 0,
     };
 
-    const kpiCards = [
-      { tab: 'calendar', value: todayApptsCount, label: 'записи сегодня' },
+    const overviewStats = [
+      { tab: 'calendar', value: todayApptsCount, label: 'сегодня' },
       { tab: 'clients', value: this.clients.length, label: 'клиенты' },
-      { tab: 'hints', value: this.hints.length, label: 'намёки' },
-      { tab: 'passes', value: this.subscriptions.length + this.certificates.length, label: 'абон. и серт.' },
       { tab: 'inventory', value: this.inventorySummary?.lowStockCount ?? 0, label: 'к закупке' },
-      { tab: 'push', value: this.pushStatus?.subscribersCount ?? 0, label: 'подписчики push' },
-      { tab: 'backups', value: this.backupRuns.length, label: 'бэкапы' },
+      { tab: 'hints', value: this.hints.filter((h) => h.status === 'new').length, label: 'новые намёки' },
     ];
 
     return html`
@@ -1861,21 +1874,27 @@ export class IstinaAdmin extends LitElement {
         <aside class="admin-sidebar">
           <div class="admin-brand-row">
             <span class="admin-brand">ISTINA</span>
-            <span class="admin-badge">админка</span>
           </div>
           <nav class="admin-nav">
-            ${ADMIN_TABS.map(
-              (t) => html`
-                <button
-                  type="button"
-                  class="admin-tab ${this.activeTab === t.id ? 'is-active' : ''}"
-                  @click=${() => {
-                    this.activeTab = t.id;
-                  }}
-                >
-                  <span>${t.label}</span>
-                  ${tabCounts[t.id] > 0 ? html`<span class="admin-tab-count">${tabCounts[t.id]}</span>` : nothing}
-                </button>
+            ${ADMIN_TAB_GROUPS.map(
+              (group) => html`
+                <div class="admin-nav-group">
+                  <div class="admin-nav-label">${group.label}</div>
+                  ${group.tabs.map(
+                    (t) => html`
+                      <button
+                        type="button"
+                        class="admin-tab ${this.activeTab === t.id ? 'is-active' : ''}"
+                        @click=${() => {
+                          this.activeTab = t.id;
+                        }}
+                      >
+                        <span>${t.label}</span>
+                        ${tabBadges[t.id] > 0 ? html`<span class="admin-tab-count">${tabBadges[t.id]}</span>` : nothing}
+                      </button>
+                    `,
+                  )}
+                </div>
               `,
             )}
           </nav>
@@ -1883,11 +1902,11 @@ export class IstinaAdmin extends LitElement {
           <div class="admin-sidebar-footer">
             <div class="admin-status-dot-row">
               <span class="admin-dot ${this.pushStatus?.configured ? '' : 'admin-dot--warn'}"></span>
-              <span>push: ${this.pushStatus?.configured ? 'vapid активен' : 'dev-ключ'}</span>
+              <span>push: ${this.pushStatus?.configured ? 'активен' : 'dev'}</span>
             </div>
             <div class="admin-status-dot-row">
               <span class="admin-dot ${this.backupStatus?.vkConfigured ? '' : 'admin-dot--warn'}"></span>
-              <span>vk-бэкап: ${this.backupStatus?.vkConfigured ? 'подключён' : 'локально'}</span>
+              <span>бэкап: ${this.backupStatus?.vkConfigured ? 'vk' : 'локально'}</span>
             </div>
           </div>
         </aside>
@@ -1895,8 +1914,8 @@ export class IstinaAdmin extends LitElement {
         <section class="admin-workspace">
           <header class="admin-workspace-head">
             <div>
+              <h1 class="admin-hero-title">${currentTabObj.label}</h1>
               <p class="admin-date-label">${this._todayLabel()}</p>
-              <h1 class="admin-hero-title">рабочее пространство</h1>
             </div>
             <div class="admin-head-actions">
               <button
@@ -1911,10 +1930,7 @@ export class IstinaAdmin extends LitElement {
                 поиск <span class="admin-kbd">⌘K</span>
               </button>
               <button type="button" class="admin-pill-btn" @click=${this._toggleTheme}>
-                ${this.isNight ? 'светлая тема' : 'тёмная тема'}
-              </button>
-              <button type="button" class="admin-pill-btn admin-pill-btn--primary" @click=${this._loadAll}>
-                обновить
+                ${this.isNight ? 'светлая' : 'тёмная'}
               </button>
               <button type="button" class="admin-pill-btn" @click=${this._handleLogout}>
                 выйти
@@ -1922,59 +1938,41 @@ export class IstinaAdmin extends LitElement {
             </div>
           </header>
 
-          <div class="admin-quickbar">
-            <form class="admin-quick-code-form" @submit=${this._handleRedeemCode}>
-              <input
-                class="admin-quick-code-input"
-                type="text"
-                inputmode="numeric"
-                placeholder="быстрый код гостя (6 цифр)"
-                .value=${this.redeemCode}
-                @input=${(e) => {
-                  this.redeemCode = e.target.value;
-                }}
-              />
-              <button type="submit" class="admin-pill-btn admin-pill-btn--primary">принять код</button>
-            </form>
-            <div class="admin-quick-actions">
-              <button
-                type="button"
-                class="admin-chip is-on"
-                @click=${() => {
-                  this.activeTab = 'calendar';
-                  this.qbDate = this.calendarDate;
-                }}
-              >
-                + быстрая запись
-              </button>
-              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'passes'; }}>
-                + абонемент / серт
-              </button>
-              <button type="button" class="admin-chip" @click=${() => { this.activeTab = 'push'; }}>
-                отправить пуш
-              </button>
-              <button type="button" class="admin-chip" @click=${this._handleDownloadBackup}>
-                скачать бэкап
-              </button>
-            </div>
-          </div>
-
-          <div class="admin-kpi-grid">
-            ${kpiCards.map(
-              (m) => html`
-                <button
-                  type="button"
-                  class="admin-kpi-card"
-                  @click=${() => {
-                    this.activeTab = m.tab;
-                  }}
-                >
-                  <span class="admin-kpi-val">${m.value}</span>
-                  <span class="admin-kpi-label">${m.label}</span>
-                </button>
-              `,
-            )}
-          </div>
+          ${this.activeTab === 'calendar'
+            ? html`
+                <div class="admin-overview-bar">
+                  <div class="admin-overview-stats">
+                    ${overviewStats.map(
+                      (m) => html`
+                        <button
+                          type="button"
+                          class="admin-stat-inline"
+                          @click=${() => {
+                            this.activeTab = m.tab;
+                          }}
+                        >
+                          <span class="admin-stat-val">${m.value}</span>
+                          <span class="admin-stat-lbl">${m.label}</span>
+                        </button>
+                      `,
+                    )}
+                  </div>
+                  <form class="admin-quick-code-form" @submit=${this._handleRedeemCode}>
+                    <input
+                      class="admin-quick-code-input"
+                      type="text"
+                      inputmode="numeric"
+                      placeholder="код гостя (6 цифр)"
+                      .value=${this.redeemCode}
+                      @input=${(e) => {
+                        this.redeemCode = e.target.value;
+                      }}
+                    />
+                    <button type="submit" class="admin-pill-btn admin-pill-btn--primary">принять</button>
+                  </form>
+                </div>
+              `
+            : nothing}
 
           <div class="admin-panel">
             <main class="admin-main">
