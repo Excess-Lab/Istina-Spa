@@ -75,3 +75,49 @@ test('MVP extension: намёки на подарки, абонементы (б�
   assert.equal(afterRead.unreadCount, 0);
   assert.equal(afterRead.notifications[0].isRead, true);
 });
+
+
+test('MVP extension: универсальная CRM расходников (остатки, пороги, движения и списание по техкарте услуги)', () => {
+  const keyRing = createKeyRing({ currentKid: 'v1', masterKey: crypto.randomBytes(32).toString('base64') });
+  const mvp = createMvpExtension({ keyRing });
+
+  const oil = mvp.upsertInventoryItem({
+    name: 'масло кедровое',
+    category: 'масла',
+    unit: 'мл',
+    quantity: 200,
+    minQuantity: 100,
+    defaultStep: 30,
+    costPerUnitRub: 4,
+    serviceLinks: [{ serviceId: 10, amount: 30 }],
+  });
+  const slippers = mvp.upsertInventoryItem({
+    name: 'тапочки одноразовые',
+    category: 'одноразовое',
+    unit: 'пар',
+    quantity: 5,
+    minQuantity: 5,
+    defaultStep: 1,
+    costPerUnitRub: 35,
+    serviceLinks: [{ serviceId: 10, amount: 1 }],
+  });
+
+  const before = mvp.listInventory();
+  assert.equal(before.summary.totalItems, 2);
+  assert.equal(before.summary.lowStockCount, 1);
+  assert.equal(before.summary.totalValueRub, 200 * 4 + 5 * 35);
+
+  const adj = mvp.adjustInventoryItem({ id: oil.id, delta: -120, reason: 'списание за смену' });
+  assert.equal(adj.item.quantity, 80);
+
+  const ded = mvp.deductInventoryForService({ serviceId: 10, serviceName: 'тайга и тёплые камни' });
+  assert.equal(ded.deducted.length, 2);
+  const after = mvp.listInventory();
+  assert.equal(after.items.find((i) => i.id === oil.id).quantity, 50);
+  assert.equal(after.items.find((i) => i.id === slippers.id).quantity, 4);
+  assert.equal(after.summary.lowStockCount, 2);
+  assert.ok(after.logs.length >= 4);
+
+  assert.equal(mvp.deleteInventoryItem(slippers.id), true);
+  assert.equal(mvp.listInventory().summary.totalItems, 1);
+});

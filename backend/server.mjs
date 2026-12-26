@@ -233,6 +233,7 @@ export function createApp({
       certificates: mvp.listCertificates(),
       loyalty: mvp.listLoyaltyAccounts(),
       ratings: mvp.listVisitRatings(),
+      inventory: mvp.listInventory(),
       pushCampaigns: pushService.listCampaigns(),
     }),
   });
@@ -1540,6 +1541,53 @@ export function createApp({
             filename: archive.filename,
             content: archive.fileBuffer.toString('utf8'),
           });
+        }
+
+        // Inventory / Consumables CRM
+        if (method === 'GET' && path === '/api/istina/inventory') {
+          return sendJson(res, 200, mvp.listInventory());
+        }
+        if (method === 'POST' && path === '/api/istina/inventory') {
+          const body = await readJsonBody(req);
+          const item = mvp.upsertInventoryItem(body, { actorEmail: session.email });
+          await audit('inventory.create', 'inventory_item', item.id, ['name', 'category', 'quantity', 'unit']);
+          return sendJson(res, 201, { item, inventory: mvp.listInventory() });
+        }
+        if (method === 'POST' && path === '/api/istina/inventory/deduct-service') {
+          const body = await readJsonBody(req);
+          const servicesList = await dataStore.listServices();
+          const svc = servicesList.find((s) => Number(s.id) === Number(body.serviceId));
+          const result = mvp.deductInventoryForService({
+            serviceId: body.serviceId,
+            serviceName: body.serviceName || svc?.name || '',
+            actorEmail: session.email,
+          });
+          await audit('inventory.deduct_service', 'service', body.serviceId, ['serviceId']);
+          return sendJson(res, 200, result);
+        }
+        const invAdjustMatch = /^\/api\/istina\/inventory\/(\d+)\/adjust$/.exec(path);
+        if (method === 'POST' && invAdjustMatch) {
+          const body = await readJsonBody(req);
+          const result = mvp.adjustInventoryItem({
+            id: Number(invAdjustMatch[1]),
+            delta: body.delta,
+            reason: body.reason || '',
+            actorEmail: session.email,
+          });
+          await audit('inventory.adjust', 'inventory_item', invAdjustMatch[1], ['delta', 'reason']);
+          return sendJson(res, 200, { ...result, inventory: mvp.listInventory() });
+        }
+        const invItemMatch = /^\/api\/istina\/inventory\/(\d+)$/.exec(path);
+        if (method === 'PATCH' && invItemMatch) {
+          const body = await readJsonBody(req);
+          const item = mvp.upsertInventoryItem({ ...body, id: Number(invItemMatch[1]) }, { actorEmail: session.email });
+          await audit('inventory.update', 'inventory_item', item.id, Object.keys(body));
+          return sendJson(res, 200, { item, inventory: mvp.listInventory() });
+        }
+        if (method === 'DELETE' && invItemMatch) {
+          const deleted = mvp.deleteInventoryItem(Number(invItemMatch[1]));
+          await audit('inventory.delete', 'inventory_item', invItemMatch[1]);
+          return sendJson(res, deleted ? 200 : 404, { deleted, inventory: mvp.listInventory() });
         }
 
         // Services
