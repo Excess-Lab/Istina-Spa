@@ -1248,12 +1248,19 @@ export function createApp({
               mvp.adjustLoyaltyPoints(appointment.clientId, 0, 1);
             }
             const servicesList = await dataStore.listServices();
+            const apptNotesLower = String(appointment.notes || '').trim().toLowerCase();
             const matchedService =
               servicesList.find((s) => Number(s.id) === Number(appointment.serviceId)) ||
               servicesList.find(
                 (s) =>
                   appointment.serviceName &&
                   String(s.name || '').trim().toLowerCase() === String(appointment.serviceName).trim().toLowerCase(),
+              ) ||
+              servicesList.find(
+                (s) =>
+                  apptNotesLower &&
+                  String(s.name || '').trim().length > 2 &&
+                  apptNotesLower.startsWith(String(s.name || '').trim().toLowerCase()),
               ) ||
               null;
             if (matchedService) {

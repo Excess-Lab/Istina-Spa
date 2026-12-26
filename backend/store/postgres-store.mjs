@@ -455,8 +455,8 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
   }
 
   async function listAppointments() {
-    const res = await db.query('SELECT * FROM appointments ORDER BY start_at ASC LIMIT 500');
-    return res.rows.map((r) => ({
+    const res = await db.query('SELECT * FROM appointments ORDER BY start_at DESC LIMIT 500');
+    return res.rows.reverse().map((r) => ({
       id: Number(r.id),
       clientId: Number(r.client_id),
       masterId: r.master_id ? Number(r.master_id) : null,
@@ -508,6 +508,15 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       }
       params.push(safeMasterId);
       sets.push(`master_id = $${params.length}`);
+    }
+    if (patch.serviceId !== undefined) {
+      let safeServiceId = patch.serviceId ? Number(patch.serviceId) : null;
+      if (safeServiceId) {
+        const sExists = await db.query('SELECT id FROM services WHERE id = $1', [safeServiceId]);
+        if (!sExists.rows.length) safeServiceId = null;
+      }
+      params.push(safeServiceId);
+      sets.push(`service_id = $${params.length}`);
     }
     if (patch.notes !== undefined) {
       params.push(patch.notes ? encryptField(keyRing, String(patch.notes), { aad: `appointments:notes:${id}` }) : null);

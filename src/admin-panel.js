@@ -1694,11 +1694,16 @@ export class IstinaAdmin extends LitElement {
       if (this.qbServiceName.trim()) notesParts.push(this.qbServiceName.trim());
       if (this.qbNotes.trim()) notesParts.push(this.qbNotes.trim());
 
+      const cleanSvcName = String(this.qbServiceName || '').trim().toLowerCase();
+      const matchedService = cleanSvcName
+        ? (this.services || []).find((s) => String(s.name || '').trim().toLowerCase() === cleanSvcName)
+        : null;
       await this._api('/api/istina/appointments/create', {
         method: 'POST',
         body: {
           clientId,
           masterId: this.qbMasterId ? Number(this.qbMasterId) : null,
+          serviceId: matchedService ? Number(matchedService.id) : null,
           startAt: startIso,
           endAt: endIso,
           notes: notesParts.join(', ') || null,
