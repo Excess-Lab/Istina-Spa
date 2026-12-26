@@ -177,6 +177,21 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
     };
   }
 
+  const revokedSessions = new Map();
+
+  function pruneRevokedSessions(nowMs = Date.now()) {
+    for (const [sid, exp] of revokedSessions.entries()) {
+      if (exp <= nowMs) revokedSessions.delete(sid);
+    }
+  }
+
+  function revokeSession(session, nowMs = Date.now()) {
+    if (!session || !session.sessionId) return;
+    pruneRevokedSessions(nowMs);
+    const expMs = Number(session.expiresAt) || nowMs + getSessionTtlMs();
+    revokedSessions.set(String(session.sessionId), expMs);
+  }
+
   function createSession(user, nowMs = Date.now()) {
     const sessionId = randomBytes(24).toString('base64url');
     const ttlMs = getSessionTtlMs();
@@ -205,14 +220,14 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
       cookies: [
         serializeCookie(SESSION_COOKIE_NAME, token, {
           httpOnly: true,
-          sameSite: 'Lax',
+          sameSite: 'Strict',
           secure,
           path: '/',
           maxAge,
         }),
         serializeCookie(CSRF_COOKIE_NAME, csrfToken, {
           httpOnly: false,
-          sameSite: 'Lax',
+          sameSite: 'Strict',
           secure,
           path: '/',
           maxAge,
@@ -224,8 +239,8 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
   function clearSessionCookies() {
     const secure = isProduction();
     return [
-      serializeCookie(SESSION_COOKIE_NAME, '', { httpOnly: true, sameSite: 'Lax', secure, path: '/', maxAge: 0 }),
-      serializeCookie(CSRF_COOKIE_NAME, '', { httpOnly: false, sameSite: 'Lax', secure, path: '/', maxAge: 0 }),
+      serializeCookie(SESSION_COOKIE_NAME, '', { httpOnly: true, sameSite: 'Strict', secure, path: '/', maxAge: 0 }),
+      serializeCookie(CSRF_COOKIE_NAME, '', { httpOnly: false, sameSite: 'Strict', secure, path: '/', maxAge: 0 }),
     ];
   }
 
@@ -239,6 +254,8 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
       nowMs,
     });
     if (!data || !data.email || !data.sessionId) return null;
+    pruneRevokedSessions(nowMs);
+    if (revokedSessions.has(String(data.sessionId))) return null;
     return {
       email: String(data.email),
       role: normalizeRole(data.role, 'viewer'),
@@ -264,6 +281,7 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
       path.startsWith('/api/istina/privacy/') ||
       path.startsWith('/api/istina/backups') ||
       path.startsWith('/api/istina/audit') ||
+      (isMutation && path.startsWith('/api/istina/push/send')) ||
       (isMutation && path.startsWith('/api/istina/settings'))
     ) {
       return role === 'admin';
@@ -278,6 +296,7 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
   return Object.freeze({
     authenticate,
     createSession,
+    revokeSession,
     clearSessionCookies,
     readSessionFromHeaders,
     verifyCsrfFromHeaders,

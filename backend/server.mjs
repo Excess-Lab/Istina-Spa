@@ -918,6 +918,7 @@ export function createApp({
         }
         const session = auth.readSessionFromHeaders(req.headers);
         if (session) {
+          auth.revokeSession(session);
           await safeWriteAuditLog({
             actorEmail: session.email,
             sessionId: session.sessionId,
@@ -1146,7 +1147,7 @@ export function createApp({
         }
 
         const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
-        if (isMutation && !auth.verifyCsrfFromHeaders(req.headers)) {
+        if (isMutation && (!isSameOriginRequest(req) || !auth.verifyCsrfFromHeaders(req.headers))) {
           return sendJson(res, 403, { error: 'CSRF token is required.' });
         }
 
