@@ -4183,17 +4183,18 @@ export class IstinaAdmin extends LitElement {
     return html`
       <div class="admin-grid">
         <div class="admin-card">
-          <div class="admin-card-title">
+          <h2 class="admin-h2">
             ${this.invEditId ? 'редактировать расходник' : 'новый расходник на склад'}
-          </div>
-          <p class="admin-muted">
+          </h2>
+          <p class="admin-sub">
             универсальный учёт любых расходников: масла, простыни, скрабы, обёртывания, маски, кремы, тапочки и прочее.
           </p>
-          <form class="admin-form" @submit=${this._handleSaveInventoryItem}>
-            <label>
-              название
+          <form class="admin-stack" @submit=${this._handleSaveInventoryItem}>
+            <label class="admin-field">
+              <span>название</span>
               <input
                 type="text"
+                class="admin-input"
                 required
                 placeholder="например: масло кедровое или тапочки одноразовые"
                 .value=${this.invName}
@@ -4203,11 +4204,12 @@ export class IstinaAdmin extends LitElement {
               />
             </label>
 
-            <div class="admin-row-2">
-              <label>
-                категория (любая)
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>категория (любая)</span>
                 <input
                   type="text"
+                  class="admin-input"
                   placeholder="масла, текстиль, маски, одноразовое"
                   .value=${this.invCategory}
                   @input=${(e) => {
@@ -4215,10 +4217,11 @@ export class IstinaAdmin extends LitElement {
                   }}
                 />
               </label>
-              <label>
-                единица измерения
+              <label class="admin-field">
+                <span>единица измерения</span>
                 <input
                   type="text"
+                  class="admin-input"
                   placeholder="шт, мл, г, пар, уп"
                   .value=${this.invUnit}
                   @input=${(e) => {
@@ -4228,12 +4231,12 @@ export class IstinaAdmin extends LitElement {
               </label>
             </div>
 
-            <div class="admin-inline-actions" style="flex-wrap: wrap; gap: 6px;">
+            <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
               ${categoryHints.map(
                 (cat) => html`
                   <button
                     type="button"
-                    class="admin-chip ${this.invCategory === cat ? 'is-active' : ''}"
+                    class="admin-chip ${this.invCategory === cat ? 'is-on' : ''}"
                     @click=${() => {
                       this.invCategory = cat;
                     }}
@@ -4244,12 +4247,12 @@ export class IstinaAdmin extends LitElement {
               )}
             </div>
 
-            <div class="admin-inline-actions" style="flex-wrap: wrap; gap: 6px;">
+            <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
               ${unitHints.map(
                 (u) => html`
                   <button
                     type="button"
-                    class="admin-chip ${this.invUnit === u ? 'is-active' : ''}"
+                    class="admin-chip ${this.invUnit === u ? 'is-on' : ''}"
                     @click=${() => {
                       this.invUnit = u;
                     }}
@@ -4260,11 +4263,12 @@ export class IstinaAdmin extends LitElement {
               )}
             </div>
 
-            <div class="admin-row-2">
-              <label>
-                текущий остаток
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>текущий остаток</span>
                 <input
                   type="number"
+                  class="admin-input"
                   step="any"
                   min="0"
                   .value=${String(this.invQuantity)}
@@ -4273,10 +4277,11 @@ export class IstinaAdmin extends LitElement {
                   }}
                 />
               </label>
-              <label>
-                минимум (когда напомнить докупить)
+              <label class="admin-field">
+                <span>минимум (напомнить докупить)</span>
                 <input
                   type="number"
+                  class="admin-input"
                   step="any"
                   min="0"
                   .value=${String(this.invMinQuantity)}
@@ -4287,11 +4292,12 @@ export class IstinaAdmin extends LitElement {
               </label>
             </div>
 
-            <div class="admin-row-2">
-              <label>
-                шаг быстрого списания (кнопка +/-)
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>шаг быстрого списания (+/-)</span>
                 <input
                   type="number"
+                  class="admin-input"
                   step="any"
                   min="0.1"
                   .value=${String(this.invDefaultStep)}
@@ -4300,10 +4306,11 @@ export class IstinaAdmin extends LitElement {
                   }}
                 />
               </label>
-              <label>
-                цена закупки за 1 ${this.invUnit || 'ед.'} (₽)
+              <label class="admin-field">
+                <span>цена закупки за 1 ${this.invUnit || 'ед.'} (₽)</span>
                 <input
                   type="number"
+                  class="admin-input"
                   step="any"
                   min="0"
                   .value=${String(this.invCostPerUnit)}
@@ -4314,11 +4321,12 @@ export class IstinaAdmin extends LitElement {
               </label>
             </div>
 
-            <div class="admin-row-2">
-              <label>
-                поставщик или ссылка
+            <div class="admin-grid-2">
+              <label class="admin-field">
+                <span>поставщик или ссылка</span>
                 <input
                   type="text"
+                  class="admin-input"
                   placeholder="где заказываем"
                   .value=${this.invSupplier}
                   @input=${(e) => {
@@ -4326,10 +4334,11 @@ export class IstinaAdmin extends LitElement {
                   }}
                 />
               </label>
-              <label>
-                заметка
+              <label class="admin-field">
+                <span>заметка</span>
                 <input
                   type="text"
+                  class="admin-input"
                   placeholder="объём упаковки, аромат, размер"
                   .value=${this.invNotes}
                   @input=${(e) => {
@@ -4343,7 +4352,7 @@ export class IstinaAdmin extends LitElement {
               ? html`
                   <div class="admin-subcard">
                     <div class="admin-row-title">техкарта: расход на услуги (опционально)</div>
-                    <p class="admin-muted">отметьте услуги, чтобы списывать этот расходник за 1 клик по ритуалу.</p>
+                    <p class="admin-row-meta">отметьте услуги, чтобы списывать этот расходник за 1 клик по ритуалу.</p>
                     <div class="admin-list">
                       ${this.services.map((svc) => {
                         const link = (this.invServiceLinks || []).find((l) => Number(l.serviceId) === Number(svc.id));
@@ -4361,13 +4370,14 @@ export class IstinaAdmin extends LitElement {
                               ? html`
                                   <input
                                     type="number"
+                                    class="admin-input admin-input-narrow"
                                     step="any"
                                     min="0.1"
                                     style="width: 84px;"
                                     .value=${String(link.amount)}
                                     @input=${(e) => this._updateInvServiceLinkAmount(svc.id, e.target.value)}
                                   />
-                                  <span class="admin-muted">${this.invUnit || 'шт'}</span>
+                                  <span class="admin-row-meta">${this.invUnit || 'шт'}</span>
                                 `
                               : nothing}
                           </div>
@@ -4378,7 +4388,7 @@ export class IstinaAdmin extends LitElement {
                 `
               : nothing}
 
-            <div class="admin-inline-actions">
+            <div class="admin-row-actions">
               <button type="submit" class="btn-primary">
                 ${this.invEditId ? 'сохранить изменения' : 'добавить расходник'}
               </button>
@@ -4396,9 +4406,10 @@ export class IstinaAdmin extends LitElement {
             ? html`
                 <div class="admin-subcard" style="margin-top: 16px;">
                   <div class="admin-row-title">быстрое списание по услуге</div>
-                  <p class="admin-muted">списывает все расходники из техкарты выбранного ритуала за один визит.</p>
-                  <div class="admin-inline-actions">
+                  <p class="admin-row-meta">списывает все расходники из техкарты выбранного ритуала за один визит.</p>
+                  <div class="admin-inline-form">
                     <select
+                      class="admin-input"
                       .value=${this.invDeductServiceId}
                       @change=${(e) => {
                         this.invDeductServiceId = e.target.value;
@@ -4409,7 +4420,7 @@ export class IstinaAdmin extends LitElement {
                         (s) => html`<option value=${String(s.id)}>${s.name}</option>`,
                       )}
                     </select>
-                    <button type="button" class="btn-primary" @click=${this._handleDeductServiceInventory}>
+                    <button type="button" class="btn-primary admin-btn-sm" @click=${this._handleDeductServiceInventory}>
                       списать за визит
                     </button>
                   </div>
@@ -4419,14 +4430,14 @@ export class IstinaAdmin extends LitElement {
         </div>
 
         <div class="admin-card">
-          <div class="admin-card-title">
+          <h2 class="admin-h2">
             склад расходников (${summary.totalItems || 0})
-          </div>
-          <div class="admin-inline-actions" style="flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+          </h2>
+          <div class="admin-row-actions" style="flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
             <span class="admin-chip">позиций: ${summary.totalItems || 0}</span>
             <button
               type="button"
-              class="admin-chip ${this.invOnlyLow ? 'is-active' : ''}"
+              class="admin-chip ${this.invOnlyLow ? 'is-on' : ''}"
               @click=${() => {
                 this.invOnlyLow = !this.invOnlyLow;
               }}
@@ -4445,9 +4456,10 @@ export class IstinaAdmin extends LitElement {
               : nothing}
           </div>
 
-          <div class="admin-row-2" style="margin-bottom: 10px;">
+          <div class="admin-grid-2" style="margin-bottom: 10px;">
             <input
               type="text"
+              class="admin-input"
               placeholder="поиск по названию или поставщику"
               .value=${this.invSearch}
               @input=${(e) => {
@@ -4455,6 +4467,7 @@ export class IstinaAdmin extends LitElement {
               }}
             />
             <select
+              class="admin-input"
               .value=${this.invCategoryFilter}
               @change=${(e) => {
                 this.invCategoryFilter = e.target.value;
@@ -4467,15 +4480,16 @@ export class IstinaAdmin extends LitElement {
 
           ${this.invAdjustItemId
             ? html`
-                <form class="admin-subcard admin-form" style="margin-bottom: 12px;" @submit=${this._handleCustomAdjustInventory}>
+                <form class="admin-subcard admin-stack" style="margin-bottom: 12px;" @submit=${this._handleCustomAdjustInventory}>
                   <div class="admin-row-title">
                     движение: ${(items.find((i) => i.id === this.invAdjustItemId)?.name) || ''}
                   </div>
-                  <div class="admin-row-2">
-                    <label>
-                      изменение (+ приход, - списание)
+                  <div class="admin-grid-2">
+                    <label class="admin-field">
+                      <span>изменение (+ приход, - списание)</span>
                       <input
                         type="number"
+                        class="admin-input"
                         step="any"
                         .value=${String(this.invAdjustDelta)}
                         @input=${(e) => {
@@ -4483,10 +4497,11 @@ export class IstinaAdmin extends LitElement {
                         }}
                       />
                     </label>
-                    <label>
-                      причина
+                    <label class="admin-field">
+                      <span>причина</span>
                       <input
                         type="text"
+                        class="admin-input"
                         placeholder="закупка, визит, инвентаризация"
                         .value=${this.invAdjustReason}
                         @input=${(e) => {
@@ -4495,8 +4510,8 @@ export class IstinaAdmin extends LitElement {
                       />
                     </label>
                   </div>
-                  <div class="admin-inline-actions">
-                    <button type="submit" class="btn-primary">провести</button>
+                  <div class="admin-row-actions">
+                    <button type="submit" class="btn-primary admin-btn-sm">провести</button>
                     <button
                       type="button"
                       class="admin-chip"
@@ -4523,18 +4538,18 @@ export class IstinaAdmin extends LitElement {
                       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
                         <div>
                           <div class="admin-row-title">${item.name}</div>
-                          <div class="admin-muted">
+                          <div class="admin-row-meta">
                             ${item.category}, мин. ${item.minQuantity} ${item.unit}${item.supplier ? `, ${item.supplier}` : ''}${item.notes ? `, ${item.notes}` : ''}
                           </div>
                         </div>
                         <div style="text-align:right;white-space:nowrap;">
                           <div class="admin-row-title">${item.quantity} ${item.unit}</div>
-                          <div class="admin-muted" style=${isLow ? 'color:#b4432c;font-weight:600;' : ''}>
+                          <div class="admin-row-meta" style=${isLow ? 'color:#b4432c;font-weight:600;' : ''}>
                             ${statusLabel}
                           </div>
                         </div>
                       </div>
-                      <div class="admin-inline-actions" style="flex-wrap: wrap; gap: 6px;">
+                      <div class="admin-row-actions" style="flex-wrap: wrap; gap: 6px;">
                         <button
                           type="button"
                           class="admin-chip"
@@ -4569,7 +4584,7 @@ export class IstinaAdmin extends LitElement {
                         </button>
                         <button
                           type="button"
-                          class="admin-chip"
+                          class="admin-mini-btn is-danger"
                           @click=${() => this._handleDeleteInventoryItem(item)}
                         >
                           удалить
@@ -4593,11 +4608,11 @@ export class IstinaAdmin extends LitElement {
                             <div class="admin-row-title">
                               ${log.itemName}: ${log.delta > 0 ? `+${log.delta}` : log.delta} ${log.unit || ''}
                             </div>
-                            <div class="admin-muted">
+                            <div class="admin-row-meta">
                               ${log.reason}, остаток ${log.quantityAfter} ${log.unit || ''}
                             </div>
                           </div>
-                          <div class="admin-muted" style="white-space:nowrap;">
+                          <div class="admin-row-meta" style="white-space:nowrap;">
                             ${new Date(log.createdAt).toLocaleString('ru-RU', {
                               day: '2-digit',
                               month: '2-digit',
