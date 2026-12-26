@@ -186,6 +186,9 @@ export class IstinaAdmin extends LitElement {
     invAdjustDelta: { type: Number },
     invAdjustReason: { type: String },
     invDeductServiceId: { type: String },
+    invConfirmDeleteId: { type: Number },
+    spotlightOpen: { type: Boolean },
+    spotlightQuery: { type: String },
   };
 
   constructor() {
@@ -327,6 +330,10 @@ export class IstinaAdmin extends LitElement {
     this.invAdjustDelta = 0;
     this.invAdjustReason = '';
     this.invDeductServiceId = '';
+    this.invConfirmDeleteId = 0;
+    this.spotlightOpen = false;
+    this.spotlightQuery = '';
+    this._onGlobalKeydown = this._handleGlobalKeydown.bind(this);
     this._toastTimer = null;
   }
 
@@ -336,7 +343,37 @@ export class IstinaAdmin extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('keydown', this._onGlobalKeydown);
     this._checkSession();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('keydown', this._onGlobalKeydown);
+    super.disconnectedCallback();
+  }
+
+  _handleGlobalKeydown(e) {
+    if (!this.authenticated) return;
+    if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
+      e.preventDefault();
+      this.spotlightOpen = !this.spotlightOpen;
+      this.spotlightQuery = '';
+      if (this.spotlightOpen) {
+        this.updateComplete.then(() => {
+          this.querySelector('.admin-spotlight-input')?.focus();
+        });
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (this.spotlightOpen) {
+        this.spotlightOpen = false;
+      } else if (this.invAdjustItemId) {
+        this.invAdjustItemId = 0;
+      } else if (this.editingApptId) {
+        this.editingApptId = null;
+      }
+    }
   }
 
   _notify(msg) {
@@ -606,6 +643,15 @@ export class IstinaAdmin extends LitElement {
   }
 
   async _handleDeleteInventoryItem(item) {
+    if (this.invConfirmDeleteId !== item.id) {
+      this.invConfirmDeleteId = item.id;
+      clearTimeout(this._invDeleteConfirmTimer);
+      this._invDeleteConfirmTimer = setTimeout(() => {
+        if (this.invConfirmDeleteId === item.id) this.invConfirmDeleteId = 0;
+      }, 4000);
+      return;
+    }
+    this.invConfirmDeleteId = 0;
     try {
       const res = await this._api(`/api/istina/inventory/${item.id}`, { method: 'DELETE' });
       this._applyInventoryPayload(res.inventory);
@@ -1853,6 +1899,17 @@ export class IstinaAdmin extends LitElement {
               <h1 class="admin-hero-title">рабочее пространство</h1>
             </div>
             <div class="admin-head-actions">
+              <button
+                type="button"
+                class="admin-pill-btn"
+                @click=${() => {
+                  this.spotlightOpen = true;
+                  this.spotlightQuery = '';
+                  this.updateComplete.then(() => this.querySelector('.admin-spotlight-input')?.focus());
+                }}
+              >
+                поиск <span class="admin-kbd">⌘K</span>
+              </button>
               <button type="button" class="admin-pill-btn" @click=${this._toggleTheme}>
                 ${this.isNight ? 'светлая тема' : 'тёмная тема'}
               </button>
@@ -4240,7 +4297,78 @@ export class IstinaAdmin extends LitElement {
           </div>
         </section>
 
+        ${this.spotlightOpen ? this._renderSpotlight() : nothing}
         ${this.toastText ? html`<div class="home-toast">${this.toastText}</div>` : nothing}
+      </div>
+    `;
+  }
+
+  _renderSpotlight() {
+    const q = (this.spotlightQuery || '').trim().toLowerCase();
+    const tabMatches = ADMIN_TABS.filter((t) => !q || t.label.toLowerCase().includes(q)).map((t) => ({
+      kind: 'раздел',
+      label: t.label,
+      run: () => {
+        this.activeTab = t.id;
+        this.spotlightOpen = false;
+      },
+    }));
+    const clientMatches = (this.clients || [])
+      .filter((c) => q && `${c.fullName || ''} ${c.phone || ''}`.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((c) => ({
+        kind: 'клиент',
+        label: `${c.fullName || 'гость'} ${c.phone || ''}`.trim(),
+        run: () => {
+          this.activeTab = 'clients';
+          this.clientSearch = c.fullName || c.phone || '';
+          this.spotlightOpen = false;
+        },
+      }));
+    const invMatches = (this.inventoryItems || [])
+      .filter((i) => q && `${i.name} ${i.category} ${i.supplier}`.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((i) => ({
+        kind: `${i.quantity} ${i.unit}`,
+        label: i.name,
+        run: () => {
+          this.activeTab = 'inventory';
+          this.invSearch = i.name;
+          this.spotlightOpen = false;
+        },
+      }));
+    const results = [...tabMatches, ...clientMatches, ...invMatches];
+
+    return html`
+      <div
+        class="admin-spotlight-backdrop"
+        @click=${() => {
+          this.spotlightOpen = false;
+        }}
+      >
+        <div class="admin-spotlight" @click=${(e) => e.stopPropagation()}>
+          <input
+            type="text"
+            class="admin-spotlight-input"
+            placeholder="быстрый переход: раздел, клиент или расходник"
+            .value=${this.spotlightQuery}
+            @input=${(e) => {
+              this.spotlightQuery = e.target.value;
+            }}
+          />
+          <div class="admin-spotlight-list">
+            ${results.length
+              ? results.map(
+                  (r) => html`
+                    <button type="button" class="admin-spotlight-item" @click=${r.run}>
+                      <span>${r.label}</span>
+                      <span class="admin-kbd">${r.kind}</span>
+                    </button>
+                  `,
+                )
+              : html`<div class="admin-empty">ничего не найдено</div>`}
+          </div>
+        </div>
       </div>
     `;
   }
@@ -4673,7 +4801,7 @@ export class IstinaAdmin extends LitElement {
                           class="admin-mini-btn is-danger"
                           @click=${() => this._handleDeleteInventoryItem(item)}
                         >
-                          удалить
+                          ${this.invConfirmDeleteId === item.id ? 'точно удалить?' : 'удалить'}
                         </button>
                       </div>
                     </div>
