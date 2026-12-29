@@ -1515,6 +1515,28 @@ export function createApp({
           return sendJson(res, 200, { ratings: mvp.listVisitRatings() });
         }
 
+        // Последние заполненные райдеры гостей (имя + последние 4 цифры телефона)
+        if (method === 'GET' && path === '/api/istina/riders') {
+          const limit = Number(url.searchParams.get('limit') || 100);
+          const rawRiders = mvp.listClientRiders(limit);
+          const riders = await Promise.all(
+            rawRiders.map(async (item) => {
+              const client = item.clientId > 0 ? await dataStore.getClientById(item.clientId) : null;
+              const digits = String(client?.phone || '').replace(/\D+/g, '');
+              const phoneLast4 = digits.length >= 4 ? digits.slice(-4) : digits;
+              return {
+                clientId: item.clientId,
+                clientName: String(client?.name || '').trim() || 'гость',
+                phoneLast4,
+                answers: item.answers || {},
+                masseurNotes: item.masseurNotes || '',
+                updatedAt: item.updatedAt || null,
+              };
+            }),
+          );
+          return sendJson(res, 200, { riders });
+        }
+
         // Push-конструктор и рассылки
         if (method === 'GET' && path === '/api/istina/push') {
           return sendJson(res, 200, {

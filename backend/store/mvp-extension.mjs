@@ -911,6 +911,37 @@ export function createMvpExtension({ keyRing, pool = null }) {
     return JSON.parse(decryptField(keyRing, enc, { aad: `riders:data:${cid}` }));
   }
 
+  function listClientRiders(limit = 100) {
+    const out = [];
+    for (const [cid, enc] of clientRiders.entries()) {
+      try {
+        const data = JSON.parse(decryptField(keyRing, enc, { aad: `riders:data:${cid}` }));
+        const answers = data?.answers && typeof data.answers === 'object' ? data.answers : {};
+        const hasAnswers = Object.values(answers).some((v) =>
+          Array.isArray(v) ? v.length > 0 : String(v ?? '').trim().length > 0,
+        );
+        const masseurNotes = String(data?.masseurNotes || '').trim();
+        if (!hasAnswers && !masseurNotes) continue;
+        out.push({
+          clientId: Number(cid),
+          answers,
+          masseurNotes,
+          updatedAt: data?.updatedAt || null,
+        });
+      } catch {
+        // Пропускаем повреждённые записи, не ломая весь список
+      }
+    }
+    out.sort((a, b) => {
+      const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+      const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+      if (tb !== ta) return tb - ta;
+      return b.clientId - a.clientId;
+    });
+    const maxItems = Math.max(1, Math.min(200, Number(limit) || 100));
+    return out.slice(0, maxItems);
+  }
+
   // --- Client Notifications (read / unread persistence) ---
   function createClientNotification({ clientId = 0, title, body = '' }) {
     const cleanTitle = String(title || '').trim().slice(0, 160);
@@ -1543,6 +1574,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
     listVisitRatings,
     saveClientRider,
     getClientRider,
+    listClientRiders,
     createClientNotification,
     listClientNotifications,
     markClientNotificationsRead,

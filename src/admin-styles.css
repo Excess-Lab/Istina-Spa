@@ -1361,3 +1361,96 @@ html.admin-document {
 .admin-pill-btn {
   box-shadow: none;
 }
+
+/* Раздел «райдеры»: список последних заполненных райдеров */
+.admin-rider-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-rider-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-rider-search {
+  width: 240px;
+  max-width: 100%;
+}
+
+.admin-rider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface-alt, rgba(81, 51, 46, 0.025));
+}
+
+.admin-rider-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-rider-guest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-rider-last4 {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.08);
+  color: var(--adm-ink);
+}
+
+.admin-shell.is-night .admin-rider-last4 {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.admin-rider-last4.is-muted {
+  opacity: 0.6;
+}
+
+.admin-rider-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 14px;
+}
+
+.admin-rider-answer-item,
+.admin-rider-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-rider-note {
+  padding-top: 8px;
+  border-top: 1px solid var(--adm-border);
+}
+
+.admin-rider-answer-k {
+  font-size: 10.5px;
+  color: var(--adm-muted);
+}
+
+.admin-rider-answer-v {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--adm-ink);
+}
