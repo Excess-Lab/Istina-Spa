@@ -134,3 +134,21 @@ test('MVP extension: универсальная CRM расходников (ос
   assert.equal(mvp.deleteInventoryItem(slippers.id), true);
   assert.equal(mvp.listInventory().summary.totalItems, 1);
 });
+
+test('MVP extension: список последних заполненных райдеров сортируется от новых к старым и скрывает пустые', async () => {
+  const keyRing = createKeyRing({ currentKid: 'v1', masterKey: crypto.randomBytes(32).toString('base64') });
+  const mvp = createMvpExtension({ keyRing });
+  mvp.saveClientRider(101, { answers: { pressure: 'умеренная', zones: ['спина'] } });
+  await new Promise((r) => setTimeout(r, 10));
+  mvp.saveClientRider(102, { answers: {}, masseurNotes: '' });
+  await new Promise((r) => setTimeout(r, 10));
+  mvp.saveClientRider(103, { answers: { pressure: 'глубокая', silence: 'silence' }, masseurNotes: 'бережно в шее' });
+
+  const riders = mvp.listClientRiders();
+  assert.equal(riders.length, 2);
+  assert.equal(riders[0].clientId, 103);
+  assert.equal(riders[0].answers.pressure, 'глубокая');
+  assert.equal(riders[0].masseurNotes, 'бережно в шее');
+  assert.equal(riders[1].clientId, 101);
+  assert.deepEqual(riders[1].answers.zones, ['спина']);
+});

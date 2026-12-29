@@ -27,7 +27,7 @@ const ADMIN_TAB_GROUPS = Object.freeze([
   {
     label: 'гости',
     tabs: [
-      { id: 'rider', label: 'райдер' },
+      { id: 'rider', label: 'райдеры' },
       { id: 'hints', label: 'намёки' },
       { id: 'loyalty', label: 'лояльность' },
       { id: 'push', label: 'пуши' },
@@ -118,6 +118,9 @@ export class IstinaAdmin extends LitElement {
     certificates: { type: Array },
     masters: { type: Array },
     ratings: { type: Array },
+    riders: { type: Array },
+    riderSearchQuery: { type: String },
+    riderSubTab: { type: String },
     settings: { type: Object },
     redeemCode: { type: String },
     redeemPoints: { type: Number },
@@ -226,6 +229,9 @@ export class IstinaAdmin extends LitElement {
     this.certificates = [];
     this.masters = [];
     this.ratings = [];
+    this.riders = [];
+    this.riderSearchQuery = '';
+    this.riderSubTab = 'recent';
     this.settings = {
       siteTitle: 'Истина, студия спа и массажа',
       siteDescription:
@@ -470,6 +476,7 @@ export class IstinaAdmin extends LitElement {
         passkeysRes,
         reviewBonusRes,
         inventoryRes,
+        ridersRes,
       ] = await Promise.all([
         this._api('/api/istina/calendar'),
         this._api('/api/istina/clients/search', { method: 'POST', body: { query: '' } }),
@@ -487,6 +494,7 @@ export class IstinaAdmin extends LitElement {
         this._api('/api/auth/passkey/list').catch(() => ({ passkeys: [] })),
         this._api('/api/istina/review-bonus').catch(() => ({ claims: [] })),
         this._api('/api/istina/inventory').catch(() => ({ items: [], logs: [], summary: {} })),
+        this._api('/api/istina/riders').catch(() => ({ riders: [] })),
       ]);
       this.appointments = calendarRes?.appointments || [];
       this.clients = clientsRes.clients || [];
@@ -505,6 +513,7 @@ export class IstinaAdmin extends LitElement {
       this.services = servicesRes?.services || [];
       this.passkeys = passkeysRes?.passkeys || [];
       this.reviewBonusClaims = reviewBonusRes?.claims || [];
+      this.riders = ridersRes?.riders || [];
       this._applyInventoryPayload(inventoryRes);
       if (this.masters.length && !this.editMasterId) {
         this._selectMaster(this.masters[0]);
@@ -1848,6 +1857,72 @@ export class IstinaAdmin extends LitElement {
     }).format(new Date());
   }
 
+  _formatRiderDate(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (!Number.isFinite(d.getTime())) return '';
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(d);
+  }
+
+  _formatRiderEntries(answers) {
+    if (!answers || typeof answers !== 'object') return [];
+    const defaultLabels = {
+      pressure: 'сила массажа',
+      zones: 'акцент',
+      silence: 'формат сеанса',
+      free_note: 'пожелания',
+      temperature: 'температура',
+      aroma: 'аромат',
+    };
+    const templateMap = new Map();
+    const optionLabelMap = new Map();
+    for (const step of this.settings?.riderTemplate || []) {
+      if (!step?.id) continue;
+      const cleanTitle = String(step.title || '')
+        .replace(/\n+/g, ' ')
+        .replace(/\?+$/, '')
+        .trim();
+      if (cleanTitle) templateMap.set(step.id, cleanTitle);
+      if (Array.isArray(step.options)) {
+        const sub = new Map();
+        for (const opt of step.options) {
+          if (opt && typeof opt === 'object' && opt.id && opt.title) {
+            sub.set(String(opt.id), String(opt.title));
+          }
+        }
+        if (sub.size) optionLabelMap.set(step.id, sub);
+      }
+    }
+    const builtInValues = {
+      silence: 'в тишине',
+      talk: 'можно пообщаться',
+    };
+    const entries = [];
+    for (const [key, rawVal] of Object.entries(answers)) {
+      let text = '';
+      if (Array.isArray(rawVal)) {
+        text = rawVal.map((v) => String(v ?? '').trim()).filter(Boolean).join(', ');
+      } else {
+        const str = String(rawVal ?? '').trim();
+        if (str) {
+          const optMap = optionLabelMap.get(key);
+          text = optMap?.get(str) || builtInValues[str] || str;
+        }
+      }
+      if (!text) continue;
+      entries.push({
+        label: templateMap.get(key) || defaultLabels[key] || key,
+        value: text,
+      });
+    }
+    return entries;
+  }
+
   render() {
     if (!this.authenticated) return this._renderLogin();
 
@@ -1858,6 +1933,7 @@ export class IstinaAdmin extends LitElement {
 
     const tabBadges = {
       calendar: todayApptsCount,
+      rider: this.riders.length,
       hints: this.hints.filter((h) => h.status === 'new').length,
       inventory: this.inventorySummary?.lowStockCount || 0,
     };
@@ -2480,6 +2556,112 @@ export class IstinaAdmin extends LitElement {
 
           ${this.activeTab === 'rider'
             ? html`
+                <div class="admin-stack">
+                  <div class="admin-rider-subbar">
+                    <div class="admin-row-actions">
+                      <button
+                        type="button"
+                        class="admin-chip ${this.riderSubTab !== 'builder' ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.riderSubTab = 'recent';
+                        }}
+                      >
+                        последние райдеры (${this.riders.length})
+                      </button>
+                      <button
+                        type="button"
+                        class="admin-chip ${this.riderSubTab === 'builder' ? 'is-on' : ''}"
+                        @click=${() => {
+                          this.riderSubTab = 'builder';
+                        }}
+                      >
+                        конструктор вопросов
+                      </button>
+                    </div>
+                  </div>
+
+                  ${this.riderSubTab !== 'builder'
+                    ? html`
+                        <div class="admin-card admin-stack">
+                          <div class="admin-rider-head">
+                            <div>
+                              <h2 class="admin-h2">последние заполненные райдеры</h2>
+                              <p class="admin-sub">
+                                имя гостя, последние 4 цифры телефона и актуальные предпочтения перед сеансом
+                              </p>
+                            </div>
+                            <input
+                              class="admin-input admin-rider-search"
+                              type="search"
+                              placeholder="поиск по имени или 4 цифрам"
+                              .value=${this.riderSearchQuery}
+                              @input=${(e) => {
+                                this.riderSearchQuery = e.target.value;
+                              }}
+                            />
+                          </div>
+
+                          <div class="admin-list">
+                            ${(() => {
+                              const q = String(this.riderSearchQuery || '').trim().toLowerCase();
+                              const filtered = q
+                                ? this.riders.filter(
+                                    (r) =>
+                                      String(r.clientName || '').toLowerCase().includes(q) ||
+                                      String(r.phoneLast4 || '').includes(q),
+                                  )
+                                : this.riders;
+                              if (!filtered.length) {
+                                return html`<div class="admin-empty">
+                                  ${q ? 'ничего не найдено по этому запросу' : 'заполненных райдеров пока нет'}
+                                </div>`;
+                              }
+                              return filtered.map((r) => {
+                                const entries = this._formatRiderEntries(r.answers);
+                                const dateLabel = this._formatRiderDate(r.updatedAt);
+                                return html`
+                                  <div class="admin-rider-card">
+                                    <div class="admin-rider-card-top">
+                                      <div class="admin-rider-guest">
+                                        <span class="admin-row-title">${r.clientName || 'гость'}</span>
+                                        ${r.phoneLast4
+                                          ? html`<span class="admin-rider-last4">**** ${r.phoneLast4}</span>`
+                                          : html`<span class="admin-rider-last4 is-muted">без номера</span>`}
+                                      </div>
+                                      ${dateLabel
+                                        ? html`<span class="admin-row-meta">${dateLabel}</span>`
+                                        : nothing}
+                                    </div>
+                                    ${entries.length
+                                      ? html`
+                                          <div class="admin-rider-answers">
+                                            ${entries.map(
+                                              (entry) => html`
+                                                <div class="admin-rider-answer-item">
+                                                  <span class="admin-rider-answer-k">${entry.label}</span>
+                                                  <span class="admin-rider-answer-v">${entry.value}</span>
+                                                </div>
+                                              `,
+                                            )}
+                                          </div>
+                                        `
+                                      : nothing}
+                                    ${r.masseurNotes
+                                      ? html`
+                                          <div class="admin-rider-note">
+                                            <span class="admin-rider-answer-k">заметка массажисту</span>
+                                            <span class="admin-rider-answer-v">${r.masseurNotes}</span>
+                                          </div>
+                                        `
+                                      : nothing}
+                                  </div>
+                                `;
+                              });
+                            })()}
+                          </div>
+                        </div>
+                      `
+                    : html`
                 <div class="admin-grid-2">
                   <form class="admin-card admin-stack" @submit=${this._handleSaveSettings}>
                     <h2 class="admin-h2">конструктор райдера гостя</h2>
@@ -2689,6 +2871,8 @@ export class IstinaAdmin extends LitElement {
                       ></istina-rider-flow>
                     </div>
                   </div>
+                </div>
+                    `}
                 </div>
               `
             : nothing}
