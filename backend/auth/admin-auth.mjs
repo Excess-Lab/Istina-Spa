@@ -33,7 +33,7 @@ function normalizeRole(role, fallback = 'viewer') {
   return ADMIN_ROLES.includes(role) ? role : fallback;
 }
 
-export function createAdminAuth({ keyRing, env = process.env, totpVerifier = createTotpVerifier() } = {}) {
+export function createAdminAuth({ keyRing, env = process.env, totpVerifier = createTotpVerifier(), pool = null } = {}) {
   if (!keyRing) {
     throw new Error('KeyRing is required for createAdminAuth.');
   }
@@ -179,6 +179,25 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
 
   const revokedSessions = new Map();
 
+  async function hydrateRevokedSessions() {
+    if (!pool) return;
+    try {
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS admin_revoked_sessions (
+          session_id TEXT PRIMARY KEY,
+          expires_at TIMESTAMPTZ NOT NULL
+        )`,
+      );
+      await pool.query('DELETE FROM admin_revoked_sessions WHERE expires_at <= NOW()');
+      const res = await pool.query('SELECT session_id, expires_at FROM admin_revoked_sessions');
+      for (const row of res.rows) {
+        revokedSessions.set(String(row.session_id), new Date(row.expires_at).getTime());
+      }
+    } catch (err) {
+      console.error('[admin-auth] hydrateRevokedSessions error:', err?.message || err);
+    }
+  }
+
   function pruneRevokedSessions(nowMs = Date.now()) {
     for (const [sid, exp] of revokedSessions.entries()) {
       if (exp <= nowMs) revokedSessions.delete(sid);
@@ -188,8 +207,19 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
   function revokeSession(session, nowMs = Date.now()) {
     if (!session || !session.sessionId) return;
     pruneRevokedSessions(nowMs);
+    const sid = String(session.sessionId);
     const expMs = Number(session.expiresAt) || nowMs + getSessionTtlMs();
-    revokedSessions.set(String(session.sessionId), expMs);
+    revokedSessions.set(sid, expMs);
+    if (pool) {
+      pool
+        .query(
+          `INSERT INTO admin_revoked_sessions (session_id, expires_at)
+           VALUES ($1, to_timestamp($2 / 1000.0))
+           ON CONFLICT (session_id) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
+          [sid, expMs],
+        )
+        .catch(() => {});
+    }
   }
 
   function createSession(user, nowMs = Date.now()) {
@@ -297,6 +327,7 @@ export function createAdminAuth({ keyRing, env = process.env, totpVerifier = cre
     authenticate,
     createSession,
     revokeSession,
+    hydrateRevokedSessions,
     clearSessionCookies,
     readSessionFromHeaders,
     verifyCsrfFromHeaders,

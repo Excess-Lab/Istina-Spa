@@ -10,12 +10,17 @@ import { parseCookies, serializeCookie } from './cookies.mjs';
 
 export const PASSKEY_CHALLENGE_COOKIE = 'istina_passkey_challenge';
 
-export function createPasskeyChallengeStore({ ttlMs = 5 * 60 * 1000, isProduction = false } = {}) {
+export function createPasskeyChallengeStore({ ttlMs = 5 * 60 * 1000, isProduction = false, maxPending = 10000 } = {}) {
   const pending = new Map();
 
   function prune(nowMs) {
     for (const [id, entry] of pending) {
       if (entry.expiresAt <= nowMs) pending.delete(id);
+    }
+    while (pending.size >= maxPending) {
+      const oldestKey = pending.keys().next().value;
+      if (oldestKey === undefined) break;
+      pending.delete(oldestKey);
     }
   }
 

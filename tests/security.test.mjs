@@ -132,13 +132,23 @@ test('Security: IDOR-изоляция клиентов, поддельная к�
     assert.equal(aliceExport.profile.fullName, 'Алиса');
     assert.notEqual(aliceExport.profile.id, bob.id);
 
+    // Blind SSRF на localhost/недоверенный домен в production блокируется (#76)
+    const ssrfRes = await fetch(`${srv.baseUrl}/api/client/push/subscribe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+      body: JSON.stringify({
+        subscription: { endpoint: 'http://127.0.0.1:8787/internal', keys: { p256dh: 'p', auth: 'a' } },
+      }),
+    });
+    assert.equal(ssrfRes.status, 400);
+
     // Попытка подставить чужой clientId в push/subscribe игнорируется
     const subRes = await fetch(`${srv.baseUrl}/api/client/push/subscribe`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: srv.baseUrl },
       body: JSON.stringify({
         clientId: bob.id,
-        subscription: { endpoint: 'https://push.example/anon', keys: { p256dh: 'p', auth: 'a' } },
+        subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/anon', keys: { p256dh: 'p', auth: 'a' } },
       }),
     });
     assert.equal(subRes.status, 201);

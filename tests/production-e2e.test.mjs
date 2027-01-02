@@ -437,7 +437,7 @@ test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/expor
     assert.equal(exported.profile.weightKg, 54);
     assert.equal(exported.profile.onboardingCompleted, true);
 
-    // Выход из аккаунта сбрасывает клиентскую куку
+    // Выход из аккаунта сбрасывает и серверно отзывает клиентскую куку
     const logoutRes = await fetch(`${srv.baseUrl}/api/client/logout`, {
       method: 'POST',
       headers: { cookie: clientCookie, origin: srv.baseUrl },
@@ -446,10 +446,18 @@ test('E2E Client Privacy & Logout: /api/client/logout, /api/client/privacy/expor
     const setCookieLogout = logoutRes.headers.get('set-cookie') || '';
     assert.match(setCookieLogout, /istina_client_session=.*Max-Age=0/i);
 
-    // Удаление и анонимизация профиля
-    const delRes = await fetch(`${srv.baseUrl}/api/client/privacy/delete`, {
+    // Отозванная кука больше не принимается на чувствительных маршрутах (#80)
+    const afterLogoutRes = await fetch(`${srv.baseUrl}/api/client/privacy/delete`, {
       method: 'POST',
       headers: { cookie: clientCookie, origin: srv.baseUrl },
+    });
+    assert.equal(afterLogoutRes.status, 401);
+
+    // Повторный вход и удаление/анонимизация профиля
+    const freshCookie = yandexOAuth.createClientSessionCookie(client.id, Date.now() + 1000).split(';')[0];
+    const delRes = await fetch(`${srv.baseUrl}/api/client/privacy/delete`, {
+      method: 'POST',
+      headers: { cookie: freshCookie, origin: srv.baseUrl },
     });
     assert.equal(delRes.status, 200);
     const delData = await delRes.json();

@@ -157,6 +157,14 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     };
   }
 
+  const revokedClientSessions = new Map();
+
+  function revokeClientSession(clientId, nowMs = Date.now()) {
+    const cid = Number(clientId);
+    if (!Number.isFinite(cid) || cid <= 0) return;
+    revokedClientSessions.set(cid, nowMs);
+  }
+
   function createClientSessionCookie(clientId, nowMs = Date.now()) {
     const token = signToken(
       keyRing,
@@ -192,7 +200,10 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
       nowMs,
     });
     if (!data || !Number.isFinite(Number(data.clientId))) return null;
-    return { clientId: Number(data.clientId), issuedAt: data.iat, expiresAt: data.exp };
+    const cid = Number(data.clientId);
+    const revokedAt = revokedClientSessions.get(cid);
+    if (revokedAt && Number(data.iat || 0) <= revokedAt) return null;
+    return { clientId: cid, issuedAt: data.iat, expiresAt: data.exp };
   }
 
   return Object.freeze({
@@ -203,6 +214,7 @@ export function createYandexOAuth({ keyRing, env = process.env, fetchImpl = fetc
     exchangeCodeForProfile,
     createClientSessionCookie,
     clearClientSessionCookie,
+    revokeClientSession,
     readClientSessionFromHeaders,
     endpoints: Object.freeze({
       authorize: YANDEX_AUTHORIZE_URL,

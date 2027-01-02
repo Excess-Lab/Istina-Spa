@@ -1,10 +1,13 @@
 /*
   Ограничитель частоты запросов (sliding window) для входа и чувствительных маршрутов.
 */
-export function createRateLimiter({ maxAttempts = 10, windowMs = 15 * 60 * 1000 } = {}) {
+export function createRateLimiter({ maxAttempts = 10, windowMs = 15 * 60 * 1000, maxKeys = 10000 } = {}) {
   const buckets = new Map();
+  let lastPruneMs = 0;
 
   function prune(nowMs) {
+    if (nowMs - lastPruneMs < 5000 && buckets.size < maxKeys) return;
+    lastPruneMs = nowMs;
     for (const [key, timestamps] of buckets) {
       const fresh = timestamps.filter((ts) => ts > nowMs - windowMs);
       if (fresh.length) {
@@ -12,6 +15,11 @@ export function createRateLimiter({ maxAttempts = 10, windowMs = 15 * 60 * 1000 
       } else {
         buckets.delete(key);
       }
+    }
+    while (buckets.size > maxKeys) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      buckets.delete(oldestKey);
     }
   }
 

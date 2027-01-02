@@ -104,12 +104,16 @@ function getClientIp(req) {
   return remote;
 }
 
-function isSameOriginRequest(req) {
+function isSameOriginRequest(req, { requireHeaders = false } = {}) {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (secFetchSite && !['same-origin', 'none'].includes(secFetchSite)) {
     return false;
   }
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim().toLowerCase();
+  const trustedProxy = isTrustedProxyAddress(req.socket?.remoteAddress);
+  const rawHost = trustedProxy
+    ? req.headers['x-forwarded-host'] || req.headers.host || ''
+    : req.headers.host || '';
+  const host = String(rawHost).trim().toLowerCase();
   const origin = String(req.headers.origin || '').trim();
   if (origin) {
     if (!host) return false;
@@ -128,7 +132,8 @@ function isSameOriginRequest(req) {
       return false;
     }
   }
-  return true;
+  if (secFetchSite === 'same-origin') return true;
+  return !requireHeaders;
 }
 
 const BIRTH_DATE_RE = /^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])$/;
@@ -150,11 +155,15 @@ export function createApp({
     (env.DATABASE_URL
       ? createPostgresStore({ keyRing: ring, connectionString: env.DATABASE_URL })
       : createMemoryStore({ keyRing: ring }));
-  const auth = adminAuth || createAdminAuth({ keyRing: ring, env });
+  const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
+  const auth = adminAuth || createAdminAuth({ keyRing: ring, env, pool: pgPool });
   try {
     auth.loadConfiguredUsers();
   } catch (err) {
     console.error('[admin-auth] Конфигурация админов неверна, вход вернёт 500:', err.message);
+  }
+  if (typeof auth.hydrateRevokedSessions === 'function') {
+    auth.hydrateRevokedSessions().catch(() => {});
   }
   const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   const challenges = passkeyChallenges || createPasskeyChallengeStore({ isProduction: isProd });
@@ -162,8 +171,8 @@ export function createApp({
   const oauthLimiter = createRateLimiter({ maxAttempts: 30, windowMs: 15 * 60 * 1000 });
   const hintLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
   const claimLimiter = createRateLimiter({ maxAttempts: 20, windowMs: 15 * 60 * 1000 });
+  const clientMutationLimiter = createRateLimiter({ maxAttempts: 60, windowMs: 15 * 60 * 1000 });
   const yandexOAuth = providedYandexOAuth || createYandexOAuth({ keyRing: ring, env });
-  const pgPool = typeof dataStore.getPool === 'function' ? dataStore.getPool() : null;
   const mvp = createMvpExtension({ keyRing: ring, pool: pgPool });
   const mvpHydratePromise = pgPool
     ? mvp.hydrateFromPostgres().catch((err) => {
@@ -174,7 +183,6 @@ export function createApp({
   const ICON_MIME_TO_EXT = Object.freeze({
     'image/png': 'png',
     'image/webp': 'webp',
-    'image/svg+xml': 'svg',
     'image/x-icon': 'ico',
     'image/vnd.microsoft.icon': 'ico',
   });
@@ -189,12 +197,6 @@ export function createApp({
     if (ext === 'png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
     if (ext === 'webp') return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
     if (ext === 'ico') return buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00;
-    if (ext === 'svg') {
-      const txt = buf.toString('utf8');
-      if (!/<svg[\s>]/i.test(txt)) return false;
-      if (/<script[\s>]|on[a-z]+\s*=|javascript:/i.test(txt)) return false;
-      return true;
-    }
     return false;
   }
   function resolveClientOrigin() {
@@ -417,17 +419,39 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/visit-rating') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = clientMutationLimiter.consume(`rating:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many requests. Please retry later.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (isProd && !clientSession) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
+        const activeClient = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        if (clientSession && (!activeClient || activeClient.anonymizedAt)) {
+          return sendJson(res, 401, { error: 'Client session is no longer active.' }, { 'set-cookie': yandexOAuth.clearClientSessionCookie() });
+        }
         const body = await readJsonBody(req);
+        let safeAppointmentId = null;
+        if (body.appointmentId != null && body.appointmentId !== '') {
+          const aid = Number(body.appointmentId);
+          if (clientSession && Number.isFinite(aid)) {
+            const allAppts = await dataStore.listAppointments();
+            const match = allAppts.find((a) => Number(a.id) === aid && Number(a.clientId) === Number(clientSession.clientId));
+            if (!match) {
+              return sendJson(res, 403, { error: 'Appointment does not belong to current client.' });
+            }
+            safeAppointmentId = aid;
+          } else if (Number.isFinite(aid)) {
+            safeAppointmentId = aid;
+          }
+        }
         const rating = mvp.createVisitRating({
           clientId: clientSession?.clientId || null,
-          appointmentId: body.appointmentId || null,
+          appointmentId: safeAppointmentId,
           score: body.score,
           comment: body.comment || '',
         });
@@ -435,12 +459,20 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/rider') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = clientMutationLimiter.consume(`rider:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many requests. Please retry later.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (isProd && !clientSession) {
           return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const activeClient = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        if (clientSession && (!activeClient || activeClient.anonymizedAt)) {
+          return sendJson(res, 401, { error: 'Client session is no longer active.' }, { 'set-cookie': yandexOAuth.clearClientSessionCookie() });
         }
         const body = await readJsonBody(req);
         const saved = mvp.saveClientRider(clientSession?.clientId || 0, {
@@ -452,7 +484,8 @@ export function createApp({
 
       if (method === 'GET' && path === '/api/client/dashboard') {
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
-        const client = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        const rawClient = clientSession ? await dataStore.getClientById(clientSession.clientId) : null;
+        const client = rawClient && !rawClient.anonymizedAt ? rawClient : null;
         const cid = client ? client.id : null;
         const settings = mvp.getSettings();
         const masters = mvp.listMasters().filter((m) => m.isActive);
@@ -640,15 +673,24 @@ export function createApp({
           return sendJson(res, 200, { authenticated: false, client: null });
         }
         const client = await dataStore.getClientById(clientSession.clientId);
-        if (!client) {
-          return sendJson(res, 200, { authenticated: false, client: null });
+        if (!client || client.anonymizedAt) {
+          return sendJson(
+            res,
+            200,
+            { authenticated: false, client: null },
+            { 'set-cookie': yandexOAuth.clearClientSessionCookie() },
+          );
         }
         return sendJson(res, 200, { authenticated: true, client });
       }
 
       if (method === 'POST' && path === '/api/client/logout') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
+        if (clientSession && typeof yandexOAuth.revokeClientSession === 'function') {
+          yandexOAuth.revokeClientSession(clientSession.clientId);
         }
         return sendJson(
           res,
@@ -685,12 +727,15 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/privacy/delete') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const result = await dataStore.anonymizeClientById(clientSession.clientId);
+        if (typeof yandexOAuth.revokeClientSession === 'function') {
+          yandexOAuth.revokeClientSession(clientSession.clientId);
+        }
         mvp.purgeClientCache(clientSession.clientId);
         pushService.removeByClientId(clientSession.clientId);
         await safeWriteAuditLog({
@@ -712,12 +757,19 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/review-bonus/claim') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = clientMutationLimiter.consume(`review-bonus:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many requests. Please retry later.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         if (!clientSession) return sendJson(res, 401, { error: 'Client login is required.' });
         const client = await dataStore.getClientById(clientSession.clientId);
+        if (!client || client.anonymizedAt) {
+          return sendJson(res, 401, { error: 'Client session is no longer active.' }, { 'set-cookie': yandexOAuth.clearClientSessionCookie() });
+        }
         const yp = client?.metadata?.yandexProfile || {};
         const claim = mvp.submitReviewBonusClaim({
           clientId: clientSession.clientId,
@@ -813,8 +865,12 @@ export function createApp({
       }
 
       if (method === 'POST' && path === '/api/client/push/subscribe') {
-        if (!isSameOriginRequest(req)) {
+        if (!isSameOriginRequest(req, { requireHeaders: isProd })) {
           return sendJson(res, 403, { error: 'Cross-site request rejected.' });
+        }
+        const rate = clientMutationLimiter.consume(`push-sub:${ip}`);
+        if (!rate.allowed) {
+          return sendJson(res, 429, { error: 'Too many requests. Please retry later.' });
         }
         const clientSession = yandexOAuth.readClientSessionFromHeaders(req.headers);
         const body = await readJsonBody(req);
@@ -1364,6 +1420,7 @@ export function createApp({
 
         // Gift Hints («Намекнуть»)
         if (method === 'GET' && path === '/api/istina/hints') {
+          await audit('hints.list', 'gift_hint', null, ['senderName', 'recipientPhone']);
           return sendJson(res, 200, { hints: mvp.listGiftHints() });
         }
         const hintMatch = /^\/api\/istina\/hints\/(\d+)$/.exec(path);
@@ -1470,6 +1527,7 @@ export function createApp({
               };
             }),
           );
+          await audit('review_bonus.list', 'review_bonus', null, ['clientName', 'yandexEmail']);
           return sendJson(res, 200, { claims: enriched });
         }
         const reviewResolveMatch = /^\/api\/istina\/review-bonus\/(\d+)\/resolve$/.exec(path);
@@ -1512,6 +1570,7 @@ export function createApp({
 
         // Visit ratings («как вам визит?»)
         if (method === 'GET' && path === '/api/istina/ratings') {
+          await audit('ratings.list', 'visit_rating', null, ['score', 'comment']);
           return sendJson(res, 200, { ratings: mvp.listVisitRatings() });
         }
 
@@ -1536,6 +1595,7 @@ export function createApp({
               };
             }),
           );
+          await audit('riders.list', 'client_rider', null, ['clientName', 'phoneLast4', 'answers']);
           return sendJson(res, 200, { riders: resolved.filter(Boolean) });
         }
 

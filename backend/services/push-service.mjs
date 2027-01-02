@@ -116,6 +116,37 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
     };
   }
 
+  const TRUSTED_PUSH_HOSTS = [
+    'fcm.googleapis.com',
+    'android.googleapis.com',
+    'web.push.apple.com',
+    'updates.push.services.mozilla.com',
+    'push.services.mozilla.com',
+    'notify.windows.com',
+    'wns.windows.com',
+    'push.api.opera.com',
+    'push.yandex.ru',
+  ];
+  const MAX_SUBSCRIPTIONS = 5000;
+
+  function isAllowedPushEndpoint(rawEndpoint) {
+    let parsed;
+    try {
+      parsed = new URL(rawEndpoint);
+    } catch {
+      return false;
+    }
+    const isProd = (env.NODE_ENV || process.env.NODE_ENV) === 'production';
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    if (isProd) {
+      if (parsed.protocol !== 'https:' || isLocal) return false;
+      return TRUSTED_PUSH_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+    }
+    if (parsed.protocol === 'https:') return true;
+    return parsed.protocol === 'http:' && isLocal;
+  }
+
   function subscribe({ clientId = null, audience = 'client', subscription, userAgent = '' } = {}) {
     const endpoint = String(subscription?.endpoint || '').trim();
     const p256dh = String(subscription?.keys?.p256dh || '').trim();
@@ -125,14 +156,18 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
       err.statusCode = 400;
       throw err;
     }
-    if (!/^https:\/\//i.test(endpoint) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(endpoint)) {
-      const err = new Error('Endpoint push-подписки должен использовать HTTPS.');
+    if (!isAllowedPushEndpoint(endpoint)) {
+      const err = new Error('Недопустимый endpoint push-подписки.');
       err.statusCode = 400;
       throw err;
     }
 
     const hash = endpointHash(endpoint);
     const existing = subscriptions.get(hash);
+    if (!existing && subscriptions.size >= MAX_SUBSCRIPTIONS) {
+      const oldestKey = subscriptions.keys().next().value;
+      if (oldestKey) subscriptions.delete(oldestKey);
+    }
     const normalized = { endpoint, keys: { p256dh, auth } };
     const safeAudience = audience === 'admin' ? 'admin' : 'client';
     const record = {
@@ -197,7 +232,7 @@ export function createPushService({ keyRing, env = process.env, senderFn = null,
       err.statusCode = 400;
       throw err;
     }
-    if (!cleanUrl.startsWith('/') || cleanUrl.startsWith('//')) {
+    if (!/^\/(?![/\\])/.test(cleanUrl)) {
       const err = new Error('Ссылка перехода должна быть относительной (например /).');
       err.statusCode = 400;
       throw err;

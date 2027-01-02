@@ -109,11 +109,21 @@ export function createMvpExtension({ keyRing, pool = null }) {
     if (Number.isFinite(n) && n >= nextId) nextId = n + 1;
   };
 
+  let pgErrorCount = 0;
+  let lastPgError = null;
+
   function pgExec(sql, params = []) {
-    if (!pool) return;
-    pool.query(sql, params).catch((err) => {
+    if (!pool) return Promise.resolve();
+    return pool.query(sql, params).catch((err) => {
+      pgErrorCount += 1;
+      lastPgError = { message: err?.message || String(err), at: new Date().toISOString() };
       console.error('[mvp-pg] query error:', err.message);
+      return null;
     });
+  }
+
+  function getPgDiagnostics() {
+    return { pgErrorCount, lastPgError };
   }
 
   let settings = structuredClone(DEFAULT_STUDIO_SETTINGS);
@@ -1122,6 +1132,15 @@ export function createMvpExtension({ keyRing, pool = null }) {
     for (const cert of certificates.values()) {
       if (cert.clientId === cid) cert.clientId = null;
     }
+    for (const [id, r] of ratings.entries()) {
+      if (r.clientId === cid) ratings.delete(id);
+    }
+    for (const h of rawHints.values()) {
+      if (h.senderClientId === cid) {
+        h.senderClientId = null;
+        h.senderNameEnc = null;
+      }
+    }
     loyaltyAccounts.delete(cid);
     let broadcastChanged = false;
     for (const readers of broadcastReadBy.values()) {
@@ -1548,6 +1567,7 @@ export function createMvpExtension({ keyRing, pool = null }) {
 
   return {
     hydrateFromPostgres,
+    getPgDiagnostics,
     getSettings,
     updateSettings,
     listMasters,

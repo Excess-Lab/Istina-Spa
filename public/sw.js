@@ -30,9 +30,21 @@ self.addEventListener('push', (event) => {
   );
 });
 
+function resolveSafeTargetUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '/'), self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch {
+    // ignore malformed url
+  }
+  return '/';
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/';
+  const targetUrl = resolveSafeTargetUrl(event.notification?.data?.url || '/');
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

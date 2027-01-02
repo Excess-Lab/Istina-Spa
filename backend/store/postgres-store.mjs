@@ -138,11 +138,12 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
     const normalizedPhone = normalizePhone(phone);
     const normalizedEmail = normalizeEmail(email);
 
-    // Если клиента ранее завели в CRM по телефону, привязываем Yandex ID к существующей записи вместо 500 UNIQUE violation
+    // Если клиента ранее завели в CRM по телефону (без привязанного Yandex ID), привязываем Yandex ID к существующей записи.
+    // Защита от Account Takeover (#75): никогда не перезаписываем уже привязанный yandex_id_bidx!
     if (normalizedPhone) {
       const phoneCandidates = computeBlindIndexCandidates(keyRing, normalizedPhone, { context: 'clients:phone' });
       const byPhone = await db.query(
-        'SELECT * FROM clients WHERE phone_bidx = ANY($1) AND anonymized_at IS NULL LIMIT 1',
+        'SELECT * FROM clients WHERE phone_bidx = ANY($1) AND yandex_id_bidx IS NULL AND anonymized_at IS NULL LIMIT 1',
         [phoneCandidates],
       );
       if (byPhone.rows.length) {
@@ -596,6 +597,12 @@ export function createPostgresStore({ keyRing, pool, connectionString }) {
       ],
     );
     await db.query('UPDATE submissions SET consent_revoked_at = NOW() WHERE client_id = $1 AND consent_revoked_at IS NULL', [client.id]);
+    await db.query('DELETE FROM submission_answers WHERE submission_id IN (SELECT id FROM submissions WHERE client_id = $1)', [client.id]).catch(() => {});
+    await db.query('UPDATE appointments SET notes_enc = NULL WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM visit_ratings WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('UPDATE gift_hints SET sender_client_id = NULL, sender_name_enc = NULL WHERE sender_client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM ai_recommendations WHERE client_id = $1', [client.id]).catch(() => {});
+    await db.query('DELETE FROM ai_conversations WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM client_riders WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM client_notifications WHERE client_id = $1', [client.id]).catch(() => {});
     await db.query('DELETE FROM push_subscriptions WHERE client_id = $1', [client.id]).catch(() => {});
