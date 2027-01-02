@@ -5314,19 +5314,6 @@ edinstvo-glass-group.home-nav-wrap::after {
   filter: brightness(0.62) saturate(0.86);
 }
 
-:root[data-theme='dark'] .home-carousel-card,
-:root[data-theme='dark'] .home-card,
-:root[data-theme='dark'] .home-quick-card,
-:root[data-theme='dark'] .profile-metric-pill,
-:root[data-theme='dark'] .profile-rider-single,
-:root[data-theme='dark'] .privacy-white-card,
-:root[data-theme='dark'] .program-visual-card,
-:root[data-theme='dark'] .health-card,
-:root[data-theme='dark'] .history-row,
-:root[data-theme='dark'] .loyalty-tier-card {
-  border: 1px solid rgba(255, 245, 238, 0.065);
-}
-
 :root[data-theme='dark'] .profile-metric-lbl {
   color: rgba(247, 243, 239, 0.54);
 }
