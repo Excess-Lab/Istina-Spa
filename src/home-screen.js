@@ -2792,6 +2792,27 @@ export class IstinaHome extends LitElement {
           <div class="privacy-white-card">
             <div class="priv-toggle-row">
               <div class="priv-row-col">
+                <div class="priv-row-title">фото профиля</div>
+                <div class="priv-row-sub">хранится только на этом устройстве</div>
+              </div>
+              <div class="priv-photo-actions">
+                <label for="istina-avatar-input" class="priv-mini-btn">
+                  ${this.privateAvatarUrl ? 'изменить' : 'выбрать'}
+                </label>
+                ${this.privateAvatarUrl
+                  ? html`
+                      <button type="button" class="priv-mini-btn priv-mini-btn--ghost" @click=${this._clearPrivateAvatar}>
+                        убрать
+                      </button>
+                    `
+                  : nothing}
+              </div>
+            </div>
+          </div>
+
+          <div class="privacy-white-card">
+            <div class="priv-toggle-row">
+              <div class="priv-row-col">
                 <div class="priv-row-title">push уведомления</div>
                 <div class="priv-row-sub">напоминания о визитах и ритуалах</div>
               </div>
@@ -3578,16 +3599,8 @@ export class IstinaHome extends LitElement {
 
     return html`
       <div class="profile-stack profile-tg-stack home-tab-view">
-        <input
-          id="istina-avatar-input"
-          class="sr-only-input"
-          type="file"
-          accept="image/*"
-          @change=${this._onAvatarSelect}
-        />
-
-        <!-- Telegram-шапка профиля с крупным фото и стеклянными капсулами -->
-        <div class="tg-profile-hero ${this.privateAvatarUrl ? 'has-photo' : ''}">
+        <!-- Бесшовная фото-шапка гостя от края до края шторки (тап — сменить фото) -->
+        <label for="istina-avatar-input" class="tg-profile-hero ${this.privateAvatarUrl ? 'has-photo' : ''}">
           ${this.privateAvatarUrl
             ? html`<img class="tg-profile-photo" src=${this.privateAvatarUrl} alt="" />`
             : html`
@@ -3596,134 +3609,78 @@ export class IstinaHome extends LitElement {
                 </div>
               `}
           <div class="tg-profile-scrim" aria-hidden="true"></div>
-
-          <div class="tg-profile-topbar">
-            <button
-              type="button"
-              class="tg-glass-cap tg-glass-back"
-              aria-label="на главную"
-              @click=${() => {
-                triggerStepHaptic();
-                this.activeTab = 'home';
-              }}
-            >
-              ‹
-            </button>
-            <div class="tg-profile-top-right">
-              ${this.privateAvatarUrl
-                ? html`
-                    <button
-                      type="button"
-                      class="tg-glass-cap tg-glass-text"
-                      @click=${this._clearPrivateAvatar}
-                    >
-                      убрать
-                    </button>
-                  `
-                : nothing}
-              <label for="istina-avatar-input" class="tg-glass-cap tg-glass-text">
-                ${this.privateAvatarUrl ? 'изм.' : 'фото'}
-              </label>
-            </div>
-          </div>
-
           <div class="tg-profile-identity">
             <div class="tg-profile-name">${displayName}</div>
             <div class="tg-profile-status">кэшбэк ${tierPercent}%, ${pointsText}</div>
           </div>
-        </div>
+        </label>
 
-        <!-- Быстрые действия в ряд (как в Telegram iOS) -->
-        <div class="tg-quick-actions">
+        <!-- Родная стилистика Истины: воздух, 2 пилюли, анкета, быстрые карточки -->
+        <div class="profile-tg-body">
+          <div class="profile-metrics-row">
+            <button
+              type="button"
+              class="profile-metric-pill"
+              @click=${() => {
+                triggerStepHaptic();
+                this._openSheet('body-metrics');
+              }}
+            >
+              <span class="profile-metric-lbl">рост</span>
+              <span class="profile-metric-val">${displayHeight}</span>
+            </button>
+            <button
+              type="button"
+              class="profile-metric-pill"
+              @click=${() => {
+                triggerStepHaptic();
+                this._openSheet('body-metrics');
+              }}
+            >
+              <span class="profile-metric-lbl">вес</span>
+              <span class="profile-metric-val">${displayWeight}</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            class="tg-action-tile"
+            class="profile-rider-single"
             @click=${() => {
               triggerStepHaptic();
               this._openSheet('rider');
             }}
           >
-            <span class="tg-action-icon" aria-hidden="true">✦</span>
-            <span class="tg-action-label">райдер</span>
-          </button>
-          <button
-            type="button"
-            class="tg-action-tile"
-            @click=${() => {
-              triggerStepHaptic();
-              this._openSheet('loyalty');
-            }}
-          >
-            <span class="tg-action-icon" aria-hidden="true">${tierPercent}%</span>
-            <span class="tg-action-label">баллы</span>
-          </button>
-          <button
-            type="button"
-            class="tg-action-tile"
-            @click=${this._toggleQuickTheme}
-          >
-            <span class="tg-action-icon" aria-hidden="true">${this.isDarkTheme ? '☀' : '☾'}</span>
-            <span class="tg-action-label">${this.isDarkTheme ? 'светлая' : 'тёмная'}</span>
-          </button>
-          <button
-            type="button"
-            class="tg-action-tile"
-            @click=${() => {
-              triggerStepHaptic();
-              this._openSheet('privacy');
-            }}
-          >
-            <span class="tg-action-icon" aria-hidden="true">⚙</span>
-            <span class="tg-action-label">настройки</span>
-          </button>
-        </div>
-
-        <!-- Сгруппированная карточка параметров гостя -->
-        <div class="tg-info-card">
-          <button
-            type="button"
-            class="tg-info-row"
-            @click=${() => {
-              triggerStepHaptic();
-              this._openSheet('body-metrics');
-            }}
-          >
-            <span class="tg-info-key">рост и вес</span>
-            <span class="tg-info-val">${displayHeight}, ${displayWeight}</span>
-          </button>
-          <button
-            type="button"
-            class="tg-info-row"
-            @click=${() => {
-              triggerStepHaptic();
-              this._openSheet('rider');
-            }}
-          >
-            <span class="tg-info-key">анкета и предпочтения</span>
-            <span class="tg-info-val">
-              ${data.riderFilled ? 'заполнено, можно изменить' : 'заполнить для мастера'}
+            <span class="priv-row-title">анкета и предпочтения</span>
+            <span class="priv-row-sub">
+              ${data.riderFilled ? 'райдер гостя заполнен, можно изменить' : 'заполните предпочтения для мастера'}
             </span>
           </button>
-          <div class="tg-info-row tg-info-row--static">
-            <span class="tg-info-key">приватность фото</span>
-            <span class="tg-info-val">хранится только на этом устройстве</span>
-          </div>
-        </div>
 
-        <!-- Плитки абонементов и истории посещений -->
-        <div class="home-quick-row profile-links-row">
-          <button
-            type="button"
-            class="home-quick-card profile-link-card"
-            @click=${() => this._openSheet('subscription-details')}
-          >
-            <span class="home-quick-title">абонементы<br />и сертификаты</span>
-            <span class="home-quick-desc">активные и остаток</span>
-          </button>
-          <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('history')}>
-            <span class="home-quick-title">история<br />посещений</span>
-            <span class="home-quick-desc">прошлые визиты</span>
-          </button>
+          <div class="home-quick-row">
+            <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
+              <span class="home-quick-title">карта<br />лояльности</span>
+              <span class="home-quick-desc">${pointsText}, ${tierPercent}%</span>
+            </button>
+            <button
+              type="button"
+              class="home-quick-card"
+              @click=${() => this._openSheet('subscription-details')}
+            >
+              <span class="home-quick-title">абонементы<br />и сертификаты</span>
+              <span class="home-quick-desc">активные и остаток</span>
+            </button>
+          </div>
+
+          <div class="home-quick-row profile-links-row">
+            <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('history')}>
+              <span class="home-quick-title">история<br />посещений</span>
+              <span class="home-quick-desc">прошлые визиты</span>
+            </button>
+            <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('privacy')}>
+              <span class="home-quick-title">настройки и<br />приватность</span>
+              <span class="home-quick-desc">тема, фото, push, данные</span>
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -3744,6 +3701,13 @@ export class IstinaHome extends LitElement {
     const initial = getProfileInitial(this.guestName);
 
     return html`
+      <input
+        id="istina-avatar-input"
+        class="sr-only-input"
+        type="file"
+        accept="image/*"
+        @change=${this._onAvatarSelect}
+      />
       <section class="home-sheet" aria-label="главная страница истины">
         <div class="home-scroll">
           ${this.activeTab === 'home'

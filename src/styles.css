@@ -5131,21 +5131,39 @@ edinstvo-glass-group.home-nav-wrap::after {
   border: 0;
 }
 
+.home-scroll:has(.profile-tg-stack) {
+  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 112px);
+}
+
 .profile-tg-stack {
+  gap: 0;
+}
+
+.profile-tg-body {
+  padding: 6px 15px 0;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+}
+
+.profile-metric-pill {
+  border: none;
+  cursor: pointer;
+  text-align: left;
 }
 
 .tg-profile-hero {
   position: relative;
-  width: calc(100% + 24px);
-  margin: -12px -12px 2px;
-  height: 296px;
-  border-radius: 36px 36px 28px 28px;
+  width: 100%;
+  margin: 0;
+  height: 272px;
+  border-radius: 0;
   overflow: hidden;
-  background: linear-gradient(155deg, #68453e 0%, #462c27 54%, #261815 100%);
+  background: linear-gradient(160deg, #6b4840 0%, #432a25 58%, #221513 100%);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-end;
+  cursor: pointer;
 }
 
 .tg-profile-photo {
@@ -5164,17 +5182,17 @@ edinstvo-glass-group.home-nav-wrap::after {
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(circle at 28% 22%, rgba(255, 240, 230, 0.24), transparent 56%),
-    linear-gradient(155deg, #6d4a43 0%, #4a2f2a 60%, #2c1c19 100%);
+    radial-gradient(circle at 30% 20%, rgba(255, 240, 230, 0.22), transparent 58%),
+    linear-gradient(160deg, #6b4840 0%, #462d28 60%, #241715 100%);
 }
 
 .tg-profile-fallback-initial {
   font-family: var(--font-display);
-  font-size: 92px;
+  font-size: 96px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.2);
   letter-spacing: -0.04em;
-  transform: translateY(-16px);
+  transform: translateY(-18px);
   user-select: none;
 }
 
@@ -5184,71 +5202,23 @@ edinstvo-glass-group.home-nav-wrap::after {
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(18, 12, 10, 0.28) 0%,
-    rgba(18, 12, 10, 0.04) 36%,
-    rgba(18, 12, 10, 0.52) 76%,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 38%,
+    rgba(17, 14, 13, 0.42) 72%,
     var(--sheet-bg) 100%
   );
-}
-
-.tg-profile-topbar {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 16px 0;
-}
-
-.tg-profile-top-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tg-glass-cap {
-  height: 36px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(28, 22, 20, 0.42);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  color: #ffffff;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 200ms var(--ease-spring), background-color 200ms ease;
-}
-
-.tg-glass-cap:active {
-  transform: scale(0.94);
-}
-
-.tg-glass-back {
-  width: 36px;
-  font-family: var(--font-display);
-  font-size: 22px;
-  line-height: 1;
-  padding-bottom: 2px;
-}
-
-.tg-glass-text {
-  padding: 0 14px;
 }
 
 .tg-profile-identity {
   position: relative;
   z-index: 2;
   text-align: center;
-  padding: 0 20px 18px;
+  padding: 0 20px 22px;
 }
 
 .tg-profile-name {
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 27px;
   font-weight: 700;
   line-height: 1.08;
   letter-spacing: -0.02em;
@@ -5257,7 +5227,7 @@ edinstvo-glass-group.home-nav-wrap::after {
 
 .tg-profile-hero.has-photo .tg-profile-name {
   color: #ffffff;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.42);
 }
 
 .tg-profile-status {
@@ -5269,91 +5239,33 @@ edinstvo-glass-group.home-nav-wrap::after {
 
 .tg-profile-hero.has-photo .tg-profile-status {
   color: rgba(255, 255, 255, 0.86);
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.34);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.36);
 }
 
-.tg-quick-actions {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.tg-action-tile {
-  border: none;
-  border-radius: 22px;
-  background: var(--white);
-  padding: 12px 6px 10px;
+.priv-photo-actions {
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 6px;
-  color: var(--ink);
-  cursor: pointer;
-  transition: transform 240ms var(--ease-spring), background-color 200ms ease;
+  flex-shrink: 0;
 }
 
-.tg-action-tile:active {
-  transform: scale(0.95);
-}
-
-.tg-action-icon {
-  font-family: var(--font-display);
-  font-size: 15px;
-  line-height: 1;
-  color: var(--accent-brown);
-}
-
-.tg-action-label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: rgba(0, 0, 0, 0.65);
-}
-
-.tg-info-card {
-  border-radius: 26px;
-  background: var(--white);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.tg-info-row {
-  width: 100%;
+.priv-mini-btn {
   border: none;
-  background: transparent;
-  padding: 14px 18px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  cursor: pointer;
-  position: relative;
-}
-
-.tg-info-row + .tg-info-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18px;
-  right: 18px;
-  height: 1px;
-  background: rgba(0, 0, 0, 0.06);
-}
-
-.tg-info-row--static {
-  cursor: default;
-}
-
-.tg-info-key {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: rgba(0, 0, 0, 0.48);
-}
-
-.tg-info-val {
-  font-family: var(--font-display);
-  font-size: 14px;
+  border-radius: 999px;
+  background: rgba(81, 51, 46, 0.1);
   color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 8px 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.priv-mini-btn--ghost {
+  background: transparent;
+  opacity: 0.65;
 }
 
 /* Переключатель темы в настройках (#49) */
@@ -5387,13 +5299,53 @@ edinstvo-glass-group.home-nav-wrap::after {
    Тёмная тема клиентского приложения (#49)
    ========================================================================== */
 :root[data-theme='dark'] {
-  --bg-page: #14100f;
-  --sheet-bg: #1a1514;
-  --white: #241e1c;
-  --ink: #f6f1ec;
-  --accent-brown: #6a443c;
-  --btn-inner-glow: inset -4px -4px 16px 0px rgba(255, 232, 220, 0.18),
-    inset 4px 4px 16.6px 0px rgba(255, 232, 220, 0.18);
+  --bg-page: #0c0a09;
+  --sheet-bg: #110e0d;
+  --white: #1c1716;
+  --ink: #f7f3ef;
+  --accent-brown: #6f473e;
+  --btn-inner-glow: inset -4px -4px 16px 0px rgba(255, 232, 220, 0.14),
+    inset 4px 4px 16.6px 0px rgba(255, 232, 220, 0.14);
+}
+
+:root[data-theme='dark'] .hero-media {
+  filter: brightness(0.62) saturate(0.86);
+}
+
+:root[data-theme='dark'] .home-carousel-card,
+:root[data-theme='dark'] .home-card,
+:root[data-theme='dark'] .home-quick-card,
+:root[data-theme='dark'] .profile-metric-pill,
+:root[data-theme='dark'] .profile-rider-single,
+:root[data-theme='dark'] .privacy-white-card,
+:root[data-theme='dark'] .program-visual-card,
+:root[data-theme='dark'] .health-card,
+:root[data-theme='dark'] .history-row,
+:root[data-theme='dark'] .loyalty-tier-card {
+  border: 1px solid rgba(255, 245, 238, 0.065);
+}
+
+:root[data-theme='dark'] .profile-metric-lbl {
+  color: rgba(247, 243, 239, 0.54);
+}
+
+:root[data-theme='dark'] .profile-metric-val {
+  color: #f7f3ef;
+}
+
+:root[data-theme='dark'] .priv-mini-btn {
+  background: rgba(255, 245, 238, 0.1);
+  color: #f7f3ef;
+}
+
+:root[data-theme='dark'] .home-bottom-fade > i:nth-child(4) {
+  background: linear-gradient(
+    to bottom,
+    rgba(17, 14, 13, 0) 0%,
+    rgba(17, 14, 13, 0.3) 36%,
+    rgba(17, 14, 13, 0.78) 76%,
+    rgba(17, 14, 13, 0.96) 100%
+  );
 }
 
 :root[data-theme='dark'] .btn-primary,
