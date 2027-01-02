@@ -24,6 +24,7 @@
   --sheet-bg: #f9f9f9;
   --accent-brown: #51332e;
   --ink: #000000;
+  --ink-muted: rgba(0, 0, 0, 0.5);
   --white: #ffffff;
   --font-display: 'Martian Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Martian Mono', ui-monospace, SFMono-Regular, monospace;
@@ -1045,7 +1046,7 @@ istina-home {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.45;
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--ink-muted);
   word-break: break-word;
 }
 
@@ -1134,7 +1135,7 @@ istina-home {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.45;
-  color: rgba(0, 0, 0, 0.52);
+  color: var(--ink-muted);
 }
 
 .pwa-install-card {
@@ -1189,7 +1190,7 @@ istina-home {
   padding: 6px 14px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: rgba(0, 0, 0, 0.44);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
@@ -1483,7 +1484,7 @@ istina-home {
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.35;
-  color: rgba(0, 0, 0, 0.48);
+  color: var(--ink-muted);
 }
 
 /* Многослойное прогрессивное запотевание снизу внутри .home-sheet (в стиле @edinstvo/glass):
@@ -1606,7 +1607,7 @@ istina-home {
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.01em;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ink-muted);
   cursor: pointer;
   transition: color 280ms ease, transform 180ms var(--ease-spring);
 }
@@ -1993,7 +1994,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
 .address-map-text {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
 }
 
 .address-copy-pill {
@@ -2080,7 +2081,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
   background: transparent;
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
@@ -2102,7 +2103,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
 .master-spotlight-exp {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.44);
+  color: var(--ink-muted);
 }
 
 /* Детали абонемента с уникальными рукописными штрихами (42:1269) */
@@ -2188,7 +2189,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.14em;
-  color: rgba(0, 0, 0, 0.52);
+  color: var(--ink-muted);
   text-align: center;
 }
 
@@ -2228,7 +2229,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
 .loyalty-code-timer {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: rgba(0, 0, 0, 0.48);
+  color: var(--ink-muted);
 }
 
 .loyalty-tiers-list {
@@ -2270,7 +2271,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.45;
-  color: rgba(0, 0, 0, 0.52);
+  color: var(--ink-muted);
 }
 
 /* История посещений */
@@ -2299,7 +2300,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
 .history-row-date {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--ink-muted);
 }
 
 .history-empty {
@@ -2368,7 +2369,7 @@ istina-home.is-winter-frost .home-bottom-sheet {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.45;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ink-muted);
 }
 
 .hint-actions {
@@ -2815,13 +2816,13 @@ istina-home.is-winter-frost .home-bottom-sheet {
 .hint-deck-meta {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--ink-muted);
 }
 
 .hint-deck-caption {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.42);
+  color: var(--ink-muted);
 }
 
 .hint-input-center {
@@ -3018,7 +3019,7 @@ istina-studio-map-3d {
 .profile-metric-lbl {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.42);
+  color: var(--ink-muted);
 }
 
 .profile-metric-val {
@@ -3102,7 +3103,7 @@ istina-studio-map-3d {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.4;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
   outline: none;
   width: 100%;
   resize: none;
@@ -3135,7 +3136,7 @@ istina-studio-map-3d {
 .health-ritual-schedule {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ink-muted);
 }
 
 .health-ritual-sheet-card {
@@ -3241,7 +3242,7 @@ istina-studio-map-3d {
   font-size: 11px;
   line-height: 1.5;
   text-align: center;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
   max-width: 260px;
 }
 
@@ -3323,7 +3324,7 @@ istina-studio-map-3d {
 }
 
 .program-visual-sub--dark {
-  color: rgba(0, 0, 0, 0.48);
+  color: var(--ink-muted);
 }
 
 .program-builder-list {
@@ -3367,7 +3368,7 @@ istina-studio-map-3d {
 .program-builder-item-meta {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.48);
+  color: var(--ink-muted);
 }
 
 .program-builder-item.is-selected .program-builder-item-meta {
@@ -3377,7 +3378,7 @@ istina-studio-map-3d {
 .program-builder-summary {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
   text-align: center;
   margin-bottom: 6px;
 }
@@ -3724,14 +3725,14 @@ istina-studio-map-3d {
 .top-notif-card-time {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.42);
+  color: var(--ink-muted);
 }
 
 .top-notif-card-body {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(0, 0, 0, 0.62);
+  color: var(--ink-muted);
 }
 
 .top-notif-handle {
@@ -3937,7 +3938,7 @@ istina-aura-wave,
 .priv-row-sub {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--ink-muted);
 }
 
 .priv-row-divider {
@@ -4246,7 +4247,7 @@ istina-aura-wave,
   margin-bottom: 10px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: rgba(0, 0, 0, 0.42);
+  color: var(--ink-muted);
   text-align: center;
 }
 
@@ -4281,7 +4282,7 @@ istina-aura-wave,
   justify-content: space-between;
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.42);
+  color: var(--ink-muted);
 }
 
 .rider-pills-col,
@@ -4572,7 +4573,7 @@ istina-aura-wave,
   background: transparent;
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.44);
+  color: var(--ink-muted);
   padding: 6px;
   cursor: pointer;
 }
@@ -5234,7 +5235,7 @@ edinstvo-glass-group.home-nav-wrap::after {
   margin-top: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
 }
 
 .tg-profile-hero.has-photo .tg-profile-status {
@@ -5282,7 +5283,7 @@ edinstvo-glass-group.home-nav-wrap::after {
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: rgba(0, 0, 0, 0.56);
+  color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 9px 8px;
@@ -5303,6 +5304,7 @@ edinstvo-glass-group.home-nav-wrap::after {
   --sheet-bg: #110e0d;
   --white: #1c1716;
   --ink: #f7f3ef;
+  --ink-muted: rgba(247, 243, 239, 0.62);
   --accent-brown: #6f473e;
   --btn-inner-glow: inset -4px -4px 16px 0px rgba(255, 232, 220, 0.14),
     inset 4px 4px 16.6px 0px rgba(255, 232, 220, 0.14);
