@@ -4970,7 +4970,8 @@ input[type='range']:active::-moz-range-thumb {
 .has-istina-glass[data-glass-ready].btn-primary,
 .has-istina-glass[data-glass-ready].btn-secondary,
 .has-istina-glass[data-glass-ready].home-nav-pill,
-.has-istina-glass[data-glass-ready].home-nav-indicator {
+.has-istina-glass[data-glass-ready].home-nav-indicator,
+.has-istina-glass[data-glass-ready].home-sheet-backdrop {
   background: transparent !important;
   box-shadow: none !important;
   backdrop-filter: none !important;

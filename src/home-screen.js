@@ -490,23 +490,30 @@ export class IstinaHome extends LitElement {
 
   _syncGlassSurfaces() {
     const isDark = Boolean(this.isDarkTheme);
-    syncGlassGroup(this, [
+    const meltPulse = {
+      effect: 'melt',
+      mode: 'pulse',
+      strength: 0.88,
+      duration: 980,
+      grain: 0.4,
+      width: 1.25,
+      spread: 1.15,
+    };
+    const bindings = [
       {
         selector: '.home-nav-pill',
         options: {
           theme: isDark ? 'istina-dock-dark' : 'istina-dock',
           variant: 'dock',
           quality: 'medium',
-          merge: true,
+          clickEffect: meltPulse,
         },
       },
       {
         selector: '.home-nav-indicator',
         options: {
           theme: isDark ? 'istina-loupe-dark' : 'istina-loupe',
-          magnify: 1,
           quality: 'medium',
-          merge: true,
         },
       },
       {
@@ -515,10 +522,29 @@ export class IstinaHome extends LitElement {
           theme: this.privateAvatarUrl ? (isDark ? 'istina-dock-dark' : 'istina-dock') : 'istina-espresso',
           variant: 'pill',
           quality: 'medium',
-          merge: true,
+          clickEffect: meltPulse,
         },
       },
-    ]);
+    ];
+    if (this.activeSheet && this.studioConfig?.seasonalEffect !== 'snow') {
+      bindings.push({
+        selector: '.home-sheet-backdrop',
+        options: {
+          theme: isDark ? 'istina-frost-dark' : 'istina-frost',
+          quality: 'medium',
+          clickEffect: {
+            effect: 'melt',
+            mode: 'once',
+            strength: 0.94,
+            duration: 900,
+            grain: 0.48,
+            width: 1.4,
+            spread: 1.25,
+          },
+        },
+      });
+    }
+    syncGlassGroup(this, bindings);
   }
 
   _setThemeMode(mode) {
@@ -1238,6 +1264,15 @@ export class IstinaHome extends LitElement {
       }
     }
     this._stopBodyMetricHold();
+    const backdrop = this.querySelector('.home-sheet-backdrop');
+    if (backdrop) {
+      const ev = typeof fromDrag === 'object' && fromDrag ? fromDrag : null;
+      triggerGlassEffect(backdrop, {
+        effect: 'melt',
+        x: ev?.clientX,
+        y: ev?.clientY,
+      });
+    }
     this.closingSheet = true;
     this._isDraggingSheet = false;
     if (this.winterFrostVisible) {
@@ -3878,10 +3913,16 @@ export class IstinaHome extends LitElement {
                     <button
                       type="button"
                       class="home-nav-tab ${isActive ? 'is-active' : ''}"
-                      @click=${() => {
+                      @click=${(e) => {
                         triggerStepHaptic();
                         const pill = this.querySelector('.home-nav-pill');
-                        if (pill) triggerGlassEffect(pill, { effect: 'defrost' });
+                        if (pill) {
+                          triggerGlassEffect(pill, {
+                            effect: 'melt',
+                            x: e?.clientX,
+                            y: e?.clientY,
+                          });
+                        }
                         if (isInlineTab) {
                           if (this.activeSheet) this._closeSheet();
                           this.activeTab = tab.id;
@@ -3904,10 +3945,16 @@ export class IstinaHome extends LitElement {
           type="button"
           class="home-profile-btn ${this.activeTab === 'profile' ? 'is-active' : ''} ${this.privateAvatarUrl ? 'has-avatar' : ''}"
           aria-label="профиль"
-          @click=${() => {
+          @click=${(e) => {
             triggerStepHaptic();
             const pill = this.querySelector('.home-nav-pill');
-            if (pill) triggerGlassEffect(pill, { effect: 'defrost' });
+            if (pill) {
+              triggerGlassEffect(pill, {
+                effect: 'melt',
+                x: e?.clientX,
+                y: e?.clientY,
+              });
+            }
             if (this.activeSheet) this._closeSheet();
             this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
           }}

@@ -227,12 +227,13 @@ export function enhanceGlassElement(el, options = {}) {
   try {
     ensureContentAboveGlassCanvas(el);
     el.classList.add('has-istina-glass');
+    const { motion, clickEffect, ...rest } = options;
     const handle = attachGlass(el, {
       quality: 'medium',
-      tempo: 'quick',
-      jelly: 0,
       appear: false,
-      ...options,
+      motion: { jelly: 0, tempo: 'quick', ...(motion || {}) },
+      ...(clickEffect ? { clickEffect } : {}),
+      ...rest,
     });
     if (handle) {
       handle._istinaTheme = options.theme || '';
