@@ -338,6 +338,10 @@ export class IstinaRiderFlow extends LitElement {
     triggerStepHaptic();
     const list = this.steps?.length ? this.steps : FALLBACK_RIDER_TEMPLATE;
     const step = list[Math.min(this.stepIndex, list.length - 1)];
+    if (step?.type === 'slider' && this.answers?.[step.id] === undefined) {
+      const s = this._getSliderState(step);
+      this._setAnswer(step.id, s.clampedIdx);
+    }
     if (!this._isStepAnswered(step)) {
       this.shakeError = false;
       requestAnimationFrame(() => {
@@ -616,6 +620,9 @@ export class IstinaRiderFlow extends LitElement {
           </div>
 
           <div class="hint-actions">
+            ${this.shakeError
+              ? html`<div class="rider-validation-hint" role="alert">выберите вариант или напишите ответ</div>`
+              : nothing}
             <button
               type="button"
               class="btn-primary home-cta-btn"

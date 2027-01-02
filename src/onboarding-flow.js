@@ -1027,7 +1027,7 @@ export class IstinaApp extends LitElement {
             />
           </svg>
         </span>
-        <span>${this.authLoading ? 'Переходим в Яндекс ID...' : label}</span>
+        <span>${this.authLoading ? 'Переходим в Яндекс ID' : label}</span>
       </button>
     `;
   }
@@ -1208,7 +1208,7 @@ export class IstinaApp extends LitElement {
                         />
                       </svg>
                     </span>
-                    <span>${this.authLoading ? 'Переходим в Яндекс ID...' : 'Войти с Яндекс ID и забрать'}</span>
+                    <span>${this.authLoading ? 'Переходим в Яндекс ID' : 'Войти с Яндекс ID и забрать'}</span>
                   </button>
                 `}
           ${safeIdx > 0
@@ -1344,6 +1344,12 @@ export class IstinaApp extends LitElement {
                 @pointerup=${this._stopHold}
                 @pointerleave=${this._stopHold}
                 @pointercancel=${this._stopHold}
+                @keydown=${(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._adjustMetric('height', -1);
+                  }
+                }}
               >
                 -
               </button>
@@ -1355,6 +1361,12 @@ export class IstinaApp extends LitElement {
                 @pointerup=${this._stopHold}
                 @pointerleave=${this._stopHold}
                 @pointercancel=${this._stopHold}
+                @keydown=${(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._adjustMetric('height', 1);
+                  }
+                }}
               >
                 +
               </button>
@@ -1398,6 +1410,12 @@ export class IstinaApp extends LitElement {
                 @pointerup=${this._stopHold}
                 @pointerleave=${this._stopHold}
                 @pointercancel=${this._stopHold}
+                @keydown=${(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._adjustMetric('weight', -1);
+                  }
+                }}
               >
                 -
               </button>
@@ -1409,6 +1427,12 @@ export class IstinaApp extends LitElement {
                 @pointerup=${this._stopHold}
                 @pointerleave=${this._stopHold}
                 @pointercancel=${this._stopHold}
+                @keydown=${(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._adjustMetric('weight', 1);
+                  }
+                }}
               >
                 +
               </button>

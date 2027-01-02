@@ -103,6 +103,7 @@ function readCookie(name) {
 export class IstinaAdmin extends LitElement {
   static properties = {
     authenticated: { type: Boolean },
+    sessionChecked: { type: Boolean },
     activeTab: { type: String },
     loginEmail: { type: String },
     loginPassword: { type: String },
@@ -209,11 +210,16 @@ export class IstinaAdmin extends LitElement {
     invConfirmDeleteId: { type: Number },
     spotlightOpen: { type: Boolean },
     spotlightQuery: { type: String },
+    spotlightIdx: { type: Number },
+    pendingConfirmKey: { type: String },
+    certRedeemId: { type: Number },
+    certRedeemAmount: { type: Number },
   };
 
   constructor() {
     super();
     this.authenticated = false;
+    this.sessionChecked = false;
     this.activeTab = 'calendar';
     this.loginEmail = '';
     this.loginPassword = '';
@@ -356,6 +362,16 @@ export class IstinaAdmin extends LitElement {
     this.invConfirmDeleteId = 0;
     this.spotlightOpen = false;
     this.spotlightQuery = '';
+    this.spotlightIdx = 0;
+    this.pendingConfirmKey = '';
+    this.certRedeemId = 0;
+    this.certRedeemAmount = 0;
+    this._confirmTimer = null;
+    try {
+      this.isNight = window.localStorage.getItem('istina_admin_night') === '1';
+    } catch {
+      this.isNight = false;
+    }
     this._onGlobalKeydown = this._handleGlobalKeydown.bind(this);
     this._toastTimer = null;
   }
@@ -435,7 +451,44 @@ export class IstinaAdmin extends LitElement {
       }
     } catch {
       this.authenticated = false;
+    } finally {
+      this.sessionChecked = true;
     }
+  }
+
+  _requireTwoClickConfirm(key, promptText) {
+    if (this.pendingConfirmKey === key) {
+      clearTimeout(this._confirmTimer);
+      this.pendingConfirmKey = '';
+      return true;
+    }
+    this.pendingConfirmKey = key;
+    clearTimeout(this._confirmTimer);
+    this._confirmTimer = setTimeout(() => {
+      if (this.pendingConfirmKey === key) this.pendingConfirmKey = '';
+    }, 4500);
+    this._notify(promptText || 'нажмите ещё раз в течение 4 секунд для подтверждения');
+    return false;
+  }
+
+  _statusLabel(status) {
+    const map = {
+      scheduled: 'запланирован',
+      confirmed: 'подтверждён',
+      completed: 'завершён',
+      cancelled: 'отменён',
+      no_show: 'не пришёл',
+    };
+    return map[status] || status || 'запланирован';
+  }
+
+  _pluralYears(n) {
+    const abs = Math.abs(Number(n) || 0) % 100;
+    const mod10 = abs % 10;
+    if (abs >= 11 && abs <= 14) return 'лет';
+    if (mod10 === 1) return 'год';
+    if (mod10 >= 2 && mod10 <= 4) return 'года';
+    return 'лет';
   }
 
   async _handleLogin(e) {
@@ -972,6 +1025,7 @@ export class IstinaAdmin extends LitElement {
   }
 
   async _handleDeleteService(id) {
+    if (!this._requireTwoClickConfirm(`del-svc-${id}`, 'нажмите ещё раз, чтобы удалить программу')) return;
     try {
       await this._api(`/api/istina/services/${id}`, { method: 'DELETE' });
       await this._loadAll();
@@ -985,6 +1039,17 @@ export class IstinaAdmin extends LitElement {
     const phone = this.privacyPhone.trim();
     if (!phone) {
       this._notify('введите номер телефона гостя');
+      return;
+    }
+    if (
+      (action === 'delete' || action === 'revoke') &&
+      !this._requireTwoClickConfirm(
+        `privacy-${action}-${phone}`,
+        action === 'delete'
+          ? 'нажмите ещё раз для необратимого удаления ПДн гостя'
+          : 'нажмите ещё раз для отзыва согласия гостя',
+      )
+    ) {
       return;
     }
     try {
@@ -1132,6 +1197,7 @@ export class IstinaAdmin extends LitElement {
   }
 
   async _handleDeletePasskey(id) {
+    if (!this._requireTwoClickConfirm(`del-pk-${id}`, 'нажмите ещё раз, чтобы удалить passkey')) return;
     try {
       await this._api(`/api/auth/passkey/${id}`, { method: 'DELETE' });
       await this._loadAll();
@@ -1144,9 +1210,11 @@ export class IstinaAdmin extends LitElement {
   async _searchClients(e) {
     e.preventDefault();
     try {
+      const q = String(this.searchQuery || '').trim();
+      this._clientsSearchFiltered = Boolean(q);
       const res = await this._api('/api/istina/clients/search', {
         method: 'POST',
-        body: { query: this.searchQuery },
+        body: { query: q },
       });
       this.clients = res.clients || [];
     } catch (err) {
@@ -1218,29 +1286,30 @@ export class IstinaAdmin extends LitElement {
     }
   }
 
-  async _handleRedeemCert(cert) {
+  async _handleRedeemCert(cert, customAmount = null) {
     try {
       const body = {};
       if (cert.kind === 'deposit') {
         const balance = Number(cert.balanceRub ?? cert.amountRub ?? 0);
-        const input = window.prompt(
-          `Сколько списать с сертификата (остаток ${balance.toLocaleString('ru-RU')} ₽)?`,
-          String(balance),
-        );
-        if (input === null) return;
-        const amount = Math.round(Number(input));
+        if (customAmount === null) {
+          this.certRedeemId = cert.id;
+          this.certRedeemAmount = balance;
+          return;
+        }
+        const amount = Math.round(Number(customAmount));
         if (!Number.isFinite(amount) || amount <= 0) {
           this._notify('укажите корректную сумму больше 0 ₽');
           return;
         }
         body.amountRub = amount;
       } else {
-        if (!window.confirm(`Погасить сертификат на услугу «${cert.serviceTitle || 'ритуал истины'}»?`)) return;
+        if (!this._requireTwoClickConfirm(`redeem-cert-${cert.id}`, 'нажмите ещё раз, чтобы погасить сертификат')) return;
       }
       const res = await this._api(`/api/istina/certificates/${cert.id}/redeem`, {
         method: 'POST',
         body,
       });
+      this.certRedeemId = 0;
       await this._loadAll();
       if (cert.kind === 'deposit') {
         const left = Number(res?.certificate?.balanceRub ?? 0);
@@ -1258,7 +1327,7 @@ export class IstinaAdmin extends LitElement {
   }
 
   async _handleDeleteCert(cert) {
-    if (!window.confirm('Удалить этот сертификат?')) return;
+    if (!this._requireTwoClickConfirm(`del-cert-${cert.id}`, 'нажмите ещё раз, чтобы удалить сертификат')) return;
     try {
       await this._api(`/api/istina/certificates/${cert.id}`, { method: 'DELETE' });
       await this._loadAll();
@@ -1358,7 +1427,7 @@ export class IstinaAdmin extends LitElement {
       this._notify('выберите видео-файл mp4 / webm / mov');
       return;
     }
-    this._notify('загружаем видео на сервер...');
+    this._notify('загружаем видео на сервер');
     try {
       const csrf = readCookie('istina_admin_csrf') || readCookie('istina_csrf');
       const res = await fetch('/api/istina/masters/upload-video', {
@@ -1599,7 +1668,7 @@ export class IstinaAdmin extends LitElement {
 
   _renderLogin() {
     return html`
-      <div class="admin-login-shell">
+      <div class="admin-login-wrap ${this.isNight ? 'is-night' : ''}">
         <form class="admin-card admin-login-card" @submit=${this._handleLogin}>
           <div class="admin-brand">ИСтИНа</div>
           <h1 class="admin-h1">вход в админку</h1>
@@ -1847,6 +1916,11 @@ export class IstinaAdmin extends LitElement {
 
   _toggleTheme() {
     this.isNight = !this.isNight;
+    try {
+      window.localStorage.setItem('istina_admin_night', this.isNight ? '1' : '0');
+    } catch {
+      // ignore
+    }
   }
 
   _todayLabel() {
@@ -1872,6 +1946,7 @@ export class IstinaAdmin extends LitElement {
   _formatRiderEntries(answers) {
     if (!answers || typeof answers !== 'object') return [];
     const defaultLabels = {
+      intensity: 'сила массажа',
       pressure: 'сила массажа',
       zones: 'акцент',
       silence: 'формат сеанса',
@@ -1879,8 +1954,10 @@ export class IstinaAdmin extends LitElement {
       temperature: 'температура',
       aroma: 'аромат',
     };
+    const defaultSliderOptions = ['очень мягко', 'мягко', 'средняя', 'умеренная', 'глубокая'];
     const templateMap = new Map();
     const optionLabelMap = new Map();
+    const sliderOptionsMap = new Map();
     for (const step of this.settings?.riderTemplate || []) {
       if (!step?.id) continue;
       const cleanTitle = String(step.title || '')
@@ -1889,6 +1966,9 @@ export class IstinaAdmin extends LitElement {
         .trim();
       if (cleanTitle) templateMap.set(step.id, cleanTitle);
       if (Array.isArray(step.options)) {
+        if (step.type === 'slider') {
+          sliderOptionsMap.set(step.id, step.options.map((o) => String(o ?? '')));
+        }
         const sub = new Map();
         for (const opt of step.options) {
           if (opt && typeof opt === 'object' && opt.id && opt.title) {
@@ -1911,7 +1991,13 @@ export class IstinaAdmin extends LitElement {
         const str = String(rawVal ?? '').trim();
         if (str) {
           const optMap = optionLabelMap.get(key);
-          text = optMap?.get(str) || builtInValues[str] || str;
+          const sliderOpts = sliderOptionsMap.get(key) || ((key === 'intensity' || key === 'pressure') ? defaultSliderOptions : null);
+          const numIdx = /^\d+$/.test(str) ? Number(str) : -1;
+          text =
+            (sliderOpts && numIdx >= 0 && numIdx < sliderOpts.length ? sliderOpts[numIdx] : '') ||
+            optMap?.get(str) ||
+            builtInValues[str] ||
+            str;
         }
       }
       if (!text) continue;
@@ -1924,6 +2010,9 @@ export class IstinaAdmin extends LitElement {
   }
 
   render() {
+    if (!this.sessionChecked) {
+      return html`<div class="admin-login-wrap ${this.isNight ? 'is-night' : ''}"><div class="admin-sub">загрузка</div></div>`;
+    }
     if (!this.authenticated) return this._renderLogin();
 
     const todayKey = toLocalDateKey(new Date());
@@ -2136,7 +2225,7 @@ export class IstinaAdmin extends LitElement {
                                     <div class="admin-row-meta">
                                       ${ms ? `мастер: ${ms.name}` : 'мастер не выбран'}${a.notes ? `, ${a.notes}` : ''}
                                     </div>
-                                    <div class="admin-row-meta">статус: ${a.status}</div>
+                                    <div class="admin-row-meta">статус: ${this._statusLabel(a.status)}</div>
                                   </div>
                                   <div class="admin-row-actions">
                                     <button
@@ -2430,6 +2519,10 @@ export class IstinaAdmin extends LitElement {
                       .value=${this.searchQuery}
                       @input=${(e) => {
                         this.searchQuery = e.target.value;
+                        if (!this.searchQuery.trim() && this._clientsSearchFiltered) {
+                          this._clientsSearchFiltered = false;
+                          this._searchClients({ preventDefault() {} });
+                        }
                       }}
                     />
                     <button type="submit" class="btn-primary home-cta-btn admin-btn-sm">найти</button>
@@ -3406,13 +3499,44 @@ export class IstinaAdmin extends LitElement {
                                   <div class="admin-row-actions">
                                     ${!isUsed
                                       ? html`
-                                          <button
-                                            type="button"
-                                            class="admin-mini-btn"
-                                            @click=${() => this._handleRedeemCert(c)}
-                                          >
-                                            ${c.kind === 'deposit' ? 'списать' : 'погасить'}
-                                          </button>
+                                          ${c.kind === 'deposit' && this.certRedeemId === c.id
+                                            ? html`
+                                                <input
+                                                  class="admin-input"
+                                                  style="width: 110px"
+                                                  type="number"
+                                                  min="1"
+                                                  .value=${String(this.certRedeemAmount || 0)}
+                                                  @input=${(e) => {
+                                                    this.certRedeemAmount = Number(e.target.value) || 0;
+                                                  }}
+                                                />
+                                                <button
+                                                  type="button"
+                                                  class="admin-mini-btn"
+                                                  @click=${() => this._handleRedeemCert(c, this.certRedeemAmount)}
+                                                >
+                                                  подтвердить
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  class="admin-mini-btn"
+                                                  @click=${() => {
+                                                    this.certRedeemId = 0;
+                                                  }}
+                                                >
+                                                  отмена
+                                                </button>
+                                              `
+                                            : html`
+                                                <button
+                                                  type="button"
+                                                  class="admin-mini-btn"
+                                                  @click=${() => this._handleRedeemCert(c)}
+                                                >
+                                                  ${c.kind === 'deposit' ? 'списать' : 'погасить'}
+                                                </button>
+                                              `}
                                         `
                                       : nothing}
                                     <button
@@ -3667,7 +3791,7 @@ export class IstinaAdmin extends LitElement {
                             <span class="master-spotlight-close">закрыть</span>
                             <div class="master-spotlight-info">
                               <div class="master-spotlight-name">${this.editMasterName || 'имя мастера'}</div>
-                              <div class="master-spotlight-exp">${this.editMasterExp} лет опыта</div>
+                              <div class="master-spotlight-exp">${this.editMasterExp} ${this._pluralYears(this.editMasterExp)} опыта</div>
                             </div>
                           </div>
                         `
@@ -3922,94 +4046,18 @@ export class IstinaAdmin extends LitElement {
 
                   <div class="admin-stack">
                     <h2 class="admin-h2">конструктор шаблона райдера</h2>
-                    <p class="admin-sub">добавляйте шаги: ползунок, выбор плашек или свободный текстовый ввод</p>
+                    <p class="admin-sub">шаблон райдера настраивается в разделе «райдеры» с живым превью</p>
                     <div class="admin-row-actions">
-                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('text')}>
-                        + свободный текст
+                      <button
+                        type="button"
+                        class="admin-chip is-on"
+                        @click=${() => {
+                          this.activeTab = 'rider';
+                          this.riderSubTab = 'builder';
+                        }}
+                      >
+                        открыть конструктор райдера
                       </button>
-                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('multi')}>
-                        + выбор плашек
-                      </button>
-                      <button type="button" class="admin-chip" @click=${() => this._addRiderStep('slider')}>
-                        + ползунок
-                      </button>
-                    </div>
-                    <div class="admin-list">
-                      ${(this.settings.riderTemplate || []).map(
-                        (step, idx) => html`
-                          <div class="admin-list-row">
-                            <div class="admin-stack" style="flex: 1">
-                              <div class="admin-row-meta">
-                                тип: ${step.type === 'text' ? 'свободный текст' : step.type === 'slider' ? 'ползунок' : step.type === 'cards' ? 'карточки' : 'плашки'}
-                              </div>
-                              <input
-                                class="admin-input"
-                                type="text"
-                                .value=${step.title || ''}
-                                @input=${(e) => this._updateRiderStep(idx, 'title', e.target.value)}
-                              />
-                              ${step.type === 'text'
-                                ? html`
-                                    <input
-                                      class="admin-input"
-                                      type="text"
-                                      placeholder="подсказка в поле ввода"
-                                      .value=${step.placeholder || ''}
-                                      @input=${(e) => this._updateRiderStep(idx, 'placeholder', e.target.value)}
-                                    />
-                                  `
-                                : step.type === 'multi' || step.type === 'single'
-                                  ? html`
-                                      <input
-                                        class="admin-input"
-                                        type="text"
-                                        placeholder="варианты через запятую"
-                                        .value=${step._optionsRaw !== undefined
-                                          ? step._optionsRaw
-                                          : Array.isArray(step.options)
-                                            ? step.options.join(', ')
-                                            : ''}
-                                        @input=${(e) => this._updateRiderStep(idx, 'optionsText', e.target.value)}
-                                      />
-                                      <div class="admin-row-actions">
-                                        ${(() => {
-                                          const isSingle =
-                                            step.selectionMode === 'single' ||
-                                            (step.type === 'single' && step.selectionMode !== 'multi');
-                                          return html`
-                                            <button
-                                              type="button"
-                                              class="admin-chip ${isSingle ? 'is-on' : ''}"
-                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'single')}
-                                            >
-                                              один вариант
-                                            </button>
-                                            <button
-                                              type="button"
-                                              class="admin-chip ${!isSingle ? 'is-on' : ''}"
-                                              @click=${() => this._updateRiderStep(idx, 'selectionMode', 'multi')}
-                                            >
-                                              несколько
-                                            </button>
-                                          `;
-                                        })()}
-                                        <button
-                                          type="button"
-                                          class="admin-chip ${step.required === true ? 'is-on' : ''}"
-                                          @click=${() => this._updateRiderStep(idx, 'required', step.required !== true)}
-                                        >
-                                          ${step.required === true ? 'обязательный' : 'необязательный'}
-                                        </button>
-                                      </div>
-                                    `
-                                  : nothing}
-                            </div>
-                            <button type="button" class="admin-chip" @click=${() => this._removeRiderStep(idx)}>
-                              удалить
-                            </button>
-                          </div>
-                        `,
-                      )}
                     </div>
                   </div>
 
@@ -4503,7 +4551,7 @@ export class IstinaAdmin extends LitElement {
         label: `${c.fullName || 'гость'} ${c.phone || ''}`.trim(),
         run: () => {
           this.activeTab = 'clients';
-          this.clientSearch = c.fullName || c.phone || '';
+          this.searchQuery = c.fullName || c.phone || '';
           this.spotlightOpen = false;
         },
       }));
@@ -4536,13 +4584,32 @@ export class IstinaAdmin extends LitElement {
             .value=${this.spotlightQuery}
             @input=${(e) => {
               this.spotlightQuery = e.target.value;
+              this.spotlightIdx = 0;
+            }}
+            @keydown=${(e) => {
+              if (!results.length) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                this.spotlightIdx = (this.spotlightIdx + 1) % results.length;
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                this.spotlightIdx = (this.spotlightIdx - 1 + results.length) % results.length;
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const target = results[Math.min(this.spotlightIdx, results.length - 1)];
+                target?.run();
+              }
             }}
           />
           <div class="admin-spotlight-list">
             ${results.length
               ? results.map(
-                  (r) => html`
-                    <button type="button" class="admin-spotlight-item" @click=${r.run}>
+                  (r, idx) => html`
+                    <button
+                      type="button"
+                      class="admin-spotlight-item ${idx === Math.min(this.spotlightIdx, results.length - 1) ? 'is-selected' : ''}"
+                      @click=${r.run}
+                    >
                       <span>${r.label}</span>
                       <span class="admin-kbd">${r.kind}</span>
                     </button>

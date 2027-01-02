@@ -129,6 +129,7 @@ export class IstinaHome extends LitElement {
     clientData: { type: Object },
     studioConfig: { type: Object },
     dashboardData: { type: Object },
+    dashboardError: { type: Boolean },
     selectedMaster: { type: Object },
     visitRatingScore: { type: Number },
     masseurNotes: { type: String },
@@ -215,6 +216,14 @@ export class IstinaHome extends LitElement {
       services: [],
     };
     this.dashboardData = null;
+    this.dashboardError = false;
+    this._hintSubmitting = false;
+    this._ratingSubmitting = false;
+    this._onGlobalKeyDown = (e) => {
+      if (e.key === 'Escape' && this.activeSheet) {
+        this._closeSheet();
+      }
+    };
     this.selectedMaster = null;
     this.visitRatingScore = 76;
     this.masseurNotes = '';
@@ -222,10 +231,17 @@ export class IstinaHome extends LitElement {
     this.passcodeEnabled = false;
     this.pushEnabled = false;
     this.healthSlide = 0;
-    this.ritualDone = true;
-    this.ritualTime = '08:30';
-    this.ritualDays = 'пн вт ср чт пт';
-    this.ritualText = 'стакан тёплой воды, 3 мин дыхания и тишина без экрана';
+    const savedRitual = (() => {
+      try {
+        return typeof window !== 'undefined' ? JSON.parse(window.localStorage.getItem('istina_my_ritual') || 'null') : null;
+      } catch {
+        return null;
+      }
+    })();
+    this.ritualDone = typeof savedRitual?.done === 'boolean' ? savedRitual.done : true;
+    this.ritualTime = savedRitual?.time || '08:30';
+    this.ritualDays = savedRitual?.days || 'пн вт ср чт пт';
+    this.ritualText = savedRitual?.text || 'стакан тёплой воды, 3 мин дыхания и тишина без экрана';
     this.ritualEditing = false;
     this.feelMood = 72;
     this.feelEnergy = 55;
@@ -311,6 +327,7 @@ export class IstinaHome extends LitElement {
       window.addEventListener('appinstalled', this._onAppInstalled);
       window.addEventListener('focus', this._onReviewReturnVisible);
       window.addEventListener('pageshow', this._onReviewReturnVisible);
+      window.addEventListener('keydown', this._onGlobalKeyDown);
       document.addEventListener('visibilitychange', this._onReviewReturnVisible);
       this._scheduleFirstVisitPwaGuide();
       if (typeof window.requestIdleCallback === 'function') {
@@ -428,6 +445,7 @@ export class IstinaHome extends LitElement {
     if (typeof window !== 'undefined') {
       window.removeEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', this._onAppInstalled);
+      window.removeEventListener('keydown', this._onGlobalKeyDown);
       window.removeEventListener('focus', this._onReviewReturnVisible);
       window.removeEventListener('pageshow', this._onReviewReturnVisible);
       document.removeEventListener('visibilitychange', this._onReviewReturnVisible);
@@ -676,12 +694,32 @@ export class IstinaHome extends LitElement {
     }
   }
 
+  _persistRitual() {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          'istina_my_ritual',
+          JSON.stringify({
+            done: this.ritualDone,
+            time: this.ritualTime,
+            days: this.ritualDays,
+            text: this.ritualText,
+          }),
+        );
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
   async _loadClientDashboard() {
+    this.dashboardError = false;
     try {
       const res = await fetch('/api/client/dashboard', { credentials: 'include' });
       if (res.ok) {
         const dash = await res.json();
         this.dashboardData = dash;
+        this.dashboardError = false;
         this._maybeOpenReviewBonusPrompt();
         if (dash.settings) {
           this.studioConfig = {
@@ -699,9 +737,11 @@ export class IstinaHome extends LitElement {
         if (dash.rider && typeof dash.rider.masseurNotes === 'string' && !this.masseurNotes) {
           this.masseurNotes = dash.rider.masseurNotes;
         }
+      } else if (res.status >= 500) {
+        this.dashboardError = true;
       }
     } catch {
-      // Сервер недоступен — показываем честные пустые состояния
+      this.dashboardError = true;
     }
   }
 
@@ -823,10 +863,16 @@ export class IstinaHome extends LitElement {
     const slides = [
       {
         type: 'visit',
-        title: data.appointment ? data.appointment.title : 'пока нет записей',
+        title: data.appointment
+          ? data.appointment.title
+          : this.dashboardError
+            ? 'нет связи с сервером'
+            : 'пока нет записей',
         subtitle: data.appointment
           ? data.appointment.subtitle
-          : 'выберите удобное время, чтобы отдохнуть в истине',
+          : this.dashboardError
+            ? 'не удалось загрузить записи, проверьте интернет и обновите'
+            : 'выберите удобное время, чтобы отдохнуть в истине',
         hasAppointment: Boolean(data.appointment),
       },
     ];
@@ -1501,6 +1547,7 @@ export class IstinaHome extends LitElement {
   }
 
   async _submitHintPhone() {
+    if (this._hintSubmitting) return;
     if (!isValidRuPhone(this.hintRecipientPhone)) {
       triggerStepHaptic();
       this.hintPhoneShake = false;
@@ -1522,6 +1569,7 @@ export class IstinaHome extends LitElement {
       this._showToast('услуги студии пока не добавлены');
       return;
     }
+    this._hintSubmitting = true;
     try {
       const res = await fetch('/api/client/hints', {
         method: 'POST',
@@ -1543,11 +1591,15 @@ export class IstinaHome extends LitElement {
       this.hintStep = 4;
     } catch {
       this._showToast('нет связи с сервером, попробуйте ещё раз');
+    } finally {
+      this._hintSubmitting = false;
     }
   }
 
   async _submitVisitRating() {
+    if (this._ratingSubmitting) return;
     triggerStepHaptic();
+    this._ratingSubmitting = true;
     try {
       const lastVisitId = this.dashboardData?.history?.[0]?.id || null;
       const res = await fetch('/api/client/visit-rating', {
@@ -1565,6 +1617,8 @@ export class IstinaHome extends LitElement {
       this._showToast('спасибо за оценку визита');
     } catch {
       this._showToast('нет связи с сервером, попробуйте ещё раз');
+    } finally {
+      this._ratingSubmitting = false;
     }
   }
 
@@ -2596,6 +2650,9 @@ export class IstinaHome extends LitElement {
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked=${String(Boolean(this.pushEnabled))}
+                aria-label="push уведомления"
                 class="istina-switch ${this.pushEnabled ? 'is-on' : ''}"
                 @click=${() => this._togglePushNotifications()}
               >
@@ -2838,6 +2895,10 @@ export class IstinaHome extends LitElement {
   _startHealthPractice(practice) {
     triggerStepHaptic();
     clearInterval(this._practiceTimer);
+    if (practice?.id) {
+      const idx = HEALTH_PRACTICES.findIndex((item) => item.id === practice.id);
+      if (idx >= 0) this.healthSlide = idx;
+    }
     this.practiceSecondsLeft = (practice?.minutes || 7) * 60;
     this.practiceRunning = true;
     this._openSheet('health-practice');
@@ -3010,9 +3071,11 @@ export class IstinaHome extends LitElement {
                 triggerStepHaptic();
                 if (this.ritualEditing) {
                   this.ritualEditing = false;
+                  this._persistRitual();
                   this._showToast('ритуал сохранён');
                 } else {
                   this.ritualDone = !this.ritualDone;
+                  this._persistRitual();
                   this._showToast(this.ritualDone ? 'ритуал выполнен' : 'отметка снята');
                 }
               }}
@@ -3103,7 +3166,7 @@ export class IstinaHome extends LitElement {
               />
               <div class="rider-slider-ends">
                 <span>мягко</span>
-                <span>напряженно</span>
+                <span>напряжённо</span>
               </div>
             </div>
           </div>
@@ -3549,7 +3612,7 @@ export class IstinaHome extends LitElement {
                       @click=${() => this._openSheet('loyalty')}
                     >
                       <span class="home-quick-title">карта<br />лояльности</span>
-                      <span class="home-quick-desc">qr и баланс баллов</span>
+                      <span class="home-quick-desc">код и баланс баллов</span>
                     </button>
 
                     <button
@@ -3557,7 +3620,7 @@ export class IstinaHome extends LitElement {
                       class="home-quick-card"
                       @click=${() => this._openSheet('history')}
                     >
-                      <span class="home-quick-title">история<br />посещения</span>
+                      <span class="home-quick-title">история<br />посещений</span>
                       <span class="home-quick-desc">остаток и история</span>
                     </button>
                   </div>
