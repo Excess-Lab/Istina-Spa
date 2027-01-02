@@ -10,6 +10,7 @@ import '@edinstvo/glass/define';
 import {
   attachGlass,
   defineGlass,
+  getGlassTheme,
   registerGlassTheme,
   setGlassQuality,
   setMotionTempo,
@@ -43,16 +44,28 @@ export function resolveThemeDark(mode = currentThemeMode) {
   return false;
 }
 
-export function applyClientTheme(mode = getSavedThemeMode()) {
+let themeSwitchTimer = 0;
+
+export function applyClientTheme(mode = getSavedThemeMode(), { animate = false } = {}) {
   const safeMode = mode === 'light' || mode === 'dark' || mode === 'auto' ? mode : 'auto';
   currentThemeMode = safeMode;
   const isDark = resolveThemeDark(safeMode);
   if (typeof document !== 'undefined' && document.documentElement) {
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-    document.documentElement.dataset.themeMode = safeMode;
+    const root = document.documentElement;
+    const prevTheme = root.dataset.theme;
+    const nextTheme = isDark ? 'dark' : 'light';
+    if (animate && prevTheme && prevTheme !== nextTheme) {
+      root.classList.add('is-theme-switching');
+      clearTimeout(themeSwitchTimer);
+      themeSwitchTimer = window.setTimeout(() => {
+        root.classList.remove('is-theme-switching');
+      }, 540);
+    }
+    root.dataset.theme = nextTheme;
+    root.dataset.themeMode = safeMode;
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
-      themeColorMeta.setAttribute('content', isDark ? '#14100f' : '#ffffff');
+      themeColorMeta.setAttribute('content', isDark ? '#0c0a09' : '#ffffff');
     }
   }
   for (const fn of themeListeners) {
@@ -74,7 +87,7 @@ export function setClientThemeMode(mode) {
       // ignore storage errors
     }
   }
-  return applyClientTheme(safeMode);
+  return applyClientTheme(safeMode, { animate: true });
 }
 
 export function subscribeClientTheme(listener) {
@@ -214,6 +227,16 @@ export function enhanceGlassElement(el, options = {}) {
   const existing = attachedHandles.get(el);
   if (existing) {
     if (options.theme && existing._istinaTheme !== options.theme) {
+      const nextLayer = getGlassTheme(options.theme);
+      if (nextLayer && typeof existing.transitionTo === 'function') {
+        existing._istinaTheme = options.theme;
+        try {
+          existing.transitionTo(nextLayer, { duration: 480, easing: 'ease' });
+          return existing;
+        } catch {
+          // fallback to recreate below
+        }
+      }
       try {
         existing.destroy?.();
       } catch {
