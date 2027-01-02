@@ -3671,14 +3671,14 @@ export class IstinaHome extends LitElement {
             </button>
           </div>
 
-          <div class="home-quick-row profile-links-row">
-            <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('history')}>
+          <div class="home-quick-row">
+            <button type="button" class="home-quick-card" @click=${() => this._openSheet('history')}>
               <span class="home-quick-title">история<br />посещений</span>
               <span class="home-quick-desc">прошлые визиты</span>
             </button>
-            <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('privacy')}>
+            <button type="button" class="home-quick-card" @click=${() => this._openSheet('privacy')}>
               <span class="home-quick-title">настройки и<br />приватность</span>
-              <span class="home-quick-desc">тема, фото, push, данные</span>
+              <span class="home-quick-desc">тема, фото, данные</span>
             </button>
           </div>
         </div>
