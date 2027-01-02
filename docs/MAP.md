@@ -83,3 +83,4 @@
 - `src/core/haptics.js` — тактильная отдача (Vibration API) для регулировки роста и веса.
 - `src/core/mp4-demux.js` — минималистичный демультиплексор MP4 (ISO BMFF, H.264 `avc1`/`avcC`) для WebCodecs.
 - `src/core/hero-video-decoder.js` — аппаратный WebCodecs-плеер (`VideoDecoder` → `<canvas>`) для фонового видео в iOS standalone PWA.
+- `src/core/istina-glass.js` — интеграция `@edinstvo/glass` v1.2.5: фирменные темы студии (`istina-dock`, `istina-espresso`, `istina-loupe`, `istina-frost`), авто-качество, оптические `ripple`/`magnify`/`defrost` эффекты и безопасная очистка handles.
