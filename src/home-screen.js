@@ -504,7 +504,7 @@ export class IstinaHome extends LitElement {
         selector: '.home-nav-indicator',
         options: {
           theme: isDark ? 'istina-loupe-dark' : 'istina-loupe',
-          magnify: 1.04,
+          magnify: 1,
           quality: 'medium',
           merge: true,
         },
