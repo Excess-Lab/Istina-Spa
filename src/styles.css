@@ -1358,6 +1358,21 @@ istina-home {
   transform: translateZ(26px);
 }
 
+.has-istina-glass > canvas {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.has-istina-glass > *:not(canvas),
+.istina-glass-label {
+  position: relative;
+  z-index: 2;
+}
+
+.istina-glass-label {
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .review-shimmer-stage,
   .review-sheet-copy,
@@ -1705,6 +1720,21 @@ istina-winter-frost.is-closing {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.has-istina-glass > canvas {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.has-istina-glass > *:not(canvas),
+.istina-glass-label {
+  position: relative;
+  z-index: 2;
+}
+
+.istina-glass-label {
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4923,6 +4953,21 @@ input[type='range']:active::-moz-range-thumb {
   max-width: 310px;
   line-height: 1.5;
   white-space: pre-line;
+}
+
+.has-istina-glass > canvas {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.has-istina-glass > *:not(canvas),
+.istina-glass-label {
+  position: relative;
+  z-index: 2;
+}
+
+.istina-glass-label {
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

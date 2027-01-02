@@ -9,6 +9,7 @@
 */
 import { LitElement, html, nothing } from 'lit';
 import { triggerStepHaptic } from './core/haptics.js';
+import { destroyGlassTree, syncGlassGroup } from './core/istina-glass.js';
 
 export const FALLBACK_RIDER_TEMPLATE = Object.freeze([
   {
@@ -86,6 +87,45 @@ export class IstinaRiderFlow extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._detachGlobalSliderListeners();
+    destroyGlassTree(this);
+  }
+
+  updated(changedProperties) {
+    super.updated(changedProperties);
+    syncGlassGroup(this, [
+      {
+        selector: '.rider-slider-thumb',
+        options: {
+          theme: 'istina-loupe',
+          magnify: 1.22,
+          pull: 0.25,
+          press: 0.14,
+          reactive: 'pointer',
+          reactiveStrength: 0.6,
+        },
+      },
+      {
+        selector: '.rider-pill-choice, .rider-card-choice',
+        options: {
+          theme: 'istina-dock',
+          variant: 'card',
+          clickEffect: 'ripple',
+          effectDuration: 520,
+          press: 0.1,
+        },
+      },
+      {
+        selector: '.rider-flow-screen .btn-primary',
+        options: {
+          theme: 'istina-espresso',
+          variant: 'pill',
+          clickEffect: 'ripple',
+          effectDuration: 550,
+          press: 0.1,
+          jelly: 0.16,
+        },
+      },
+    ]);
   }
 
   createRenderRoot() {

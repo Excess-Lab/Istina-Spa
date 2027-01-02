@@ -12,6 +12,7 @@
   - Флоу «Намекнуть» (44:1497 -> 44:1612 -> финал) с фирменными полями ввода.
 */
 import { LitElement, html, svg, nothing } from 'lit';
+import { destroyGlassTree, syncGlassGroup } from './core/istina-glass.js';
 import {
   CAROUSEL_INTERVAL_MS,
   STUDIO_ADDRESS,
@@ -434,6 +435,67 @@ export class IstinaHome extends LitElement {
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
     }
+    destroyGlassTree(this);
+  }
+
+  updated(changedProperties) {
+    super.updated(changedProperties);
+    this._syncGlassSurfaces();
+  }
+
+  _syncGlassSurfaces() {
+    syncGlassGroup(this, [
+      {
+        selector: '.home-nav-pill',
+        options: { theme: 'istina-dock', variant: 'dock', envLight: 0.65, quality: 'auto' },
+      },
+      {
+        selector: '.home-nav-indicator',
+        options: { theme: 'istina-loupe', magnify: 1.06, press: 0.06, quality: 'auto' },
+      },
+      {
+        selector: '.home-nav-profile',
+        options: {
+          theme: 'istina-espresso',
+          variant: 'pill',
+          clickEffect: 'ripple',
+          effectDuration: 520,
+          press: 0.12,
+        },
+      },
+      {
+        selector: '.btn-primary.home-cta-btn',
+        options: {
+          theme: 'istina-espresso',
+          variant: 'pill',
+          clickEffect: 'ripple',
+          effectDuration: 550,
+          press: 0.1,
+          jelly: 0.16,
+        },
+      },
+      {
+        selector: '.home-action-details-slot button',
+        options: {
+          theme: 'istina-dock',
+          variant: 'pill',
+          clickEffect: 'ripple',
+          effectDuration: 520,
+          press: 0.1,
+        },
+      },
+      {
+        selector: '.sub-card-hero',
+        options: {
+          theme: 'istina-frost',
+          variant: 'card',
+          clickEffect: 'defrost',
+          clickMode: 'toggle',
+          effectDuration: 1100,
+          quality: 'medium',
+        },
+      },
+    ]);
   }
 
   _getCurrentPwaPlatform() {
