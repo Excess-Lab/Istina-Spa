@@ -1682,6 +1682,20 @@ istina-home {
   animation: backdrop-fade-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes backdrop-melt-out {
+  0%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.home-sheet-backdrop.has-istina-glass[data-glass-ready].is-closing {
+  animation: backdrop-melt-out 760ms ease forwards;
+}
+
 /* Зимний эффект: сильное размытие + тонкий медленный эспрессо-иней */
 @keyframes winterBackdropBlurIn {
   0% {

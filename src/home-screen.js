@@ -490,15 +490,6 @@ export class IstinaHome extends LitElement {
 
   _syncGlassSurfaces() {
     const isDark = Boolean(this.isDarkTheme);
-    const meltPulse = {
-      effect: 'melt',
-      mode: 'pulse',
-      strength: 0.88,
-      duration: 980,
-      grain: 0.4,
-      width: 1.25,
-      spread: 1.15,
-    };
     const bindings = [
       {
         selector: '.home-nav-pill',
@@ -506,7 +497,6 @@ export class IstinaHome extends LitElement {
           theme: isDark ? 'istina-dock-dark' : 'istina-dock',
           variant: 'dock',
           quality: 'medium',
-          clickEffect: meltPulse,
         },
       },
       {
@@ -522,7 +512,6 @@ export class IstinaHome extends LitElement {
           theme: this.privateAvatarUrl ? (isDark ? 'istina-dock-dark' : 'istina-dock') : 'istina-espresso',
           variant: 'pill',
           quality: 'medium',
-          clickEffect: meltPulse,
         },
       },
     ];
@@ -535,11 +524,11 @@ export class IstinaHome extends LitElement {
           clickEffect: {
             effect: 'melt',
             mode: 'once',
-            strength: 0.94,
-            duration: 900,
-            grain: 0.48,
-            width: 1.4,
-            spread: 1.25,
+            strength: 1,
+            duration: 720,
+            grain: 0.45,
+            width: 2.2,
+            spread: 2.5,
           },
         },
       });
@@ -1265,12 +1254,14 @@ export class IstinaHome extends LitElement {
     }
     this._stopBodyMetricHold();
     const backdrop = this.querySelector('.home-sheet-backdrop');
+    const hasGlassBackdrop = Boolean(backdrop && backdrop.hasAttribute('data-glass-ready'));
     if (backdrop) {
       const ev = typeof fromDrag === 'object' && fromDrag ? fromDrag : null;
+      const rect = backdrop.getBoundingClientRect();
       triggerGlassEffect(backdrop, {
         effect: 'melt',
-        x: ev?.clientX,
-        y: ev?.clientY,
+        x: typeof ev?.clientX === 'number' ? ev.clientX : rect.left + rect.width / 2,
+        y: typeof ev?.clientY === 'number' ? ev.clientY : rect.top + rect.height / 2,
       });
     }
     this.closingSheet = true;
@@ -1316,7 +1307,7 @@ export class IstinaHome extends LitElement {
       this.masterCardOpen = false;
       this.masterCardClosing = false;
       this._restartCarouselTimer();
-    }, 540);
+    }, hasGlassBackdrop ? 760 : 540);
   }
 
   _closeMasterCard() {
@@ -3913,16 +3904,8 @@ export class IstinaHome extends LitElement {
                     <button
                       type="button"
                       class="home-nav-tab ${isActive ? 'is-active' : ''}"
-                      @click=${(e) => {
+                      @click=${() => {
                         triggerStepHaptic();
-                        const pill = this.querySelector('.home-nav-pill');
-                        if (pill) {
-                          triggerGlassEffect(pill, {
-                            effect: 'melt',
-                            x: e?.clientX,
-                            y: e?.clientY,
-                          });
-                        }
                         if (isInlineTab) {
                           if (this.activeSheet) this._closeSheet();
                           this.activeTab = tab.id;
@@ -3945,16 +3928,8 @@ export class IstinaHome extends LitElement {
           type="button"
           class="home-profile-btn ${this.activeTab === 'profile' ? 'is-active' : ''} ${this.privateAvatarUrl ? 'has-avatar' : ''}"
           aria-label="профиль"
-          @click=${(e) => {
+          @click=${() => {
             triggerStepHaptic();
-            const pill = this.querySelector('.home-nav-pill');
-            if (pill) {
-              triggerGlassEffect(pill, {
-                effect: 'melt',
-                x: e?.clientX,
-                y: e?.clientY,
-              });
-            }
             if (this.activeSheet) this._closeSheet();
             this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
           }}
