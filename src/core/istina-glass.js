@@ -130,8 +130,10 @@ export function enhanceGlassElement(el, options = {}) {
     ensureContentAboveGlassCanvas(el);
     el.classList.add('has-istina-glass');
     const handle = attachGlass(el, {
-      quality: 'auto',
+      quality: 'medium',
       tempo: 'quick',
+      jelly: 0,
+      appear: false,
       ...options,
     });
     attachedHandles.set(el, handle);

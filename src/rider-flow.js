@@ -97,32 +97,10 @@ export class IstinaRiderFlow extends LitElement {
         selector: '.rider-slider-thumb',
         options: {
           theme: 'istina-loupe',
-          magnify: 1.22,
-          pull: 0.25,
-          press: 0.14,
+          magnify: 1.18,
           reactive: 'pointer',
-          reactiveStrength: 0.6,
-        },
-      },
-      {
-        selector: '.rider-pill-choice, .rider-card-choice',
-        options: {
-          theme: 'istina-dock',
-          variant: 'card',
-          clickEffect: 'ripple',
-          effectDuration: 520,
-          press: 0.1,
-        },
-      },
-      {
-        selector: '.rider-flow-screen .btn-primary',
-        options: {
-          theme: 'istina-espresso',
-          variant: 'button',
-          clickEffect: 'ripple',
-          effectDuration: 550,
-          press: 0.1,
-          jelly: 0.14,
+          reactiveStrength: 0.45,
+          quality: 'medium',
         },
       },
     ]);
