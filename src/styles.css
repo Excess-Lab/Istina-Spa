@@ -1486,42 +1486,66 @@ istina-home {
   color: rgba(0, 0, 0, 0.48);
 }
 
-/* Плавное размытие снизу внутри .home-sheet: сверху 0% (полностью прозрачно), книзу 100% размытие под таббар */
+/* Многослойное прогрессивное запотевание снизу внутри .home-sheet (в стиле @edinstvo/glass):
+   сверху 0% (полностью прозрачно), книзу 100% мягкое матовое запотевание под таббар */
 .home-bottom-fade {
   position: absolute;
   left: 12px;
   right: 12px;
   bottom: 0;
-  height: calc(env(safe-area-inset-bottom, 0px) + 74px);
+  height: calc(env(safe-area-inset-bottom, 0px) + 84px);
   border-radius: 0 0 36px 36px;
   pointer-events: none;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transform: translateZ(0);
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 14%,
-    rgba(0, 0, 0, 0.35) 52%,
-    rgba(0, 0, 0, 0.85) 82%,
-    #000 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0) 14%,
-    rgba(0, 0, 0, 0.35) 52%,
-    rgba(0, 0, 0, 0.85) 82%,
-    #000 100%
-  );
+  overflow: hidden;
+  z-index: 16;
+}
+
+.home-bottom-fade > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.home-bottom-fade > i:nth-child(1) {
+  backdrop-filter: blur(4px) saturate(115%);
+  -webkit-backdrop-filter: blur(4px) saturate(115%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.65) 42%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.65) 42%, #000 100%);
+}
+
+.home-bottom-fade > i:nth-child(2) {
+  backdrop-filter: blur(11px) saturate(125%);
+  -webkit-backdrop-filter: blur(11px) saturate(125%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 22%, rgba(0, 0, 0, 0.8) 68%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 22%, rgba(0, 0, 0, 0.8) 68%, #000 100%);
+}
+
+.home-bottom-fade > i:nth-child(3) {
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 48%, #000 100%);
+}
+
+.home-bottom-fade > i:nth-child(4) {
   background: linear-gradient(
     to bottom,
     rgba(249, 249, 249, 0) 0%,
-    rgba(249, 249, 249, 0) 18%,
-    rgba(249, 249, 249, 0.42) 58%,
-    rgba(249, 249, 249, 0.92) 100%
+    rgba(249, 249, 249, 0.24) 36%,
+    rgba(249, 249, 249, 0.72) 76%,
+    rgba(249, 249, 249, 0.94) 100%
   );
-  z-index: 16;
+}
+
+:root[data-theme='dark'] .home-bottom-fade > i:nth-child(4) {
+  background: linear-gradient(
+    to bottom,
+    rgba(26, 21, 20, 0) 0%,
+    rgba(26, 21, 20, 0.28) 36%,
+    rgba(26, 21, 20, 0.76) 76%,
+    rgba(26, 21, 20, 0.96) 100%
+  );
 }
 
 .home-nav-wrap {
@@ -1627,19 +1651,29 @@ istina-home {
   transform: scale(0.94);
 }
 
-/* Шторки деталей (42:819, 42:1269, 44:1646): плавное открытие И закрытие + свайп вниз */
+/* Шторки деталей (42:819, 42:1269, 44:1646): чистое светлое/тёмное запотевание + свайп вниз */
 .home-sheet-backdrop {
   position: absolute;
   inset: 0;
   z-index: 30;
-  background: rgba(249, 246, 243, 0.42);
-  backdrop-filter: blur(20px) saturate(120%);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.48) 0%, rgba(249, 246, 243, 0.34) 100%),
+    rgba(249, 246, 243, 0.46);
+  backdrop-filter: blur(26px) saturate(135%) brightness(1.03);
+  -webkit-backdrop-filter: blur(26px) saturate(135%) brightness(1.03);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  animation: backdrop-fade-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: backdrop-fade-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: opacity;
+}
+
+:root[data-theme='dark'] .home-sheet-backdrop {
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(44, 34, 31, 0.46) 0%, rgba(16, 12, 11, 0.62) 100%),
+    rgba(16, 12, 11, 0.56);
+  backdrop-filter: blur(28px) saturate(120%);
+  -webkit-backdrop-filter: blur(28px) saturate(120%);
 }
 
 .home-sheet-backdrop.is-closing {
@@ -4980,6 +5014,511 @@ input[type='range']:active::-moz-range-thumb {
   color: #a63d2d;
   text-align: center;
   margin-bottom: 8px;
+}
+
+/* Плавное появление вкладок через лёгкое запотевание (#51) */
+@keyframes istinaTabFrostReveal {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.home-tab-view {
+  animation: istinaTabFrostReveal 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, filter, transform;
+}
+
+edinstvo-glass-group.home-nav-wrap {
+  display: block;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+edinstvo-glass-group.home-nav-wrap::before,
+edinstvo-glass-group.home-nav-wrap::after {
+  display: none !important;
+}
+
+.home-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.home-profile-btn.has-avatar {
+  padding: 0;
+  overflow: hidden;
+  background: var(--white);
+}
+
+.home-profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 50%;
+  position: relative;
+  z-index: 2;
+}
+
+/* Явная кнопка «назад» в онбординге и флоу «Намекнуть» (#67) */
+.hint-top-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.hint-top-bar .hint-handle {
+  margin: 0;
+}
+
+.flow-back-spacer {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.flow-back-pill {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(81, 51, 46, 0.08);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 200ms var(--ease-spring), background-color 200ms ease;
+}
+
+.flow-back-pill:active {
+  transform: scale(0.92);
+}
+
+.onboarding-back-pill {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  z-index: 4;
+}
+
+/* Профиль гостя в стиле Telegram (#50) */
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.profile-tg-stack {
+  gap: 12px;
+}
+
+.tg-profile-hero {
+  position: relative;
+  width: calc(100% + 24px);
+  margin: -12px -12px 2px;
+  height: 296px;
+  border-radius: 36px 36px 28px 28px;
+  overflow: hidden;
+  background: linear-gradient(155deg, #68453e 0%, #462c27 54%, #261815 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.tg-profile-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tg-profile-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 28% 22%, rgba(255, 240, 230, 0.24), transparent 56%),
+    linear-gradient(155deg, #6d4a43 0%, #4a2f2a 60%, #2c1c19 100%);
+}
+
+.tg-profile-fallback-initial {
+  font-family: var(--font-display);
+  font-size: 92px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.24);
+  letter-spacing: -0.04em;
+  transform: translateY(-16px);
+  user-select: none;
+}
+
+.tg-profile-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(18, 12, 10, 0.28) 0%,
+    rgba(18, 12, 10, 0.04) 36%,
+    rgba(18, 12, 10, 0.52) 76%,
+    var(--sheet-bg) 100%
+  );
+}
+
+.tg-profile-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 0;
+}
+
+.tg-profile-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-glass-cap {
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(28, 22, 20, 0.42);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 200ms var(--ease-spring), background-color 200ms ease;
+}
+
+.tg-glass-cap:active {
+  transform: scale(0.94);
+}
+
+.tg-glass-back {
+  width: 36px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 1;
+  padding-bottom: 2px;
+}
+
+.tg-glass-text {
+  padding: 0 14px;
+}
+
+.tg-profile-identity {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 0 20px 18px;
+}
+
+.tg-profile-name {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.tg-profile-hero.has-photo .tg-profile-name {
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
+}
+
+.tg-profile-status {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.56);
+}
+
+.tg-profile-hero.has-photo .tg-profile-status {
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.34);
+}
+
+.tg-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tg-action-tile {
+  border: none;
+  border-radius: 22px;
+  background: var(--white);
+  padding: 12px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 240ms var(--ease-spring), background-color 200ms ease;
+}
+
+.tg-action-tile:active {
+  transform: scale(0.95);
+}
+
+.tg-action-icon {
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1;
+  color: var(--accent-brown);
+}
+
+.tg-action-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.tg-info-card {
+  border-radius: 26px;
+  background: var(--white);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tg-info-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 14px 18px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  position: relative;
+}
+
+.tg-info-row + .tg-info-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.tg-info-row--static {
+  cursor: default;
+}
+
+.tg-info-key {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.48);
+}
+
+.tg-info-val {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* Переключатель темы в настройках (#49) */
+.theme-mode-segment {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.theme-mode-btn {
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.56);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 9px 8px;
+  cursor: pointer;
+  transition: background-color 220ms ease, color 220ms ease, transform 180ms var(--ease-spring);
+}
+
+.theme-mode-btn.is-active {
+  background: var(--white);
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   Тёмная тема клиентского приложения (#49)
+   ========================================================================== */
+:root[data-theme='dark'] {
+  --bg-page: #14100f;
+  --sheet-bg: #1a1514;
+  --white: #241e1c;
+  --ink: #f6f1ec;
+  --accent-brown: #6a443c;
+  --btn-inner-glow: inset -4px -4px 16px 0px rgba(255, 232, 220, 0.18),
+    inset 4px 4px 16.6px 0px rgba(255, 232, 220, 0.18);
+}
+
+:root[data-theme='dark'] .btn-primary,
+:root[data-theme='dark'] .home-profile-btn,
+:root[data-theme='dark'] .home-cta-btn.btn-primary {
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .btn-secondary {
+  background: rgba(255, 245, 238, 0.08);
+  color: var(--ink);
+}
+
+:root[data-theme='dark'] .home-nav-pill {
+  background: rgba(36, 30, 28, 0.88);
+}
+
+:root[data-theme='dark'] .home-nav-indicator {
+  background: rgba(255, 245, 238, 0.12);
+}
+
+:root[data-theme='dark'] .home-nav-tab {
+  color: rgba(246, 241, 236, 0.52);
+}
+
+:root[data-theme='dark'] .home-nav-tab.is-active {
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .carousel-subtitle,
+:root[data-theme='dark'] .home-card-desc,
+:root[data-theme='dark'] .home-quick-desc,
+:root[data-theme='dark'] .home-rider-desc,
+:root[data-theme='dark'] .home-hint-desc,
+:root[data-theme='dark'] .priv-row-sub,
+:root[data-theme='dark'] .tg-action-label,
+:root[data-theme='dark'] .tg-info-key,
+:root[data-theme='dark'] .tg-profile-status,
+:root[data-theme='dark'] .hint-subtitle,
+:root[data-theme='dark'] .hint-deck-meta,
+:root[data-theme='dark'] .hint-deck-caption,
+:root[data-theme='dark'] .program-visual-meta {
+  color: rgba(246, 241, 236, 0.66);
+}
+
+:root[data-theme='dark'] .hint-deck-title,
+:root[data-theme='dark'] .hint-title,
+:root[data-theme='dark'] .sheet-section-title,
+:root[data-theme='dark'] .priv-row-title {
+  color: #f6f1ec;
+}
+
+:root[data-theme='dark'] .tg-action-icon {
+  color: #e4b7ab;
+}
+
+:root[data-theme='dark'] .tg-info-row + .tg-info-row::before {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme='dark'] .theme-mode-segment {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-theme='dark'] .theme-mode-btn {
+  color: rgba(246, 241, 236, 0.6);
+}
+
+:root[data-theme='dark'] .theme-mode-btn.is-active {
+  background: #352c29;
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .flow-back-pill {
+  background: rgba(255, 245, 238, 0.12);
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .sheet-handle,
+:root[data-theme='dark'] .sheet-handle-outer {
+  background: rgba(255, 245, 238, 0.28);
+}
+
+:root[data-theme='dark'] .name-field-wrap,
+:root[data-theme='dark'] .rider-free-textarea,
+:root[data-theme='dark'] .health-ritual-input,
+:root[data-theme='dark'] .health-ritual-textarea,
+:root[data-theme='dark'] .profile-masseur-input,
+:root[data-theme='dark'] .istina-input {
+  background: #2e2624;
+  color: #f6f1ec;
+}
+
+:root[data-theme='dark'] .name-field-input {
+  color: #f6f1ec;
+}
+
+:root[data-theme='dark'] .name-field-label {
+  color: rgba(246, 241, 236, 0.56);
+}
+
+:root[data-theme='dark'] .rider-pill-chip {
+  background: #2c2422;
+  color: #f6f1ec;
+}
+
+:root[data-theme='dark'] .rider-pill-chip.is-selected {
+  background: var(--accent-brown);
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .carousel-dot {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme='dark'] .carousel-dot-fill {
+  background: #f6f1ec;
+}
+
+:root[data-theme='dark'] .istina-switch {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='dark'] .istina-switch.is-on {
+  background: var(--accent-brown);
 }
 
 @media (prefers-reduced-motion: reduce) {

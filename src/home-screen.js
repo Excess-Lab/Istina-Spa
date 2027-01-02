@@ -12,7 +12,15 @@
   - Флоу «Намекнуть» (44:1497 -> 44:1612 -> финал) с фирменными полями ввода.
 */
 import { LitElement, html, svg, nothing } from 'lit';
-import { destroyGlassTree, syncGlassGroup } from './core/istina-glass.js';
+import {
+  destroyGlassTree,
+  getSavedThemeMode,
+  resolveThemeDark,
+  setClientThemeMode,
+  subscribeClientTheme,
+  syncGlassGroup,
+  triggerGlassEffect,
+} from './core/istina-glass.js';
 import {
   CAROUSEL_INTERVAL_MS,
   STUDIO_ADDRESS,
@@ -134,6 +142,8 @@ export class IstinaHome extends LitElement {
     visitRatingScore: { type: Number },
     masseurNotes: { type: String },
     privateAvatarUrl: { type: String },
+    themeMode: { type: String },
+    isDarkTheme: { type: Boolean },
     passcodeEnabled: { type: Boolean },
     pushEnabled: { type: Boolean },
     healthSlide: { type: Number },
@@ -227,7 +237,16 @@ export class IstinaHome extends LitElement {
     this.selectedMaster = null;
     this.visitRatingScore = 76;
     this.masseurNotes = '';
-    this.privateAvatarUrl = '';
+    this.privateAvatarUrl = (() => {
+      try {
+        return typeof window !== 'undefined' ? window.localStorage.getItem('istina_private_avatar_v1') || '' : '';
+      } catch {
+        return '';
+      }
+    })();
+    this.themeMode = getSavedThemeMode();
+    this.isDarkTheme = resolveThemeDark(this.themeMode);
+    this._unsubTheme = null;
     this.passcodeEnabled = false;
     this.pushEnabled = false;
     this.healthSlide = 0;
@@ -323,6 +342,10 @@ export class IstinaHome extends LitElement {
     this._syncPushState();
     this._handleIncomingClaim();
     if (typeof window !== 'undefined') {
+      this._unsubTheme = subscribeClientTheme(({ mode, isDark }) => {
+        this.themeMode = mode;
+        this.isDarkTheme = isDark;
+      });
       window.addEventListener('beforeinstallprompt', this._onBeforeInstallPrompt);
       window.addEventListener('appinstalled', this._onAppInstalled);
       window.addEventListener('focus', this._onReviewReturnVisible);
@@ -453,6 +476,10 @@ export class IstinaHome extends LitElement {
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
     }
+    if (this._unsubTheme) {
+      this._unsubTheme();
+      this._unsubTheme = null;
+    }
     destroyGlassTree(this);
   }
 
@@ -462,16 +489,50 @@ export class IstinaHome extends LitElement {
   }
 
   _syncGlassSurfaces() {
+    const isDark = Boolean(this.isDarkTheme);
     syncGlassGroup(this, [
       {
         selector: '.home-nav-pill',
-        options: { theme: 'istina-dock', variant: 'dock', quality: 'medium', merge: true },
+        options: {
+          theme: isDark ? 'istina-dock-dark' : 'istina-dock',
+          variant: 'dock',
+          quality: 'medium',
+          merge: true,
+        },
       },
       {
         selector: '.home-nav-indicator',
-        options: { theme: 'istina-loupe', magnify: 1.04, quality: 'medium', merge: true },
+        options: {
+          theme: isDark ? 'istina-loupe-dark' : 'istina-loupe',
+          magnify: 1.04,
+          quality: 'medium',
+          merge: true,
+        },
+      },
+      {
+        selector: '.home-profile-btn',
+        options: {
+          theme: this.privateAvatarUrl ? (isDark ? 'istina-dock-dark' : 'istina-dock') : 'istina-espresso',
+          variant: 'pill',
+          quality: 'medium',
+          merge: true,
+        },
       },
     ]);
+  }
+
+  _setThemeMode(mode) {
+    triggerStepHaptic();
+    const next = setClientThemeMode(mode);
+    this.themeMode = next.mode;
+    this.isDarkTheme = next.isDark;
+    this._showToast(
+      next.mode === 'auto' ? 'тема как в системе' : next.mode === 'dark' ? 'тёмная тема' : 'светлая тема',
+    );
+  }
+
+  _toggleQuickTheme() {
+    this._setThemeMode(this.isDarkTheme ? 'light' : 'dark');
   }
 
   _getCurrentPwaPlatform() {
@@ -1645,11 +1706,54 @@ export class IstinaHome extends LitElement {
   _onAvatarSelect(event) {
     const file = event.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
+    if (event.target) event.target.value = '';
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 720;
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(this.privateAvatarUrl);
+          }
+          this.privateAvatarUrl = dataUrl;
+          try {
+            window.localStorage.setItem('istina_private_avatar_v1', dataUrl);
+          } catch {
+            // Если localStorage переполнен, оставляем фото хотя бы на текущую сессию
+          }
+          this._showToast('фото обновлено (хранится только у вас)');
+        } catch {
+          this._showToast('не удалось обработать фото');
+        }
+      };
+      img.onerror = () => this._showToast('не удалось прочитать фото');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  _clearPrivateAvatar() {
+    triggerStepHaptic();
     if (this.privateAvatarUrl && this.privateAvatarUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.privateAvatarUrl);
     }
-    this.privateAvatarUrl = URL.createObjectURL(file);
-    this._showToast('аватар обновлён (видите только вы)');
+    this.privateAvatarUrl = '';
+    try {
+      window.localStorage.removeItem('istina_private_avatar_v1');
+    } catch {
+      // ignore
+    }
+    this._showToast('фото профиля удалено');
   }
 
   _renderAddressBlock() {
@@ -2058,7 +2162,25 @@ export class IstinaHome extends LitElement {
         @pointermove=${this._onSheetTouchMove}
         @pointerup=${this._onSheetTouchEnd}
       >
-        <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
+        <div class="hint-top-bar">
+          ${this.hintStep > 0
+            ? html`
+                <button
+                  type="button"
+                  class="flow-back-pill"
+                  aria-label="назад"
+                  @click=${() => {
+                    triggerStepHaptic();
+                    this.hintStep = Math.max(0, this.hintStep - 1);
+                  }}
+                >
+                  ‹
+                </button>
+              `
+            : html`<span class="flow-back-spacer" aria-hidden="true"></span>`}
+          <div class="sheet-handle hint-handle" @click=${this._closeSheet}></div>
+          <span class="flow-back-spacer" aria-hidden="true"></span>
+        </div>
 
         ${this.hintStep === 0
           ? html`
@@ -2641,6 +2763,31 @@ export class IstinaHome extends LitElement {
           @pointerup=${this._onSheetTouchEnd}
         >
           <div class="privacy-sheet-title">настройки<br />и приватность</div>
+
+          <div class="privacy-white-card">
+            <div class="priv-row-col" style="margin-bottom: 10px">
+              <div class="priv-row-title">оформление</div>
+              <div class="priv-row-sub">светлое или тёмное запотевание интерфейса</div>
+            </div>
+            <div class="theme-mode-segment" role="group" aria-label="выбор темы">
+              ${[
+                { id: 'auto', label: 'авто' },
+                { id: 'light', label: 'светлая' },
+                { id: 'dark', label: 'тёмная' },
+              ].map(
+                (item) => html`
+                  <button
+                    type="button"
+                    class="theme-mode-btn ${this.themeMode === item.id ? 'is-active' : ''}"
+                    aria-pressed=${String(this.themeMode === item.id)}
+                    @click=${() => this._setThemeMode(item.id)}
+                  >
+                    ${item.label}
+                  </button>
+                `,
+              )}
+            </div>
+          </div>
 
           <div class="privacy-white-card">
             <div class="priv-toggle-row">
@@ -3425,66 +3572,157 @@ export class IstinaHome extends LitElement {
     const displayName = this.guestName || 'гость истины';
     const displayHeight = this.guestHeightCm ? `${this.guestHeightCm} см` : 'не указан';
     const displayWeight = this.guestWeightKg ? `${this.guestWeightKg} кг` : 'не указан';
+    const initial = getProfileInitial(this.guestName);
+    const tierPercent = data.loyalty?.tierPercent ?? 3;
+    const pointsText = formatPointsRu(data.loyalty?.points ?? 0);
 
     return html`
-      <div class="profile-stack home-tab-view">
-        <!-- Шапка имени по центру (Figma 91:282) -->
-        <div class="profile-hero-card">
-          <div class="profile-hero-name">${displayName}</div>
+      <div class="profile-stack profile-tg-stack home-tab-view">
+        <input
+          id="istina-avatar-input"
+          class="sr-only-input"
+          type="file"
+          accept="image/*"
+          @change=${this._onAvatarSelect}
+        />
+
+        <!-- Telegram-шапка профиля с крупным фото и стеклянными капсулами -->
+        <div class="tg-profile-hero ${this.privateAvatarUrl ? 'has-photo' : ''}">
+          ${this.privateAvatarUrl
+            ? html`<img class="tg-profile-photo" src=${this.privateAvatarUrl} alt="" />`
+            : html`
+                <div class="tg-profile-fallback" aria-hidden="true">
+                  <span class="tg-profile-fallback-initial">${initial}</span>
+                </div>
+              `}
+          <div class="tg-profile-scrim" aria-hidden="true"></div>
+
+          <div class="tg-profile-topbar">
+            <button
+              type="button"
+              class="tg-glass-cap tg-glass-back"
+              aria-label="на главную"
+              @click=${() => {
+                triggerStepHaptic();
+                this.activeTab = 'home';
+              }}
+            >
+              ‹
+            </button>
+            <div class="tg-profile-top-right">
+              ${this.privateAvatarUrl
+                ? html`
+                    <button
+                      type="button"
+                      class="tg-glass-cap tg-glass-text"
+                      @click=${this._clearPrivateAvatar}
+                    >
+                      убрать
+                    </button>
+                  `
+                : nothing}
+              <label for="istina-avatar-input" class="tg-glass-cap tg-glass-text">
+                ${this.privateAvatarUrl ? 'изм.' : 'фото'}
+              </label>
+            </div>
+          </div>
+
+          <div class="tg-profile-identity">
+            <div class="tg-profile-name">${displayName}</div>
+            <div class="tg-profile-status">кэшбэк ${tierPercent}%, ${pointsText}</div>
+          </div>
         </div>
 
-        <!-- 2 пилюли параметров (рост, вес) -->
-        <div class="profile-metrics-row">
-          <div class="profile-metric-pill">
-            <span class="profile-metric-lbl">рост</span>
-            <span class="profile-metric-val">${displayHeight}</span>
-          </div>
-          <div class="profile-metric-pill">
-            <span class="profile-metric-lbl">вес</span>
-            <span class="profile-metric-val">${displayWeight}</span>
-          </div>
-        </div>
-
-        <!-- Анкета и предпочтения (единая белая карточка по Figma 91:282) -->
-        <button
-          type="button"
-          class="profile-rider-single"
-          @click=${() => {
-            triggerStepHaptic();
-            this._openSheet('rider');
-          }}
-        >
-          <span class="priv-row-title">анкета и предпочтения</span>
-          <span class="priv-row-sub">
-            ${data.riderFilled ? 'райдер гостя заполнен, можно изменить' : 'заполните предпочтения для мастера'}
-          </span>
-        </button>
-
-        <!-- Быстрые карточки: лояльность + абонементы и сертификаты -->
-        <div class="home-quick-row">
-          <button type="button" class="home-quick-card" @click=${() => this._openSheet('loyalty')}>
-            <span class="home-quick-title">карта<br />лояльности</span>
-            <span class="home-quick-desc">${formatPointsRu(data.loyalty.points)}, ${data.loyalty.tierPercent ?? 3}%</span>
+        <!-- Быстрые действия в ряд (как в Telegram iOS) -->
+        <div class="tg-quick-actions">
+          <button
+            type="button"
+            class="tg-action-tile"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('rider');
+            }}
+          >
+            <span class="tg-action-icon" aria-hidden="true">✦</span>
+            <span class="tg-action-label">райдер</span>
           </button>
           <button
             type="button"
-            class="home-quick-card"
+            class="tg-action-tile"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('loyalty');
+            }}
+          >
+            <span class="tg-action-icon" aria-hidden="true">${tierPercent}%</span>
+            <span class="tg-action-label">баллы</span>
+          </button>
+          <button
+            type="button"
+            class="tg-action-tile"
+            @click=${this._toggleQuickTheme}
+          >
+            <span class="tg-action-icon" aria-hidden="true">${this.isDarkTheme ? '☀' : '☾'}</span>
+            <span class="tg-action-label">${this.isDarkTheme ? 'светлая' : 'тёмная'}</span>
+          </button>
+          <button
+            type="button"
+            class="tg-action-tile"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('privacy');
+            }}
+          >
+            <span class="tg-action-icon" aria-hidden="true">⚙</span>
+            <span class="tg-action-label">настройки</span>
+          </button>
+        </div>
+
+        <!-- Сгруппированная карточка параметров гостя -->
+        <div class="tg-info-card">
+          <button
+            type="button"
+            class="tg-info-row"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('body-metrics');
+            }}
+          >
+            <span class="tg-info-key">рост и вес</span>
+            <span class="tg-info-val">${displayHeight}, ${displayWeight}</span>
+          </button>
+          <button
+            type="button"
+            class="tg-info-row"
+            @click=${() => {
+              triggerStepHaptic();
+              this._openSheet('rider');
+            }}
+          >
+            <span class="tg-info-key">анкета и предпочтения</span>
+            <span class="tg-info-val">
+              ${data.riderFilled ? 'заполнено, можно изменить' : 'заполнить для мастера'}
+            </span>
+          </button>
+          <div class="tg-info-row tg-info-row--static">
+            <span class="tg-info-key">приватность фото</span>
+            <span class="tg-info-val">хранится только на этом устройстве</span>
+          </div>
+        </div>
+
+        <!-- Плитки абонементов и истории посещений -->
+        <div class="home-quick-row profile-links-row">
+          <button
+            type="button"
+            class="home-quick-card profile-link-card"
             @click=${() => this._openSheet('subscription-details')}
           >
             <span class="home-quick-title">абонементы<br />и сертификаты</span>
             <span class="home-quick-desc">активные и остаток</span>
           </button>
-        </div>
-
-        <!-- Две самостоятельные плитки: история посещений и настройки с приватностью -->
-        <div class="home-quick-row profile-links-row">
           <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('history')}>
             <span class="home-quick-title">история<br />посещений</span>
             <span class="home-quick-desc">прошлые визиты</span>
-          </button>
-          <button type="button" class="home-quick-card profile-link-card" @click=${() => this._openSheet('privacy')}>
-            <span class="home-quick-title">настройки и<br />приватность</span>
-            <span class="home-quick-desc">push, параметры, данные</span>
           </button>
         </div>
       </div>
@@ -3633,11 +3871,21 @@ export class IstinaHome extends LitElement {
                 ? this._renderProgramsTab(data)
                 : this._renderProfileTab(data)}
         </div>
-        <div class="home-bottom-fade" aria-hidden="true"></div>
+        <div class="home-bottom-fade" aria-hidden="true">
+          <i></i><i></i><i></i><i></i>
+        </div>
       </section>
 
-      <!-- Нижний таббар: выровнен по карточкам, размытие только на капсуле, плавный индикатор -->
-      <nav class="home-nav-wrap" aria-label="разделы приложения">
+      <!-- Нижний таббар: нативное слияние @edinstvo/glass (merge) + бегущая линза -->
+      <edinstvo-glass-group
+        class="home-nav-wrap"
+        merge
+        quality="medium"
+        tempo="quick"
+        role="navigation"
+        aria-label="разделы приложения"
+      >
+        <div class="home-nav-row">
         ${(() => {
           const activeTabIdx = TABS.findIndex((tab) => {
             const isInlineTab = tab.id === 'home' || tab.id === 'health' || tab.id === 'programs';
@@ -3653,6 +3901,7 @@ export class IstinaHome extends LitElement {
               <div class="home-nav-scroll">
                 <span
                   class="home-nav-indicator"
+                  data-glass-indicator
                   aria-hidden="true"
                   style=${`opacity: ${activeTabIdx < 0 ? 0 : 1};`}
                 ></span>
@@ -3667,6 +3916,8 @@ export class IstinaHome extends LitElement {
                       class="home-nav-tab ${isActive ? 'is-active' : ''}"
                       @click=${() => {
                         triggerStepHaptic();
+                        const pill = this.querySelector('.home-nav-pill');
+                        if (pill) triggerGlassEffect(pill, { effect: 'defrost' });
                         if (isInlineTab) {
                           if (this.activeSheet) this._closeSheet();
                           this.activeTab = tab.id;
@@ -3687,17 +3938,22 @@ export class IstinaHome extends LitElement {
 
         <button
           type="button"
-          class="home-profile-btn ${this.activeTab === 'profile' ? 'is-active' : ''}"
+          class="home-profile-btn ${this.activeTab === 'profile' ? 'is-active' : ''} ${this.privateAvatarUrl ? 'has-avatar' : ''}"
           aria-label="профиль"
           @click=${() => {
             triggerStepHaptic();
+            const pill = this.querySelector('.home-nav-pill');
+            if (pill) triggerGlassEffect(pill, { effect: 'defrost' });
             if (this.activeSheet) this._closeSheet();
             this.activeTab = this.activeTab === 'profile' ? 'home' : 'profile';
           }}
         >
-          ${initial}
+          ${this.privateAvatarUrl
+            ? html`<img class="home-profile-avatar-img" src=${this.privateAvatarUrl} alt="" />`
+            : initial}
         </button>
-      </nav>
+        </div>
+      </edinstvo-glass-group>
 
       ${this.activeSheet === 'visit-details' ? this._renderVisitDetailsSheet(data) : nothing}
       ${this.activeSheet === 'subscription-details' ? this._renderSubscriptionDetailsSheet(data) : nothing}

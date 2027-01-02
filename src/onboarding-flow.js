@@ -1263,6 +1263,14 @@ export class IstinaApp extends LitElement {
     if (this.stage === 'birth') {
       return html`
         <div class="stage-panel ${leaveClass}">
+          <button
+            type="button"
+            class="flow-back-pill onboarding-back-pill"
+            aria-label="назад"
+            @click=${() => this._goToStage('name')}
+          >
+            ‹
+          </button>
           <h1 class="stage-title question-title">укажите дату рождения</h1>
           <div class="birth-fields-row">
             <label class="name-field-wrap ${this.birthShake ? 'is-shake' : ''}">
@@ -1329,6 +1337,14 @@ export class IstinaApp extends LitElement {
     if (this.stage === 'height') {
       return html`
         <div class="stage-panel ${leaveClass}">
+          <button
+            type="button"
+            class="flow-back-pill onboarding-back-pill"
+            aria-label="назад"
+            @click=${() => this._goToStage('birth')}
+          >
+            ‹
+          </button>
           <h1 class="stage-title question-title">какой у вас рост?</h1>
           <div class="metric-picker">
             <div class="metric-readout ${this.metricTick ? 'is-tick' : ''}">
@@ -1395,6 +1411,14 @@ export class IstinaApp extends LitElement {
     if (this.stage === 'weight') {
       return html`
         <div class="stage-panel ${leaveClass}">
+          <button
+            type="button"
+            class="flow-back-pill onboarding-back-pill"
+            aria-label="назад"
+            @click=${() => this._goToStage('height')}
+          >
+            ‹
+          </button>
           <h1 class="stage-title question-title">какой у вас вес?</h1>
           <div class="metric-picker">
             <div class="metric-readout ${this.metricTick ? 'is-tick' : ''}">
