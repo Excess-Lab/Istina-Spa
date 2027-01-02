@@ -737,3 +737,50 @@ test('E2E Certificate Issuance, Claim Preview & Certificate Onboarding Construct
     await srv.close();
   }
 });
+
+test('E2E Admin Riders: GET /api/istina/riders отдаёт настоящее fullName, phoneLast4 и скрывает удалённых', async () => {
+  const { env, totpSecret } = makeAdminEnv();
+  const ring = createKeyRing({ masterKey: env.ISTINA_MASTER_KEY });
+  const yandexOAuth = createYandexOAuth({ keyRing: ring, env });
+  const srv = await startTestServer({ keyRing: ring, yandexOAuth, env });
+  try {
+    const admin = await loginAdmin(srv.baseUrl, totpSecret);
+    const c1 = await srv.app.store.createClient({ fullName: 'Алина Смирнова', phone: '+7 (999) 123-48-21' });
+    const c2 = await srv.app.store.createClient({ fullName: 'Удаляемый Гость', phone: '+7 (999) 555-77-99' });
+
+    const c1Cookie = yandexOAuth.createClientSessionCookie(c1.id).split(';')[0];
+    const c2Cookie = yandexOAuth.createClientSessionCookie(c2.id).split(';')[0];
+
+    const r1 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: c1Cookie, origin: srv.baseUrl },
+      body: JSON.stringify({
+        answers: { pressure: 'умеренная', zones: ['шея и плечи', 'спина'], silence: 'silence' },
+        masseurNotes: 'бережно в шее',
+      }),
+    });
+    assert.equal(r1.status, 200);
+
+    const r2 = await fetch(`${srv.baseUrl}/api/client/rider`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: c2Cookie, origin: srv.baseUrl },
+      body: JSON.stringify({ answers: { pressure: 'глубокая' } }),
+    });
+    assert.equal(r2.status, 200);
+
+    await srv.app.store.anonymizeClientById(c2.id);
+
+    const res = await fetch(`${srv.baseUrl}/api/istina/riders`, {
+      headers: { cookie: admin.cookies },
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.riders.length, 1);
+    assert.equal(data.riders[0].clientId, c1.id);
+    assert.equal(data.riders[0].clientName, 'Алина Смирнова');
+    assert.equal(data.riders[0].phoneLast4, '4821');
+    assert.equal(data.riders[0].masseurNotes, 'бережно в шее');
+  } finally {
+    await srv.close();
+  }
+});

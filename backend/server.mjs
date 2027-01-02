@@ -1519,14 +1519,16 @@ export function createApp({
         if (method === 'GET' && path === '/api/istina/riders') {
           const limit = Number(url.searchParams.get('limit') || 100);
           const rawRiders = mvp.listClientRiders(limit);
-          const riders = await Promise.all(
+          const resolved = await Promise.all(
             rawRiders.map(async (item) => {
               const client = item.clientId > 0 ? await dataStore.getClientById(item.clientId) : null;
+              if (client?.anonymizedAt) return null;
               const digits = String(client?.phone || '').replace(/\D+/g, '');
               const phoneLast4 = digits.length >= 4 ? digits.slice(-4) : digits;
+              const name = String(client?.fullName || client?.name || '').trim() || 'гость';
               return {
                 clientId: item.clientId,
-                clientName: String(client?.name || '').trim() || 'гость',
+                clientName: name,
                 phoneLast4,
                 answers: item.answers || {},
                 masseurNotes: item.masseurNotes || '',
@@ -1534,7 +1536,7 @@ export function createApp({
               };
             }),
           );
-          return sendJson(res, 200, { riders });
+          return sendJson(res, 200, { riders: resolved.filter(Boolean) });
         }
 
         // Push-конструктор и рассылки

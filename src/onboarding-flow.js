@@ -754,6 +754,8 @@ export class IstinaApp extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._clearAllTimers();
+    clearInterval(this._holdInterval);
+    this._holdInterval = null;
     clearTimeout(this._videoResumeTimer);
     clearTimeout(this._videoFallbackTimer);
     if (this._heroCanvasPlayer) {
