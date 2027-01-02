@@ -118,11 +118,11 @@ export class IstinaRiderFlow extends LitElement {
         selector: '.rider-flow-screen .btn-primary',
         options: {
           theme: 'istina-espresso',
-          variant: 'pill',
+          variant: 'button',
           clickEffect: 'ripple',
           effectDuration: 550,
           press: 0.1,
-          jelly: 0.16,
+          jelly: 0.14,
         },
       },
     ]);

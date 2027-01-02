@@ -447,17 +447,17 @@ export class IstinaHome extends LitElement {
     syncGlassGroup(this, [
       {
         selector: '.home-nav-pill',
-        options: { theme: 'istina-dock', variant: 'dock', envLight: 0.65, quality: 'auto' },
+        options: { theme: 'istina-dock', variant: 'dock', quality: 'auto' },
       },
       {
         selector: '.home-nav-indicator',
-        options: { theme: 'istina-loupe', magnify: 1.06, press: 0.06, quality: 'auto' },
+        options: { theme: 'istina-loupe', magnify: 1.04, press: 0.05, quality: 'auto' },
       },
       {
         selector: '.home-nav-profile',
         options: {
           theme: 'istina-espresso',
-          variant: 'pill',
+          variant: 'button',
           clickEffect: 'ripple',
           effectDuration: 520,
           press: 0.12,
@@ -467,21 +467,35 @@ export class IstinaHome extends LitElement {
         selector: '.btn-primary.home-cta-btn',
         options: {
           theme: 'istina-espresso',
-          variant: 'pill',
+          variant: 'button',
           clickEffect: 'ripple',
           effectDuration: 550,
           press: 0.1,
-          jelly: 0.16,
+          jelly: 0.14,
         },
       },
       {
         selector: '.home-action-details-slot button',
         options: {
           theme: 'istina-dock',
-          variant: 'pill',
+          variant: 'button',
           clickEffect: 'ripple',
           effectDuration: 520,
           press: 0.1,
+        },
+      },
+      {
+        selector: '.home-sheet-backdrop',
+        options: {
+          theme: 'istina-frost',
+          variant: 'sheet',
+          frost: 0.72,
+          transparency: 0.52,
+          tint: '#3c2520',
+          clickEffect: 'defrost',
+          clickMode: 'pulse',
+          effectDuration: 1100,
+          quality: 'medium',
         },
       },
       {
@@ -491,7 +505,7 @@ export class IstinaHome extends LitElement {
           variant: 'card',
           clickEffect: 'defrost',
           clickMode: 'toggle',
-          effectDuration: 1100,
+          effectDuration: 1200,
           quality: 'medium',
         },
       },

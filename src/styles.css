@@ -1363,6 +1363,16 @@ istina-home {
   pointer-events: none;
 }
 
+.has-istina-glass[data-glass-ready].btn-primary,
+.has-istina-glass[data-glass-ready].btn-secondary,
+.has-istina-glass[data-glass-ready].home-nav-pill,
+.has-istina-glass[data-glass-ready].home-nav-indicator {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 .has-istina-glass > *:not(canvas),
 .istina-glass-label {
   position: relative;
@@ -1725,6 +1735,16 @@ istina-winter-frost.is-closing {
 .has-istina-glass > canvas {
   z-index: 0;
   pointer-events: none;
+}
+
+.has-istina-glass[data-glass-ready].btn-primary,
+.has-istina-glass[data-glass-ready].btn-secondary,
+.has-istina-glass[data-glass-ready].home-nav-pill,
+.has-istina-glass[data-glass-ready].home-nav-indicator {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .has-istina-glass > *:not(canvas),
@@ -4958,6 +4978,16 @@ input[type='range']:active::-moz-range-thumb {
 .has-istina-glass > canvas {
   z-index: 0;
   pointer-events: none;
+}
+
+.has-istina-glass[data-glass-ready].btn-primary,
+.has-istina-glass[data-glass-ready].btn-secondary,
+.has-istina-glass[data-glass-ready].home-nav-pill,
+.has-istina-glass[data-glass-ready].home-nav-indicator {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .has-istina-glass > *:not(canvas),
